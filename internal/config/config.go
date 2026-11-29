@@ -28,15 +28,17 @@ import (
 
 // Config is the validated runtime configuration.
 type Config struct {
-	Schedule    ScheduleConfig
-	Scan        ScanConfig
-	Notify      NotifyConfig
-	Kubernetes  KubernetesConfig
-	State       StateConfig
-	Triage      TriageConfig
-	Environment EnvironmentConfig
-	Runtime     RuntimeConfig
-	Remediation RemediationConfig
+	Schedule   ScheduleConfig
+	Scan       ScanConfig
+	Notify     NotifyConfig
+	Kubernetes KubernetesConfig
+	State      StateConfig
+	Triage     TriageConfig
+	// ReleaseCheck is the lookup of the newest release of KestreLynx itself.
+	ReleaseCheck ReleaseCheckConfig
+	Environment  EnvironmentConfig
+	Runtime      RuntimeConfig
+	Remediation  RemediationConfig
 	// Registries are the logins for private image registries, by host. They
 	// apply to every image fetched from a registry, whether or not the fix plan
 	// is on. An image from a host that is not listed is reached anonymously.
@@ -50,6 +52,14 @@ type Config struct {
 // (docs/development/environment-workload-model.md). Name is the only
 // user-facing key; Kind is not configurable — it's set by the composition
 // root to match whichever Runtime Adapter it wired up.
+// ReleaseCheckConfig is the lookup of the newest release of KestreLynx. When
+// it is on, every scan cycle asks the registry the project publishes its
+// image in which release is the newest, and the notification says so when
+// the running one is older.
+type ReleaseCheckConfig struct {
+	Enabled bool
+}
+
 type EnvironmentConfig struct {
 	Name string // "" = the unnamed default environment; current single-host behavior, unchanged.
 }
@@ -598,6 +608,9 @@ type rawConfig struct {
 		// key loads; nothing uses its value.
 		DiscussionLinks *bool `yaml:"discussion_links"`
 	} `yaml:"triage"`
+	ReleaseCheck struct {
+		Enabled *bool `yaml:"enabled"`
+	} `yaml:"release_check"`
 	Environment struct {
 		Name string `yaml:"name"`
 	} `yaml:"environment"`
@@ -909,7 +922,8 @@ func Parse(data []byte) (Config, error) {
 			KEVURL:     raw.Triage.KEVURL,
 			EPSSURL:    raw.Triage.EPSSURL,
 		},
-		Environment: EnvironmentConfig{Name: raw.Environment.Name},
+		ReleaseCheck: ReleaseCheckConfig{Enabled: boolOr(raw.ReleaseCheck.Enabled, true)},
+		Environment:  EnvironmentConfig{Name: raw.Environment.Name},
 		Runtime: RuntimeConfig{
 			Enabled:               boolOr(raw.Runtime.Enabled, false),
 			EvidenceDir:           raw.Runtime.EvidenceDir,

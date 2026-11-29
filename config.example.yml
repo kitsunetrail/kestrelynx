@@ -134,6 +134,16 @@ triage:
   kev_url: ""
   epss_url: ""
 
+release_check:
+  # Look up the newest release of KestreLynx at the start of every scan, and
+  # add one line to the notification while the running one is older. A newer
+  # release alone never sends a notification.
+  # Adds outbound HTTPS to ghcr.io: once per scan it fetches the small JSON
+  # the latest tag of the KestreLynx image names, never the image itself.
+  # Nothing about your environment is sent.
+  # Set enabled: false to opt out.
+  enabled: true
+
 runtime:
   # Show which packages an optional, experimental, separately-privileged Sensor companion
   # process (`kestrelynx sensor`, deploy/docker/docker-compose.sensor.yml)

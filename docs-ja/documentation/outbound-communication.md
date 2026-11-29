@@ -38,6 +38,7 @@ EPSSは、脆弱性について今後30日以内に悪用活動が観測され�
 | [ツールの取得](#tool-downloads) | [修正計画と修正PRの両方](configuration.md#remediation-basics)が有効で依存更新を実行（各既定無効） | ツール名・版 |
 | [依存パッケージの取得](#dependency-downloads) | [修正計画と修正PRの両方](configuration.md#remediation-basics)が有効で依存更新を実行（各既定無効） | パッケージ名・版 |
 | [通知先への送信](#notification-delivery) | [通知先を設定](configuration.md#notify-destinations)し、送信条件を満たす（既定の通知先なし） | 脆弱性の所見、修正計画、PRの情報 |
+| [新しいリリースの確認](#release-check-download) | [`release_check.enabled`](configuration.md#release-check)が有効（既定有効）で、使用中のKestreLynxのイメージに版番号が記録されている場合のスキャン開始時 | なし |
 
 ### KEVの取得 {#kev-download}
 
@@ -351,6 +352,21 @@ KestreLynxが`repo.maven.apache.org`へ取り次ぎ、要求の`User-Agent`に`k
 
 共有できる範囲に合わせて通知先を設定してください。
 設定は[通知先](configuration.md#notify-destinations)、送信条件は[通知の送信条件](notification-conditions.md#notification-conditions)、JSONは[Webhookのフィールド仕様](webhook-reference.md#generic-webhook)を参照してください。
+
+### 新しいリリースの確認 {#release-check-download}
+
+新しいリリースの確認に使う通信先と取得する情報は次のとおりです。
+
+| 通信するプログラム | 通信先 | 取得する情報 |
+| --- | --- | --- |
+| KestreLynx | `ghcr.io` | `kitsunetrail/kestrelynx`のタグ`latest`が指す情報（版番号とコミットを含む小さなJSON） |
+
+イメージの中身は取得しません。利用者の環境の情報や、`registries`に設定した`ghcr.io`の認証情報は送りません。
+
+自分でビルドしたイメージなど、版番号が記録されていないKestreLynxのイメージでは、リリースを確認するための通信は行いません。
+取得に失敗した場合はログに警告を出し、スキャンと通知を続けますが、その回の通知には新しいリリースの案内を表示しません。
+
+設定は[新しいリリースの確認](configuration.md#release-check)、通知での表示は[新しいリリースの案内](slack-display.md#new-release)を参照してください。
 
 ## 認証情報の送付範囲 {#credential-destinations}
 

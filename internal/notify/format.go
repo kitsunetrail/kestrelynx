@@ -556,6 +556,17 @@ type webhookPayload struct {
 	// Remediation is the read-only fix plan, present only when the plan is
 	// enabled (Message.Plan != nil).
 	Remediation *remediationPayload `json:"remediation,omitempty"`
+	// NewRelease is the release of KestreLynx newer than the running build;
+	// absent when there is none or it was not looked up.
+	NewRelease *newReleasePayload `json:"new_release,omitempty"`
+}
+
+// newReleasePayload mirrors analyze.NewRelease for the webhook's top-level
+// "new_release" object.
+type newReleasePayload struct {
+	Running string `json:"running"`
+	Latest  string `json:"latest"`
+	URL     string `json:"url"`
 }
 
 // runtimePayload mirrors analyze.RuntimeInfo for the webhook's top-level
@@ -944,6 +955,9 @@ func BuildWebhookPayloadWithPlan(r analyze.Report, d *state.Diff, plan *PlanInfo
 	}
 	if plan != nil {
 		p.Remediation = remediationPayloadOf(plan)
+	}
+	if n := r.NewRelease; n != nil && n.Latest != "" {
+		p.NewRelease = &newReleasePayload{Running: n.Running, Latest: n.Latest, URL: n.URL}
 	}
 	return p
 }

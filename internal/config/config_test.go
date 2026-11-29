@@ -508,6 +508,31 @@ triage:
 	}
 }
 
+func TestParse_ReleaseCheckDefaultsOn(t *testing.T) {
+	c, err := Parse([]byte(minimal))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if !c.ReleaseCheck.Enabled {
+		t.Error("default ReleaseCheck.Enabled = false, want true")
+	}
+}
+
+func TestParse_ReleaseCheckDisabled(t *testing.T) {
+	c, err := Parse([]byte(`
+notify:
+  slack_webhook_url: "https://x.test"
+release_check:
+  enabled: false
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if c.ReleaseCheck.Enabled {
+		t.Error("ReleaseCheck.Enabled = true, want false")
+	}
+}
+
 func TestParse_TriageDisabled(t *testing.T) {
 	c, err := Parse([]byte(`
 notify:

@@ -38,6 +38,7 @@ The table lists communication conditions based on enabled features and work need
 | [Tool downloads](#tool-downloads) | Dependency updates run with [both remediation planning and PRs](configuration.md#remediation-basics) enabled (each disabled by default) | Tool names and versions |
 | [Dependency downloads](#dependency-downloads) | Dependency updates run with [both remediation planning and PRs](configuration.md#remediation-basics) enabled (each disabled by default) | Package names and versions |
 | [Notification delivery](#notification-delivery) | [Destinations are configured](configuration.md#notify-destinations) and delivery conditions are met (no default destinations) | Vulnerability findings, remediation plans, and PR information |
+| [Checking for new releases](#release-check-download) | At the start of a scan when [`release_check.enabled`](configuration.md#release-check) is enabled (default: enabled) and the KestreLynx image you are running has a recorded version number | None |
 
 ### KEV downloads {#kev-download}
 
@@ -351,6 +352,21 @@ Re-resolution notifications include the re-resolution outcomes.
 
 Configure notification destinations according to the information you can share.
 See [Notification destinations](configuration.md#notify-destinations) for settings, [Notification conditions](notification-conditions.md#notification-conditions) for delivery rules, and [Webhook field reference](webhook-reference.md#generic-webhook) for JSON contents.
+
+### Checking for new releases {#release-check-download}
+
+The following table shows where KestreLynx connects to check for a new release and what it retrieves.
+
+| Program making the connection | Destination | Information retrieved |
+| --- | --- | --- |
+| KestreLynx | `ghcr.io` | Information referenced by the `latest` tag of `kitsunetrail/kestrelynx` (a small JSON document containing the version number and commit) |
+
+KestreLynx does not download the image contents. It sends no information about your environment or credentials configured for `ghcr.io` in `registries`.
+
+If the KestreLynx image has no recorded version number, as can happen with an image you build yourself, KestreLynx makes no connection to check for a new release.
+If the lookup fails, KestreLynx logs a warning and continues with the scan and notification, omitting the release notice for that cycle.
+
+See [Checking for new releases](configuration.md#release-check) for the setting and [New release notice](slack-display.md#new-release) for how the notice appears in notifications.
 
 ## Credential destinations {#credential-destinations}
 

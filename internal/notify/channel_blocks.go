@@ -163,7 +163,8 @@ func (v *chView) buildFull() {
 }
 
 // headSection emits the header section — product header, scan counts and the
-// role line — and the Sensor warning, if any.
+// role line — then the Sensor warning and the newer release of KestreLynx, if
+// any.
 func (v *chView) headSection(roleLine string) {
 	lines := []string{
 		headerLine(v.r, v.msg),
@@ -176,6 +177,20 @@ func (v *chView) headSection(roleLine string) {
 	if w := runtimeWarning(v.r, v.r.GeneratedAt, v.msg); w != "" {
 		v.l.section(v.rd.lim, []string{trimNL(w)}, false)
 	}
+	if w := newReleaseLine(v.r, v.msg); w != "" {
+		v.l.section(v.rd.lim, []string{trimNL(w)}, false)
+	}
+}
+
+// newReleaseLine is the line that says a newer release of KestreLynx is
+// published ("" when there is none), newline-terminated like every dictionary
+// line. The release links to its page.
+func newReleaseLine(r analyze.Report, msg messages) string {
+	n := r.NewRelease
+	if n == nil || n.Latest == "" {
+		return ""
+	}
+	return fmt.Sprintf(msg.NewReleaseLine, mrkdwnLink(n.URL, n.Latest), escMrkdwn(n.Running))
 }
 
 // fullBody lays out the complete open-findings view: the priority line, the

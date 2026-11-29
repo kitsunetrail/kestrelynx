@@ -39,7 +39,18 @@ jobs:
     needs: test
     runs-on: ubuntu-26.04
     steps:
+      # The whole history and the tags, for git describe below.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The release the commit was built from, which the program compares
+      # with the newest release: v0.3.0 on the release tag itself, otherwise
+      # the release before it and the distance from it (v0.3.0-5-g9423492).
+      # Empty when no release tag is reachable; the program then looks no
+      # newer releases up.
+      - id: describe
+        run: echo "release=$(scripts/describe-release.sh)" >> "$GITHUB_OUTPUT"
 
       # QEMU + buildx enable the arm64 build (Raspberry Pi, ARM VPS, Apple Silicon).
       - uses: docker/setup-qemu-action@v4
@@ -62,6 +73,10 @@ jobs:
             type=sha,format=short
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+        # The annotations go on the image index, where one request for a tag
+        # reads them: the version (X.Y.Z on a release) and the commit.
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
 
       - uses: docker/build-push-action@v7
         with:
@@ -70,6 +85,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: KESTRELYNX_VERSION=${{ github.sha }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: |
+            KESTRELYNX_VERSION=${{ github.sha }}
+            KESTRELYNX_RELEASE=${{ steps.describe.outputs.release }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

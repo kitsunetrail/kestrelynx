@@ -65,7 +65,8 @@ Slackと併用できますが、DiscordやTeams専用のメッセージ形式に
 ├── runtime_retired[]
 ├── diff
 ├── runtime
-└── remediation
+├── remediation
+└── new_release
 ```
 
 `actionable`・`watch`・`wont_fix`・`eol_packages`は、要素が同じフィールドを持つイメージ配列です。
@@ -289,6 +290,7 @@ Slackと併用できますが、DiscordやTeams専用のメッセージ形式に
 | `diff` | object | [差分](webhook-diff-reference.md) | `full`モードなら省略 |
 | `runtime` | object | [Sensorの情報と使用状況の件数](webhook-runtime-reference.md) | 稼働時の使用状況が無効なら省略 |
 | `remediation` | object | [修正計画とPR処理の結果](webhook-remediation-reference.md#remediation-fields) | 修正計画が無効なら省略 |
+| `new_release` | object | KestreLynxの[新しいリリース](#new-release) | 新しいリリースを確認できたとき以外は省略 |
 
 JSON全体の例は、[ペイロードの全体像](#payload-overview)を参照してください。
 
@@ -418,6 +420,29 @@ JSON全体の例は、[ペイロードの全体像](#payload-overview)を参照�
 `cause`の値に対応する表示と条件は、[スキャンできなかったイメージの表示](slack-warnings-display.md#scan-failure-causes)を参照してください。
 
 失敗時の結果の扱いは、[スキャン失敗時の扱い](scan-logic.md#scan-failures)を参照してください。
+
+### 新しいリリース {#new-release}
+
+使用中のKestreLynxより新しいリリースがあるとき、汎用Webhookのトップレベルに`new_release`を入れます。
+`new_release`のフィールドは次のとおりです。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `running` | string | 使用中のKestreLynxの版（[新しいリリースの案内](slack-display.md#new-release)の「現在」と同じ値） | — |
+| `latest` | string | 最新のリリースの版番号 | — |
+| `url` | string | 最新のリリースのGitHubページのURL | — |
+
+`0.3.0`を使用中に`0.3.1`が公開された場合の抜粋です。
+
+```json
+{
+  "new_release": {
+    "running": "0.3.0",
+    "latest": "0.3.1",
+    "url": "https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.3.1"
+  }
+}
+```
 
 ## イメージのフィールド {#images}
 

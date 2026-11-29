@@ -65,7 +65,8 @@ Payload
 ├── runtime_retired[]
 ├── diff
 ├── runtime
-└── remediation
+├── remediation
+└── new_release
 ```
 
 `actionable`, `watch`, `wont_fix`, and `eol_packages` are image arrays whose elements share the same structure.
@@ -289,6 +290,7 @@ The top-level fields are as follows.
 | `diff` | object | [Changes](webhook-diff-reference.md) | omitted in `full` mode |
 | `runtime` | object | [Sensor information and usage counts](webhook-runtime-reference.md) | omitted when runtime usage is disabled |
 | `remediation` | object | [Remediation plans and PR processing results](webhook-remediation-reference.md#remediation-fields) | omitted when remediation planning is disabled |
+| `new_release` | object | [New KestreLynx release](#new-release) | omitted unless the check finds a newer release |
 
 See [Payload overview](#payload-overview) for a complete JSON example.
 
@@ -418,6 +420,29 @@ The text in `error` does not come from a fixed set of values.
 See [Images that could not be scanned](slack-warnings-display.md#scan-failure-causes) for the displays and conditions corresponding to `cause` values.
 
 See [Handling scan failures](scan-logic.md#scan-failures) for how results are handled after a failure.
+
+### New release {#new-release}
+
+When a release newer than the version of KestreLynx you are running is available, the generic webhook payload includes `new_release` at the top level.
+The fields in `new_release` are as follows.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `running` | string | Version of KestreLynx you are running, as shown after `running` in the [new release notice](slack-display.md#new-release) | — |
+| `latest` | string | Version number of the latest release | — |
+| `url` | string | URL of the latest release page on GitHub | — |
+
+The following excerpt shows the values when `0.3.1` is released while you are running `0.3.0`.
+
+```json
+{
+  "new_release": {
+    "running": "0.3.0",
+    "latest": "0.3.1",
+    "url": "https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.3.1"
+  }
+}
+```
 
 ## Image fields {#images}
 

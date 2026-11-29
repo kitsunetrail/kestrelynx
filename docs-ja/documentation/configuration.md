@@ -93,6 +93,15 @@ Trivyが使う環境変数と`token_hosts`の制限の例外、および送付�
 | `triage.kev_url` | 空 | CISA KEVフィードのURLを、ローカルミラーなどへ変更します。 |
 | `triage.epss_url` | 空 | EPSSフィードのURLを、ローカルミラーなどへ変更します。 |
 
+## 新しいリリースの確認 {#release-check}
+
+KestreLynxは、新しいリリースが出たことを知らせるため、各スキャンの開始時に使用中の版より新しいリリースがあるかを確認します。
+確認に使う設定を次に示します。通信先と取得する情報は[外向きの通信](outbound-communication.md#release-check-download)を参照してください。
+
+| 設定項目 | 既定値 | 説明 |
+| --- | --- | --- |
+| `release_check.enabled` | `true` | `false`にすると、リリース情報の取得と通知での案内を無効にします。 |
+
 ## 通知 {#notifications}
 
 ### 通知先 {#notify-destinations}

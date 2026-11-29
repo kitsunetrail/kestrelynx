@@ -93,6 +93,15 @@ See [Outbound communication](outbound-communication.md#outbound-communication) f
 | `triage.kev_url` | empty | Override the CISA KEV feed URL, for example with a local mirror. |
 | `triage.epss_url` | empty | Override the EPSS feed URL, for example with a local mirror. |
 
+## Checking for new releases {#release-check}
+
+At the start of each scan, KestreLynx checks for a release newer than the version you are running so it can let you know when a new release is available.
+The following option controls the check. See [Outbound communication](outbound-communication.md#release-check-download) for the destination and the information retrieved.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `release_check.enabled` | `true` | Set to `false` to disable the release lookup and the release notice in notifications. |
+
 ## Notifications {#notifications}
 
 ### Notification destinations {#notify-destinations}

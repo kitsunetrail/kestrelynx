@@ -189,6 +189,9 @@ type messages struct {
 	RuntimeWarningUnavailable       string // "⚠️ Runtime evidence unavailable: %s\n" (status text)
 	RuntimeWarningEventsUnavailable string // "⚠️ Short-lived programs are not observed (eBPF unavailable: %s); using sampling only\n" (events reason text)
 
+	// --- newer release of KestreLynx ---
+	NewReleaseLine string // "⬆️ KestreLynx %[1]s is available (running %[2]s)\n" (newest release, linked to its page; running build)
+
 	// --- Sensor status text ---
 	StatusTextNotReporting      string // "the Sensor has not reported yet"
 	StatusTextEvidenceInvalid   string // "the evidence file failed validation"
@@ -745,6 +748,8 @@ var enMessages = messages{
 	RuntimeWarningUnavailable:       "⚠️ Runtime evidence unavailable: %s\n",
 	RuntimeWarningEventsUnavailable: "⚠️ Short-lived programs are not observed (eBPF unavailable: %s); using sampling only\n",
 
+	NewReleaseLine: "⬆️ KestreLynx %[1]s is available (running %[2]s)\n",
+
 	StatusTextNotReporting:      "the Sensor has not reported yet",
 	StatusTextEvidenceInvalid:   "the evidence file failed validation",
 	StatusTextStale:             "the Sensor's last report is stale",
@@ -1238,6 +1243,8 @@ var jaMessages = messages{
 
 	RuntimeWarningUnavailable:       "⚠️ 稼働時の証拠が利用できない: %s\n",
 	RuntimeWarningEventsUnavailable: "⚠️ 短命なプログラムは観測できない (eBPFが利用できない: %s); サンプリングのみ使用\n",
+
+	NewReleaseLine: "⬆️ 新しいリリース %[1]s があります（現在 %[2]s）\n",
 
 	StatusTextNotReporting:      "Sensorからの報告がまだない",
 	StatusTextEvidenceInvalid:   "証拠ファイルの検証失敗",

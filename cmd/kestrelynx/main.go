@@ -124,6 +124,9 @@ func main() {
 		r.ActNowEPSS = cfg.Triage.ActNowEPSS
 		r.WatchEPSS = cfg.Triage.WatchEPSS
 	}
+	if rc := buildReleaseCheck(cfg, log); rc != nil {
+		r.Release = rc
+	}
 	// One advisor per language runtime serves every image scan of the cycle
 	// (the normal scanner and, below, the fix plan's comparison scanner), so
 	// they all match the runtimes against the same data. Fs scans in work.go

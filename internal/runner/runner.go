@@ -81,6 +81,13 @@ type RuntimeRefresher interface {
 	Refresh(ctx context.Context) error
 }
 
+// ReleaseChecker looks up the newest release of KestreLynx itself and returns
+// it when it is newer than the running build, nil otherwise (implemented by
+// releasecheck.Checker). A failed lookup is its own to log and is nil too.
+type ReleaseChecker interface {
+	Check(ctx context.Context) *analyze.NewRelease
+}
+
 // Runner holds the collaborators for one scan cycle.
 type Runner struct {
 	Lister        ContainerLister
@@ -153,6 +160,13 @@ type Runner struct {
 	// others in a cycle.
 	ScanFirst func(inventory.RunningImage) bool
 
+	// Release, when set, is asked once at the start of every cycle whether a
+	// newer release of KestreLynx is published. The answer is stamped onto
+	// the Report, where the notification shows it; it never makes a
+	// notification due by itself. nil (the default) means nothing is looked
+	// up and the Report says nothing about releases.
+	Release ReleaseChecker
+
 	// RuntimeRefreshers load, once per cycle before any image is scanned and
 	// in this order, the data the scanners use to check the language
 	// runtimes (Node.js, CPython). A failure is logged and the cycle goes
@@ -205,6 +219,10 @@ func (r Runner) RunOnce(ctx context.Context) error {
 	if r.Plan != nil && r.Plan.Language != nil && r.Plan.Language.BeforeCycle != nil {
 		r.Plan.Language.BeforeCycle(ctx)
 	}
+	var newRelease *analyze.NewRelease
+	if r.Release != nil {
+		newRelease = r.Release.Check(ctx)
+	}
 	containers, bindings, err := r.listContainers(ctx)
 	if err != nil {
 		return fmt.Errorf("list running containers: %w", err)
@@ -252,6 +270,7 @@ func (r Runner) RunOnce(ctx context.Context) error {
 	report := analyze.Build(scans, containers, r.triage(ctx, scans), r.now())
 	report.Environment = r.Environment
 	report.GenericWebhookConfigured = r.GenericWebhookConfigured
+	report.NewRelease = newRelease
 	if r.Evidence != nil {
 		r.attachRuntime(ctx, &report, containers)
 		if r.MuteUnfixableNotInUse {

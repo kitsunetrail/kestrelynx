@@ -49,6 +49,24 @@ Complete details of all Low findings are available in the [generic webhook](webh
 
 See [Scan notification conditions](notification-conditions.md#notification-conditions) for when notifications are sent.
 
+#### New release notice {#new-release}
+
+While a release newer than the version of KestreLynx you are running is available, each scan notification sent to a Slack channel or by email includes a one-line notice.
+The notice follows the header showing the date and time, image counts, and report type. If there is a Sensor warning, the notice follows the warning.
+
+In a Slack channel, the notice appears as follows.
+
+```text
+⬆️ KestreLynx 0.3.1 is available (running 0.3.0)
+```
+
+In Slack, `0.3.1` links to the release page on GitHub. In email, the URL appears after the version number as `0.3.1 (URL)`.
+
+For a release image, `running` shows the version number, such as `0.3.0`.
+For an image built from a commit after a release, such as one tagged `edge` or `sha-…`, a value like `0.3.0-5-g9423492` gives the base release version, the number of commits since that release, and the short commit ID.
+
+Thread reports and remediation plan notifications omit the release notice.
+
 ### Thread reports {#thread-display}
 
 Bot threads show details as of that report under the heading `📊 Everything open now — YYYY-MM-DD HH:MM`.
@@ -119,7 +137,7 @@ Sections without applicable content are omitted.
 
 | Order | Content | Heading display |
 | --- | --- | --- |
-| Beginning | Header, image counts, and Sensor warnings | `🛡️ KestreLynx — scan results for YYYY-MM-DD HH:MM`, etc. |
+| Beginning | Header, image counts, Sensor warnings, and [new release notice](#new-release) | `🛡️ KestreLynx — scan results for YYYY-MM-DD HH:MM`, etc. |
 | Before changes | Warnings about unavailable threat intelligence sources | `⚠️ EPSS data unavailable — triage is using KEV and severity only`, etc. |
 | Image changes | Digest changes and image name updates | `🔄 Image content changed (N)`, etc. |
 | EOL changes | New EOL base operating systems and EOL package changes | `⛔ New: base OS end-of-life (top priority)`, etc. |

@@ -31,8 +31,13 @@ COPY --from=worker /out/ /worker/
 # /usr/local/libexec/kestrelynx against them when it starts and again whenever
 # it places one into a container.
 ARG KESTRELYNX_VERSION=dev
+# What scripts/describe-release.sh prints for the commit, for example v0.3.0
+# or v0.3.0-5-g9423492. The program compares it with the newest release; a
+# build that leaves it empty does not look newer releases up.
+ARG KESTRELYNX_RELEASE=
 RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata \
     -ldflags="-s -w -X main.version=${KESTRELYNX_VERSION} \
+      -X main.release=${KESTRELYNX_RELEASE} \
       -X github.com/kitsunetrail/kestrelynx/internal/worker.ProgramSHA256Amd64=$(cat /worker/kestrelynx-worker-amd64.sha256) \
       -X github.com/kitsunetrail/kestrelynx/internal/worker.ProgramSHA256Arm64=$(cat /worker/kestrelynx-worker-arm64.sha256)" \
     -o /out/kestrelynx ./cmd/kestrelynx

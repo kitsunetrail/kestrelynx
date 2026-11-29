@@ -404,6 +404,23 @@ type Report struct {
 	// per-package detail (the generic webhook) without ever naming it to a
 	// deployment that never configured one.
 	GenericWebhookConfigured bool
+	// NewRelease is the release of KestreLynx itself that is newer than the
+	// running one, nil when there is none or when it was not looked up. Build
+	// never sets it; the caller copies it in, as with Environment.
+	NewRelease *NewRelease
+}
+
+// NewRelease says that a release of KestreLynx newer than the running one is
+// published.
+type NewRelease struct {
+	// Running is the running build: the release it was built from ("0.3.0"),
+	// or that release followed by how far the build is past it
+	// ("0.3.0-5-g9423492").
+	Running string
+	// Latest is the newest release ("0.3.1").
+	Latest string
+	// URL is the page of the newest release.
+	URL string
 }
 
 // AffectedImageCount is the number of distinct images with any issue (findings

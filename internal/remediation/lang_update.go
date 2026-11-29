@@ -262,7 +262,7 @@ func (f *updateFailure) apply(it *LanguageItem, upd []int) {
 			continue
 		}
 		p.AdoptedVersion = ""
-		if d, ok := f.pkgs[p.matchName()]; ok {
+		if d, ok := f.pkgs[p.updateKey()]; ok {
 			manualPackage(p, d.reason, d.detail)
 		} else if len(f.pkgs) > 0 {
 			manualPackage(p, ReasonUpdateSetNotApplied, "another package of the unit's update set could not be updated, and a unit is updated as a whole: "+f.detail)
@@ -280,11 +280,24 @@ func (p LanguagePackage) matchName() string {
 	return p.Name
 }
 
+// updateKey is what an update tells its packages apart by: the matching name,
+// and for a Cargo crate also its version, since Cargo.lock can hold one crate
+// at several versions (one in each series), each updated on its own.
+func (p LanguagePackage) updateKey() string {
+	if p.Ecosystem == typeCargo {
+		return p.Name + "@" + p.Installed
+	}
+	return p.matchName()
+}
+
 // updateSet is what an item's update works on.
 type updateSet struct {
-	idx   []int    // indexes of the packages with Action update
-	names []string // distinct matching names, sorted
-	// target is the lowest version that fixes the package, by matching name.
+	idx []int // indexes of the packages with Action update
+	// names are the distinct update keys (see LanguagePackage.updateKey), sorted;
+	// every map below is by update key as well. For every manager but Cargo
+	// the update key is the matching name.
+	names []string
+	// target is the lowest version that fixes the package, by update key.
 	target map[string]string
 	// The following are indexed once, so that nothing in the update looks a
 	// package up by scanning the list: the packages of each matching name,
@@ -304,7 +317,7 @@ func newUpdateSet(it *LanguageItem) (updateSet, *updateFailure) {
 		if p.Action != ActionUpdate {
 			continue
 		}
-		n := p.matchName()
+		n := p.updateKey()
 		if p.SelectionLowerBound == "" {
 			return s, failedFailure(ReasonUpdateInputInvalid, "%s has no target version in the plan", p.Name)
 		}
@@ -713,8 +726,10 @@ type updateRun struct {
 	npmDocs map[string]NpmDist
 	pyDocs  map[string]PyPIRelease
 	lookups int
-	// cargoIndex is what a Cargo update has read of the crates.io index.
+	// cargoIndex is what a Cargo update has read of the crates.io index, and
+	// cargoRels the entries it read for its targets, by crate name.
 	cargoIndex cargoIndexBudget
+	cargoRels  map[string][]CargoRelease
 	// declMarkers is the budget (and token cache) for the markers judged
 	// against the project's requires-python, and falseThrough the answers.
 	declMarkers  *markerBudget
@@ -767,12 +782,12 @@ func (r *updateRun) succeed() {
 	it.SourceCheck = r.check
 	for _, i := range r.set.idx {
 		p := &it.Packages[i]
-		p.AdoptedVersion = r.adopted[p.matchName()]
+		p.AdoptedVersion = r.adopted[p.updateKey()]
 		p.Reason, p.Detail = ReasonUpdateVerified, ""
 	}
 	for _, i := range r.full.idx {
 		p := &it.Packages[i]
-		if d, ok := r.leftOut[p.matchName()]; ok {
+		if d, ok := r.leftOut[p.updateKey()]; ok {
 			p.AdoptedVersion = ""
 			manualPackage(p, d.reason, d.detail)
 			p.LeftOut = true
@@ -814,7 +829,7 @@ func (r *updateRun) keepLeftOutReasons(f *updateFailure) {
 	}
 	for _, i := range r.full.idx {
 		p := &r.it.Packages[i]
-		if d, ok := r.leftOut[p.matchName()]; ok {
+		if d, ok := r.leftOut[p.updateKey()]; ok {
 			manualPackage(p, d.reason, d.detail)
 		}
 	}

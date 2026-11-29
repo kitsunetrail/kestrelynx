@@ -487,6 +487,7 @@ type fixTargetPayload struct {
 	VulnID    string `json:"vuln_id"`
 	Package   string `json:"package"`
 	Ecosystem string `json:"ecosystem,omitempty"`
+	Version   string `json:"version,omitempty"`
 }
 
 type replacingPayload struct {
@@ -515,7 +516,7 @@ func prUnitPayloadOf(u remediation.PRUnit) prUnitPayload {
 	}
 	for _, t := range targets {
 		out.FixTargets = append(out.FixTargets, fixTargetPayload{
-			Location: t.Location, VulnID: t.VulnID, Package: t.Package.Name, Ecosystem: string(t.Package.Ecosystem)})
+			Location: t.Location, VulnID: t.VulnID, Package: t.Package.Name, Ecosystem: string(t.Package.Ecosystem), Version: t.Version})
 	}
 	for _, r := range u.Replacing {
 		out.Replacing = append(out.Replacing, replacingPayload{OldNumber: r.OldNumber, State: string(r.State)})
@@ -700,7 +701,7 @@ func languageItemPayloadOf(li remediation.LanguageItem, units []remediation.PRUn
 		// moved; the pull request's view does.
 		if len(pp.Through) == 0 && !global {
 			for _, x := range moved {
-				if x.Name == p.Name && x.Ecosystem == p.Ecosystem && len(x.Through) > 0 {
+				if x.Name == p.Name && x.Ecosystem == p.Ecosystem && sameCrateVersion(x.Ecosystem, x.From, p.Installed) && len(x.Through) > 0 {
 					pp.Through = x.Through
 					break
 				}
@@ -710,7 +711,7 @@ func languageItemPayloadOf(li remediation.LanguageItem, units []remediation.PRUn
 		// updated again and holds no left-out marks; the pull request's view
 		// says which packages it leaves out.
 		for _, x := range leftOut {
-			if x.Name == p.Name && x.Ecosystem == p.Ecosystem && !global {
+			if x.Name == p.Name && x.Ecosystem == p.Ecosystem && sameCrateVersion(x.Ecosystem, x.From, p.Installed) && !global {
 				pp.LeftOut, pp.Action, pp.Reason = true, string(remediation.ActionManual), string(x.Reason)
 				if x.Detail != "" {
 					pp.Detail = x.Detail
@@ -875,4 +876,12 @@ func verdictPayloads(vs []remediation.VulnVerdict) ([]verdictPayload, bool) {
 		})
 	}
 	return out, truncated
+}
+
+// sameCrateVersion reports whether an entry of a pull request's view is of the
+// installed version of a package: a Cargo.lock can hold one crate at several
+// versions, which the view tells apart by the version each was updated from.
+// For every other ecosystem the name alone tells packages apart.
+func sameCrateVersion(ecosystem, from, installed string) bool {
+	return ecosystem != "cargo" || from == installed
 }

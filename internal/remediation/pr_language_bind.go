@@ -20,6 +20,11 @@ func LanguageInputFingerprint(it LanguageItem) string {
 		Name      string `json:"name"`
 		Installed string `json:"installed"`
 		Target    string `json:"target"`
+		// Vulns are, for a Cargo crate, its vulnerabilities with the fixes
+		// each names: the same crate, version and target can be the update for
+		// another vulnerability, or for a fix that was named again, and a pull
+		// request made for one is not the update for the other.
+		Vulns []string `json:"vulns,omitempty"`
 	}
 	var files []string
 	for _, f := range it.Source.Files {
@@ -44,7 +49,7 @@ func LanguageInputFingerprint(it LanguageItem) string {
 		// made from, so it stays in the fingerprint: the unit has the same one
 		// before and after the update stage.
 		if p.Action == ActionUpdate || p.LeftOut {
-			pkgs = append(pkgs, pkg{p.Ecosystem, p.matchName(), p.Installed, p.SelectionLowerBound})
+			pkgs = append(pkgs, pkg{p.Ecosystem, p.matchName(), p.Installed, p.SelectionLowerBound, cargoVulnKeys(p)})
 		}
 	}
 	sort.Slice(pkgs, func(i, j int) bool { return fmt.Sprint(pkgs[i]) < fmt.Sprint(pkgs[j]) })
@@ -57,7 +62,41 @@ func LanguageInputFingerprint(it LanguageItem) string {
 		Trees       []string `json:"trees,omitempty"`
 		Packages    []pkg    `json:"packages"`
 		GoBuiltWith string   `json:"go_built_with,omitempty"`
-	}{it.Key, files, absent, trees, pkgs, it.GoBuiltWith})
+		// CargoCheck is the generation of the checks a Cargo update is made
+		// with; a pull request made by an earlier one does not stand for an
+		// update made now.
+		CargoCheck int `json:"cargo_check,omitempty"`
+	}{it.Key, files, absent, trees, pkgs, it.GoBuiltWith, cargoCheckGeneration(it)})
+}
+
+// cargoCheckVersion is the generation of the checks of a Cargo update. The
+// second tells the versions of one crate apart.
+const cargoCheckVersion = 2
+
+func cargoCheckGeneration(it LanguageItem) int {
+	if it.Manager == ManagerCargo {
+		return cargoCheckVersion
+	}
+	return 0
+}
+
+// cargoVulnKeys lists the vulnerabilities of a Cargo crate with the fixes each
+// names, sorted; nil for every other package.
+func cargoVulnKeys(p LanguagePackage) []string {
+	if p.Ecosystem != typeCargo {
+		return nil
+	}
+	var out []string
+	for _, c := range p.CVEs {
+		var fixes []string
+		for _, alt := range c.FixedVers {
+			fixes = append(fixes, splitFixed(alt)...)
+		}
+		sort.Strings(fixes)
+		out = append(out, c.VulnID+"="+strings.Join(fixes, ","))
+	}
+	sort.Strings(out)
+	return out
 }
 
 // languageLockPath is the lockfile a language item updates, "" when the files

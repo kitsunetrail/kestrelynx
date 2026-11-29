@@ -952,7 +952,7 @@ func TestLanguagePlan_CargoMatching(t *testing.T) {
 			tokio("1.18.0", "1.18.4"), ActionManual, ReasonDependencyFileUnusable, "", "", "no package of the workspace is that",
 		},
 		"two versions of the crate": {
-			dep(`"1"`), tokioLock("1.18.0", cratesBlock("tokio", "0.2.25", cksumB)), tokio("1.18.0", "1.18.4"), ActionManual, ReasonMultipleVersions, "", "", "0.2.25, 1.18.0",
+			dep(`"1"`), tokioLock("1.18.0", cratesBlock("tokio", "0.2.25", cksumB)), tokio("1.18.0", "1.18.4"), ActionUpdate, ReasonUpdateCandidateInSource, "1.18.4", RelationDirect, "",
 		},
 		"the fix is in another major version": {dep(`"1"`), tokioLock("1.18.0"), tokio("1.18.0", "2.0.1"), ActionManual, ReasonCargoFixInOtherSeries, "", RelationDirect, "2.0.1"},
 		"a 0.x fix of another minor version":  {dep(`"0.3"`), tokioLock("0.3.1"), tokio("0.3.1", "0.4.0"), ActionManual, ReasonCargoFixInOtherSeries, "", RelationDirect, "0.4.0"},
@@ -1010,8 +1010,9 @@ func TestLanguagePlan_CargoMatching(t *testing.T) {
 	}
 }
 
-// A crate that is in the lock under two versions cannot be updated by name;
-// another that is in it once can, in the same file.
+// A crate that is in the lock under two versions is matched by its version
+// and updated within its series; another that is in it once is too, in the
+// same file.
 func TestLanguagePlan_CargoRealMultipleVersions(t *testing.T) {
 	gh := newFakeGitHub()
 	cargoRepo(gh, "ex/app", "svc", map[string]string{
@@ -1024,7 +1025,7 @@ func TestLanguagePlan_CargoRealMultipleVersions(t *testing.T) {
 	)
 	it := cargoItem(t, cargoPlan(t, gh, in))
 	got := cargoPackages(it)
-	if syn := got["syn@1.0.109"]; syn.Action != ActionManual || syn.Reason != ReasonMultipleVersions || !strings.Contains(syn.Detail, "1.0.109, 2.0.50") {
+	if syn := got["syn@1.0.109"]; syn.Action != ActionUpdate || syn.SelectionLowerBound != "1.0.110" || syn.Reason != ReasonUpdateCandidateInSource {
 		t.Errorf("syn = %+v", syn)
 	}
 	// tokio's requirement is "1", which allows the fix; the file is version 3

@@ -301,7 +301,7 @@ func languageViewOfTied(it LanguageItem, rec *PRRecord) *PRLanguage {
 			}
 			adopted := false
 			for _, e := range rec.Lang.Packages {
-				if e.Ecosystem == p.Ecosystem && e.Name == p.matchName() {
+				if e.Ecosystem == p.Ecosystem && e.Name == p.matchName() && e.From == cargoFrom(p) {
 					to, adopted = e.Adopted, true
 					break
 				}
@@ -333,7 +333,7 @@ func throughIn(l *LangRecord, p LanguagePackage) []string {
 		return nil
 	}
 	for _, e := range l.Packages {
-		if e.Ecosystem == p.Ecosystem && e.Name == p.matchName() {
+		if e.Ecosystem == p.Ecosystem && e.Name == p.matchName() && e.From == cargoFrom(p) {
 			return e.Through
 		}
 	}
@@ -343,7 +343,7 @@ func throughIn(l *LangRecord, p LanguagePackage) []string {
 // leftOutIn finds the entry of a record that says the update leaves p out.
 func leftOutIn(l *LangRecord, p LanguagePackage) (LangRemaining, bool) {
 	for _, x := range l.Remaining {
-		if x.Ecosystem == p.Ecosystem && x.Name == p.matchName() {
+		if x.Ecosystem == p.Ecosystem && x.Name == p.matchName() && x.From == cargoFrom(p) {
 			return x, true
 		}
 	}

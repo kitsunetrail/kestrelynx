@@ -454,37 +454,42 @@ func cargoRel(dir, p string) string {
 	return strings.TrimPrefix(p, dir+"/")
 }
 
-// cargoTargets settles what each target is updated from and to: the one
-// version Cargo.lock holds of it, and the release the crates.io index lists
-// for it (see selectCargoRelease).
+// cargoTargets settles what each target is updated from and to: the crate of
+// crates.io Cargo.lock holds at the target's installed version (other versions
+// of the name, each of another series, are other crates), and the release the
+// crates.io index lists for it (see selectCargoRelease). The index is read
+// once for a name however many of its versions are targets.
 func (r *updateRun) cargoTargets(ctx context.Context, lock *cargoLock) ([]worker.Package, []cargoCheckTarget, *updateFailure) {
 	var pkgs []worker.Package
 	var targets []cargoCheckTarget
-	for _, n := range r.set.names {
-		installed := r.it.Packages[r.set.byName[n][0]].Installed
-		idx := lock.byName[n]
-		switch {
-		case len(idx) > 1:
-			return nil, nil, pkgFailure(n, ReasonMultipleVersions, "Cargo.lock locks %s at %s", n, strings.Join(lock.versionsOf(n), ", "))
-		case len(idx) == 0 || !lock.crates[idx[0]].registry() || lock.crates[idx[0]].version != installed:
+	read := map[string][]CargoRelease{}
+	r.cargoRels = read
+	for _, k := range r.set.names {
+		n := r.set.display[k]
+		installed := r.it.Packages[r.set.byName[k][0]].Installed
+		if lock.find(n, installed, cratesIOSource) < 0 {
 			return nil, nil, failedFailure(ReasonUpdateInputInvalid, "Cargo.lock does not hold %s %s from crates.io, which the plan updates", n, installed)
 		}
-		if err := r.spendCargoLookup(); err != nil {
-			return nil, nil, lookupFailure(ctx, err, "the crates.io index entry of "+n)
+		rels, ok := read[n]
+		if !ok {
+			if err := r.spendCargoLookup(); err != nil {
+				return nil, nil, lookupFailure(ctx, err, "the crates.io index entry of "+n)
+			}
+			var err error
+			if rels, err = r.cargoIndex.versions(ctx, r.u.cfg.Cargo, n); err != nil {
+				return nil, nil, lookupFailure(ctx, err, "the crates.io index entry of "+n)
+			}
+			read[n] = rels
 		}
-		rels, err := r.cargoIndex.versions(ctx, r.u.cfg.Cargo, n)
-		if err != nil {
-			return nil, nil, lookupFailure(ctx, err, "the crates.io index entry of "+n)
-		}
-		rel, reason, detail := selectCargoRelease(rels, installed, r.set.target[n])
+		rel, reason, detail := selectCargoRelease(rels, installed, r.set.target[k])
 		if reason != "" {
-			return nil, nil, pkgFailure(n, reason, "%s", detail)
+			return nil, nil, pkgFailure(k, reason, "%s", detail)
 		}
 		if strings.Contains(rel.Version, "+") {
-			return nil, nil, pkgFailure(n, ReasonCargoReleaseNotFound, "the release %s of %s has build metadata, which an update to an exact version does not name", rel.Version, n)
+			return nil, nil, pkgFailure(k, ReasonCargoReleaseNotFound, "the release %s of %s has build metadata, which an update to an exact version does not name", rel.Version, n)
 		}
 		if rel.Version == installed {
-			return nil, nil, pkgFailure(n, ReasonCargoReleaseNotFound, "the release chosen for %s is the version it is at", n)
+			return nil, nil, pkgFailure(k, ReasonCargoReleaseNotFound, "the release chosen for %s %s is the version it is at", n, installed)
 		}
 		pkgs = append(pkgs, worker.Package{Name: n, From: installed, Version: rel.Version})
 		targets = append(targets, cargoCheckTarget{name: n, from: installed, to: rel.Version})
@@ -614,7 +619,7 @@ func (r *updateRun) runCargo(ctx context.Context) *updateFailure {
 		f.lockUnchanged = true
 		return f
 	}
-	chk := &cargoChecker{index: r.u.cfg.Cargo, bytes: &r.cargoIndex, spend: func() *updateFailure {
+	chk := &cargoChecker{index: r.u.cfg.Cargo, bytes: &r.cargoIndex, known: r.cargoRels, spend: func() *updateFailure {
 		if err := r.spendCargoLookup(); err != nil {
 			return lookupFailure(ctx, err, "the crates.io index")
 		}
@@ -630,22 +635,15 @@ func (r *updateRun) runCargo(ctx context.Context) *updateFailure {
 	}
 	r.upd.Cargo = ch
 	r.cargoLocks = [2]*cargoLock{lock, after}
+	// The check made each target the one crate of its series at its target
+	// version; that is the version the update adopted for it.
 	r.adopted, r.afterVersions = map[string]string{}, map[string][]string{}
-	for _, n := range r.set.names {
-		var vs []string
-		for _, i := range after.byName[n] {
-			if c := after.crates[i]; c.registry() {
-				vs = append(vs, c.version)
-			}
+	for i, k := range r.set.names {
+		t := targets[i]
+		if after.find(t.name, t.to, cratesIOSource) < 0 {
+			return manualFailure(ReasonTargetRemoved, "the updated Cargo.lock does not hold %s %s", t.name, t.to)
 		}
-		sort.Slice(vs, func(i, j int) bool {
-			c, _ := compareVersions(schemeSemver, vs[i], vs[j])
-			return c < 0
-		})
-		if len(vs) == 0 {
-			return manualFailure(ReasonTargetRemoved, "the updated Cargo.lock does not hold %s", n)
-		}
-		r.adopted[n], r.afterVersions[n] = vs[0], vs
+		r.adopted[k], r.afterVersions[k] = t.to, []string{t.to}
 	}
 	if fail := r.sourceCheck(ctx, map[string][]byte{"Cargo.lock": origLock}, map[string][]byte{"Cargo.lock": newLock}); fail != nil {
 		return fail

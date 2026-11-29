@@ -104,6 +104,7 @@ type prText struct {
 	LWhat, LDir, LManager, LWorkloads, LFiles                                  string
 	LEntryOne, LEntryMany                                                      string
 	LMajorPkgs, LMajorEdits, LChangeIntro, LPkgLine, LMajor                    string
+	LOtherVersions, LOtherVersionLine                                          string
 	LEditsIntro, LEditsMajor, LEditLine                                        string
 	LOps, LNoOps, LStep, LScratch                                              string
 	LEnvRuntime, LEnvPip, LEnvTool, LEnvToolDefault                            string
@@ -272,6 +273,8 @@ var enPRText = prText{
 	LChangeIntro:              "Running version to version after the update, with how the project requires the package:\n\n",
 	LPkgLine:                  "- %[1]s: %[2]s to %[3]s (%[4]s)",
 	LMajor:                    " — **major version change**",
+	LOtherVersions:            "\nOther versions of these crates that this pull request does not update; each stays in Cargo.lock as it is (the reason is in parentheses):\n\n",
+	LOtherVersionLine:         "- %[1]s: %[2]s (%[3]s)\n",
 	LEditsIntro:               "The version specifier of these direct dependencies did not allow a fixed version, so it was edited before the lockfile was updated.\n\n",
 	LEditsMajor:               "**%d edit(s) below allow a new major version (for 0.x, a new minor version) and no longer allow the one before. Review these first: the application may need changes.**\n\n",
 	LEditLine:                 "- %[1]s, %[2]s, %[3]s: %[4]s to %[5]s",
@@ -511,6 +514,8 @@ var jaPRText = prText{
 	LChangeIntro:              "更新前の稼働中の版から更新後の版へ、プロジェクトがそのパッケージをどう要求しているかとあわせて示します。\n\n",
 	LPkgLine:                  "- %[1]s: %[2]s から %[3]s へ (%[4]s)",
 	LMajor:                    " — **メジャーバージョンの変更**",
+	LOtherVersions:            "\nこの PR で上げない、同じ名前のほかの版です。どれも Cargo.lock にそのまま残ります (括弧内は理由)。\n\n",
+	LOtherVersionLine:         "- %[1]s: %[2]s (%[3]s)\n",
 	LEditsIntro:               "これらの直接依存のバージョン指定は修正済みの版を許可していなかったため、lockfile の更新前に編集しました。\n\n",
 	LEditsMajor:               "**以下の %d 件の編集は、新しいメジャーバージョン (0.x では新しいマイナーバージョン) を許可し、それまで許可していたメジャーバージョン (0.x ではマイナーバージョン) を許可しなくなります。アプリケーションの変更が必要になることがあるため、最初に確認してください。**\n\n",
 	LEditLine:                 "- %[1]s、%[2]s、%[3]s: %[4]s から %[5]s へ",

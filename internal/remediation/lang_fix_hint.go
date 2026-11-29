@@ -215,7 +215,7 @@ func (u *LangUpdater) holderHints(ctx context.Context, it *LanguageItem) {
 		p.FixHint.Releases = nil
 		if len(p.FixHint.HeldBy) > 0 {
 			todo = append(todo, i)
-			cves[p.matchName()] = append(cves[p.matchName()], p.CVEs...)
+			cves[p.updateKey()] = append(cves[p.updateKey()], p.CVEs...)
 		}
 	}
 	if len(todo) == 0 {
@@ -233,14 +233,14 @@ func (u *LangUpdater) holderHints(ctx context.Context, it *LanguageItem) {
 	for _, i := range todo {
 		p := &it.Packages[i]
 		for _, h := range p.FixHint.HeldBy {
-			k := pair{p.matchName(), h.Parent, h.ParentVersion}
+			k := pair{p.updateKey(), h.Parent, h.ParentVersion}
 			c, seen := looked[k]
 			if !seen {
 				if len(looked) >= maxHintPairs || ctx.Err() != nil {
 					continue
 				}
 				c = &ChainHint{Package: p.Name, Parent: h.Parent, ParentVersion: h.ParentVersion}
-				l.hint(c, h.Range, cves[p.matchName()])
+				l.hint(c, h.Range, cves[p.updateKey()])
 				if c.InSpec == nil && c.Latest == nil {
 					c = nil
 				}

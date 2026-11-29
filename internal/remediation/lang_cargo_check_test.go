@@ -409,7 +409,7 @@ func TestCargoCheckTargetAtTwoVersions(t *testing.T) {
 	derive.decl = []string{"serde=^0.9"}
 	tc.after = append(tc.after, tcr{name: "serde", ver: "0.9.0"})
 	wantManual(t, tc, ReasonMultipleVersions, "serde at 0.9.0 besides 1.0.101")
-	if _, f, _ := tc.run(t); f.pkgs["serde"].reason != ReasonMultipleVersions {
+	if _, f, _ := tc.run(t); f.pkgs["serde@1.0.100"].reason != ReasonMultipleVersions {
 		t.Fatalf("the failure is not of serde: %+v", f)
 	}
 }
@@ -618,14 +618,20 @@ func TestCargoCheckPackageOfTheWorkspaceRequirements(t *testing.T) {
 	tc = caseA()
 	tpick(tc.before, "app").decl = []string{"tokio==1.18.0", "rand=^0.8"}
 	tpick(tc.after, "app").decl = []string{"tokio==1.18.0", "rand=^0.8"}
-	wantManual(t, tc, ReasonLockfileInconsistent, "app 0.1.0 (workspace) requires tokio =1.18.0")
+	wantManual(t, tc, ReasonRangeExcludesFix, `app/Cargo.toml (package app) requires tokio "=1.18.0", which does not allow 1.18.4`)
 
-	// Another table, another declaration of the same crate.
+	// Another table, another declaration of the same crate: both allow the
+	// installed version, so both resolved to it (Cargo.lock holds one version
+	// of a series), and both must allow the version it moves to.
 	tc = caseA()
 	tpick(tc.before, "app").decl = []string{"tokio==1.18.0", "rand=^0.8"}
 	m := tmembers(tc.before)[0]
 	m.deps = append(m.deps, cargoDep{table: "build-dependencies", key: "tokio", pkg: "tokio", req: "^1.18"})
 	c := &cargoChecker{index: tindex(tc.before, tc.after), spend: func() *updateFailure { return nil }}
+	if _, f := c.check(context.Background(), cargoCheckInput{before: tlock(4, tc.before), after: tlock(4, tc.after), members: []*cargoManifest{m}, targets: tc.targets, record: CargoRecord{LockVersion: 4}}); f == nil || f.reason != ReasonRangeExcludesFix {
+		t.Fatalf("got %+v", f)
+	}
+	m.deps[0].req = "^1"
 	if _, f := c.check(context.Background(), cargoCheckInput{before: tlock(4, tc.before), after: tlock(4, tc.after), members: []*cargoManifest{m}, targets: tc.targets, record: CargoRecord{LockVersion: 4}}); f != nil {
 		t.Fatalf("%s: %s", f.reason, f.detail)
 	}

@@ -132,6 +132,11 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 	}
 
 	rec := LangRecord{Manager: string(it.Manager), InputFingerprint: LanguageInputFingerprint(*it)}
+	if it.Manager == ManagerCargo {
+		// The SHA-256 the update recorded, which a plan read back from its
+		// file still has (the content is not kept there).
+		rec.LockSHA256 = it.Artifacts[0].SHA256
+	}
 	seen := map[string]bool{}
 	for _, p := range it.Packages {
 		if p.Action != ActionUpdate {
@@ -142,7 +147,7 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		}
 		name := p.matchName()
 		positions := languagePositions(p, ld.lockPath)
-		entry := LangKeyEntry{Ecosystem: p.Ecosystem, Name: name, Positions: positions, Adopted: p.AdoptedVersion, Through: p.Through}
+		entry := LangKeyEntry{Ecosystem: p.Ecosystem, Name: name, Positions: positions, Adopted: p.AdoptedVersion, From: cargoFrom(p), Through: p.Through}
 		if k := hashCanonical(entry); !seen[k] {
 			seen[k] = true
 			rec.Packages = append(rec.Packages, entry)
@@ -150,7 +155,7 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		coord := PackageCoord{Ecosystem: inventory.Ecosystem(p.Ecosystem), Class: inventory.ClassLang, Name: name}
 		for _, pos := range positions {
 			for _, c := range p.CVEs {
-				ld.fixTargets = append(ld.fixTargets, FixTarget{Location: pos, VulnID: c.VulnID, Package: coord})
+				ld.fixTargets = append(ld.fixTargets, FixTarget{Location: pos, VulnID: c.VulnID, Package: coord, Version: cargoFrom(p)})
 			}
 		}
 		ld.view = ensureLanguageView(ld.view, it.Manager, root)
@@ -166,7 +171,7 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		if !p.LeftOut {
 			continue
 		}
-		rec.Remaining = append(rec.Remaining, LangRemaining{Ecosystem: p.Ecosystem, Name: p.matchName(), Reason: p.Reason, MavenBOM: p.BOMRaise()})
+		rec.Remaining = append(rec.Remaining, LangRemaining{Ecosystem: p.Ecosystem, Name: p.matchName(), From: cargoFrom(p), Reason: p.Reason, MavenBOM: p.BOMRaise()})
 		ld.view.Remaining = append(ld.view.Remaining, PRLanguageRemaining{
 			Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed,
 			Target: p.SelectionLowerBound, Reason: p.Reason, Detail: p.Detail, MavenBOM: p.BOMRaise(),
@@ -193,7 +198,10 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		if a.Ecosystem != b.Ecosystem {
 			return a.Ecosystem < b.Ecosystem
 		}
-		return a.Name < b.Name
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		return a.From < b.From
 	})
 	sort.Slice(ld.view.Remaining, func(i, j int) bool {
 		a, b := ld.view.Remaining[i], ld.view.Remaining[j]
@@ -319,4 +327,13 @@ func chainMovesOf(c *ChainUpdate) []LangChainMove {
 		out = append(out, m)
 	}
 	return sortedLangChain(out)
+}
+
+// cargoFrom is the installed version of a Cargo crate, which the records of a
+// pull request tell its crates apart by, and "" for every other package.
+func cargoFrom(p LanguagePackage) string {
+	if p.Ecosystem == typeCargo {
+		return p.Installed
+	}
+	return ""
 }

@@ -254,7 +254,7 @@ func (m PRMarker) verify(repoID int64) error {
 	tk := TargetKeyOf(kindOf(m.Kind), m.RepoID, m.BaseBranch, m.Path, m.Locations)
 	var uk string
 	if m.Lang != nil {
-		uk = LangUpdateKey(tk, m.Lang.Packages, m.Lang.ManifestEdits, m.Lang.Chain...)
+		uk = m.Lang.updateKey(tk)
 	} else if kindHasAffected(m.Kind) {
 		uk = KubernetesUpdateKey(tk, m.CurrentRef, m.CandidateTag, m.CandidateDigest, m.Affected)
 	} else {

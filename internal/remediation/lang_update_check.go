@@ -173,26 +173,35 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 		})
 		return vs
 	}
-	for p, f := range fb {
-		if _, still := fa[p]; still {
-			sc.Remaining = append(sc.Remaining, vuln(p, fa[p]))
-		} else {
-			sc.Resolved = append(sc.Resolved, vuln(p, f))
-		}
-	}
-	for p, f := range fa {
-		if _, was := fb[p]; !was && m != ManagerCargo {
-			sc.Introduced = append(sc.Introduced, vuln(p, f))
-		}
-	}
 	if m == ManagerCargo {
-		// A crate the update brought in at another version of a name the file
-		// already had would hide among that name's findings, so a finding is
-		// new when its package, version and vulnerability together are.
-		was := cargoFindings(before, typ)
-		for k, f := range cargoFindings(after, typ) {
+		// Cargo.lock may hold a crate at several versions, one in each series,
+		// and the same vulnerability may be reported for more than one of
+		// them; a finding is told apart by its crate, version and
+		// vulnerability (see cargoSourceVerdict).
+		was, now := cargoFindings(before, typ), cargoFindings(after, typ)
+		for k, f := range was {
+			if _, still := now[k]; still {
+				sc.Remaining = append(sc.Remaining, vuln(srcPair{f.Package, f.VulnID}, now[k]))
+			} else {
+				sc.Resolved = append(sc.Resolved, vuln(srcPair{f.Package, f.VulnID}, f))
+			}
+		}
+		for k, f := range now {
 			if _, ok := was[k]; !ok {
 				sc.Introduced = append(sc.Introduced, vuln(srcPair{f.Package, f.VulnID}, f))
+			}
+		}
+	} else {
+		for p, f := range fb {
+			if _, still := fa[p]; still {
+				sc.Remaining = append(sc.Remaining, vuln(p, fa[p]))
+			} else {
+				sc.Resolved = append(sc.Resolved, vuln(p, f))
+			}
+		}
+		for p, f := range fa {
+			if _, was := fb[p]; !was {
+				sc.Introduced = append(sc.Introduced, vuln(p, f))
 			}
 		}
 	}
@@ -206,34 +215,40 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 		}
 	}
 
-	for _, i := range r.set.idx {
-		p := r.it.Packages[i]
-		n := p.matchName()
-		if !pkgsBefore[n][p.Installed] {
-			return manualFailure(ReasonSourceTargetNotDetectedBefore, "the scan of the original files does not list %s at %s", p.Name, p.Installed)
+	if m == ManagerCargo {
+		if fail := r.cargoSourceVerdict(cargoFindings(before, typ), cargoFindings(after, typ), pkgsBefore, pkgsAfter); fail != nil {
+			return fail
 		}
-		for _, c := range p.CVEs {
-			if _, ok := fb[srcPair{n, c.VulnID}]; !ok {
-				return manualFailure(ReasonSourceTargetNotDetectedBefore, "the scan of the original files does not report %s for %s", c.VulnID, p.Name)
+	} else {
+		for _, i := range r.set.idx {
+			p := r.it.Packages[i]
+			n := p.matchName()
+			if !pkgsBefore[n][p.Installed] {
+				return manualFailure(ReasonSourceTargetNotDetectedBefore, "the scan of the original files does not list %s at %s", p.Name, p.Installed)
+			}
+			for _, c := range p.CVEs {
+				if _, ok := fb[srcPair{n, c.VulnID}]; !ok {
+					return manualFailure(ReasonSourceTargetNotDetectedBefore, "the scan of the original files does not report %s for %s", c.VulnID, p.Name)
+				}
 			}
 		}
-	}
-	for _, n := range r.set.names {
-		have := pkgsAfter[n]
-		if len(have) == 0 {
-			return manualFailure(ReasonSourceTargetNotAnalysedAfter, "the scan of the updated files does not list %s", n)
-		}
-		for _, v := range r.afterVersions[n] {
-			if !have[v] {
-				return manualFailure(ReasonSourceTargetNotAnalysedAfter, "the scan of the updated files does not list %s at %s, the version the file holds", n, v)
+		for _, n := range r.set.names {
+			have := pkgsAfter[n]
+			if len(have) == 0 {
+				return manualFailure(ReasonSourceTargetNotAnalysedAfter, "the scan of the updated files does not list %s", n)
+			}
+			for _, v := range r.afterVersions[n] {
+				if !have[v] {
+					return manualFailure(ReasonSourceTargetNotAnalysedAfter, "the scan of the updated files does not list %s at %s, the version the file holds", n, v)
+				}
 			}
 		}
-	}
-	for _, i := range r.set.idx {
-		p := r.it.Packages[i]
-		for _, c := range p.CVEs {
-			if f, ok := fa[srcPair{p.matchName(), c.VulnID}]; ok {
-				return manualFailure(ReasonSourceTargetStillDetected, "the scan of the updated files still reports %s for %s %s", c.VulnID, p.Name, f.InstalledVer)
+		for _, i := range r.set.idx {
+			p := r.it.Packages[i]
+			for _, c := range p.CVEs {
+				if f, ok := fa[srcPair{p.matchName(), c.VulnID}]; ok {
+					return manualFailure(ReasonSourceTargetStillDetected, "the scan of the updated files still reports %s for %s %s", c.VulnID, p.Name, f.InstalledVer)
+				}
 			}
 		}
 	}
@@ -292,6 +307,42 @@ func cargoFindings(s scanner.ImageScan, typ string) map[cargoFindingKey]scanner.
 		}
 	}
 	return out
+}
+
+// cargoSourceVerdict judges the scans of a Cargo update by crate version.
+// Before, each target is listed at its installed version with each of its
+// vulnerabilities reported for that version. After, each target is listed at
+// the version the update took it to, and none of its vulnerabilities is
+// reported for that version. Another version of the same name keeps what is
+// reported for it: the update leaves that crate as it was (see
+// cargoCheckRun.checkSameName), and its findings are among the remaining ones.
+func (r *updateRun) cargoSourceVerdict(was, now map[cargoFindingKey]scanner.Finding, pkgsBefore, pkgsAfter map[string]map[string]bool) *updateFailure {
+	for _, i := range r.set.idx {
+		p := r.it.Packages[i]
+		if !pkgsBefore[p.Name][p.Installed] {
+			return manualFailure(ReasonSourceTargetNotDetectedBefore, "the scan of the original files does not list %s at %s", p.Name, p.Installed)
+		}
+		for _, c := range p.CVEs {
+			if _, ok := was[cargoFindingKey{p.Name, p.Installed, c.VulnID}]; !ok {
+				return manualFailure(ReasonSourceTargetNotDetectedBefore, "the scan of the original files does not report %s for %s %s", c.VulnID, p.Name, p.Installed)
+			}
+		}
+		k := p.updateKey()
+		if len(r.afterVersions[k]) == 0 {
+			return failedFailure(ReasonUpdateInputInvalid, "the update records no version for %s %s", p.Name, p.Installed)
+		}
+		for _, v := range r.afterVersions[k] {
+			if !pkgsAfter[p.Name][v] {
+				return manualFailure(ReasonSourceTargetNotAnalysedAfter, "the scan of the updated files does not list %s at %s, the version the file holds", p.Name, v)
+			}
+			for _, c := range p.CVEs {
+				if _, ok := now[cargoFindingKey{p.Name, v, c.VulnID}]; ok {
+					return manualFailure(ReasonSourceTargetStillDetected, "the scan of the updated files still reports %s for %s %s", c.VulnID, p.Name, v)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // cargoScanGap names a crate of crates.io in the lockfile the scan does not

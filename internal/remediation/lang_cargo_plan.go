@@ -833,11 +833,14 @@ func (r *run) analyseCargoUnit(it *LanguageItem, u *depUnit, entries []github.En
 }
 
 // cargoMatch matches one running package against Cargo.lock and chooses its
-// target version. The package is a candidate when the lock holds exactly one
-// version of the crate, at the installed version, from crates.io; it is direct
-// when a package of the workspace lists it as a dependency. The target is
-// the lowest fix in the installed version's series (see cargoTarget), and
-// every requirement a Cargo.toml puts on the crate must allow it.
+// target version. The package is the crate of crates.io the lock holds at the
+// installed version (the lock may hold the name at other versions too, each a
+// crate of its own: another series of crates.io, or a package of the
+// workspace); it is direct when a package of the
+// workspace depends on that crate. The target is the lowest fix in the
+// installed version's series (see cargoTarget), and the declarations of the
+// packages that depend on that crate must allow it (see
+// cargoMemberRequirements).
 func cargoMatch(lock *cargoLock, memberIdx []int, reqs map[string][]cargoRequirement, lockPath string, g *findingGroup) LanguagePackage {
 	p := LanguagePackage{Name: g.Name, Ecosystem: g.Type, Installed: g.Installed, CVEs: g.cves, Origins: g.origins}
 	idx := lock.byName[g.Name]
@@ -868,17 +871,12 @@ func cargoMatch(lock *cargoLock, memberIdx []int, reqs map[string][]cargoRequire
 		manualPackage(&p, ReasonNonRegistrySource, fmt.Sprintf("%s %s is a package of the workspace, not a crate of crates.io", g.Name, g.Installed))
 		return p
 	}
-	if len(idx) > 1 {
-		manualPackage(&p, ReasonMultipleVersions, fmt.Sprintf("Cargo.lock locks %s at %s", g.Name, strings.Join(lock.versionsOf(g.Name), ", ")))
-		return p
-	}
+	// Other versions of the name, each of another series, are other crates:
+	// this one is matched by its version, and only what points at it counts.
 	direct := false
-	for _, m := range memberIdx {
-		for _, d := range lock.crates[m].deps {
-			if d == reg {
-				direct = true
-			}
-		}
+	users := cargoUsers(lock, memberIdx, reg)
+	if len(users) > 0 {
+		direct = true
 	}
 	o := SourceOccurrence{Path: lockPath, Version: lock.crates[reg].version, Direct: direct, Matched: true}
 	p.Occurrences = []SourceOccurrence{o}
@@ -897,20 +895,127 @@ func cargoMatch(lock *cargoLock, memberIdx []int, reqs map[string][]cargoRequire
 		return p
 	}
 	p.SelectionLowerBound = target
-	tv, _ := parseCargoVersion(target)
-	for _, rq := range reqs[g.Name] {
-		ok, evaluable := cargoReqAllows(rq.req, tv)
-		switch {
-		case !evaluable:
-			manualPackage(&p, ReasonRangeNotEvaluable, fmt.Sprintf("%s (package %s) requires %s %q, which cannot be judged against %s", rq.file, rq.pkg, g.Name, rq.req, target))
-			return p
-		case !ok:
-			manualPackage(&p, ReasonRangeExcludesFix, fmt.Sprintf("%s (package %s) requires %s %q, which does not allow %s", rq.file, rq.pkg, g.Name, rq.req, target))
-			return p
-		}
+	if reason, detail := cargoMemberRequirements(reqs[g.Name], users, g.Name, g.Installed, target); reason != "" {
+		manualPackage(&p, reason, detail)
+		return p
 	}
 	p.Action, p.Reason = ActionUpdate, ReasonUpdateCandidateInSource
 	return p
+}
+
+// cargoUsers are the packages of the workspace (by their index in lock) that
+// depend on the crate at index i, by name, each with the versions of the
+// crate's name its dependencies resolve to.
+func cargoUsers(lock *cargoLock, members []int, i int) map[string][]string {
+	out := map[string][]string{}
+	for _, m := range members {
+		uses := false
+		var versions []string
+		for _, d := range lock.crates[m].deps {
+			if c := lock.crates[d]; c.name == lock.crates[i].name && c.registry() {
+				versions = append(versions, c.version)
+				uses = uses || d == i
+			}
+		}
+		if uses {
+			out[lock.crates[m].name] = versions
+		}
+	}
+	return out
+}
+
+// cargoMemberRequirements judges the target version of a crate against what
+// the packages of the workspace that depend on it ask for. users are those
+// packages, by name, each with the versions of the name its dependencies
+// resolve to in Cargo.lock (the installed version among them; a package may
+// depend on two series of a crate under two keys).
+//
+// A declaration of the name that allows the installed version and no other
+// version the package depends on is one Cargo.lock resolved to this crate;
+// each such declaration must allow the target, as Cargo takes one version of a
+// series for all of them. A declaration that allows another of its versions
+// too, or that cannot be judged against them, may be the one of either: it
+// holds the target back only as "cannot be judged". A package that depends on
+// the crate and has no such declaration of it, or none at all, is not judged
+// to allow the target either.
+func cargoMemberRequirements(reqs []cargoRequirement, users map[string][]string, name, installed, target string) (Reason, string) {
+	tv, ok := parseCargoVersion(target)
+	if _, ok2 := parseCargoVersion(installed); !ok || !ok2 {
+		return ReasonRangeNotEvaluable, fmt.Sprintf("%s %s or its target %s is not a version this program reads", name, installed, target)
+	}
+	byPkg := map[string][]cargoRequirement{}
+	for _, rq := range reqs {
+		byPkg[rq.pkg] = append(byPkg[rq.pkg], rq)
+	}
+	pkgs := make([]string, 0, len(users))
+	for p := range users {
+		pkgs = append(pkgs, p)
+	}
+	sort.Strings(pkgs)
+	for _, pkg := range pkgs {
+		var own, unsure []cargoRequirement
+		for _, rq := range byPkg[pkg] {
+			allowsInstalled, judged, others := false, true, 0
+			for _, v := range users[pkg] {
+				pv, ok := parseCargoVersion(v)
+				if !ok {
+					judged = false
+					continue
+				}
+				in, ev := cargoReqAllows(rq.req, pv)
+				switch {
+				case !ev:
+					judged = false
+				case in && v == installed:
+					allowsInstalled = true
+				case in:
+					others++
+				}
+			}
+			switch {
+			case !judged:
+				unsure = append(unsure, rq)
+			case allowsInstalled && others == 0:
+				own = append(own, rq)
+			case allowsInstalled:
+				unsure = append(unsure, rq)
+			}
+		}
+		for _, rq := range own {
+			ok, evaluable := cargoReqAllows(rq.req, tv)
+			switch {
+			case !evaluable:
+				return ReasonRangeNotEvaluable, fmt.Sprintf("%s (package %s) requires %s %q, which cannot be judged against %s", rq.file, rq.pkg, name, rq.req, target)
+			case !ok:
+				return ReasonRangeExcludesFix, fmt.Sprintf("%s (package %s) requires %s %q, which does not allow %s", rq.file, rq.pkg, name, rq.req, target)
+			}
+		}
+		for _, rq := range unsure {
+			if ok, evaluable := cargoReqAllows(rq.req, tv); !ok || !evaluable {
+				return ReasonRangeNotEvaluable, fmt.Sprintf("%s (package %s) requires %s %q, which cannot be judged against %s for the version %s Cargo.lock has", rq.file, rq.pkg, name, rq.req, target, installed)
+			}
+		}
+		if len(own) == 0 && len(unsure) > 0 {
+			rq := unsure[0]
+			return ReasonRangeNotEvaluable, fmt.Sprintf("%s (package %s) requires %s %q, which is not known to be the declaration Cargo.lock resolved to %s %s", rq.file, rq.pkg, name, rq.req, name, installed)
+		}
+		if len(own) == 0 {
+			// No declaration is known to be the one of this crate: the target
+			// is held back when every one rules it out, and is not judged
+			// otherwise.
+			for _, rq := range byPkg[pkg] {
+				if ok, evaluable := cargoReqAllows(rq.req, tv); ok || !evaluable {
+					return ReasonRangeNotEvaluable, fmt.Sprintf("%s (package %s) requires %s %q, which does not allow the version %s Cargo.lock has, so which declaration it resolved is not known", rq.file, rq.pkg, name, rq.req, installed)
+				}
+			}
+			if len(byPkg[pkg]) > 0 {
+				rq := byPkg[pkg][0]
+				return ReasonRangeExcludesFix, fmt.Sprintf("%s (package %s) requires %s %q, which does not allow %s", rq.file, rq.pkg, name, rq.req, target)
+			}
+			return ReasonRangeNotEvaluable, fmt.Sprintf("the package %s depends on %s %s in Cargo.lock, and no version requirement of it is read from its Cargo.toml", pkg, name, installed)
+		}
+	}
+	return "", ""
 }
 
 // cargoOtherSeriesFix is the lowest version that the advisories of a crate

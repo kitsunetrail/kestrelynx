@@ -129,6 +129,16 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 		}
 		b.WriteString("\n")
 	}
+	if others := cargoOtherVersions(it, pkgs); len(others) > 0 {
+		b.WriteString(t.LOtherVersions)
+		for i, p := range others {
+			if i == maxListedNames {
+				fmt.Fprintf(&b, t.LineMore, len(others)-maxListedNames)
+				break
+			}
+			fmt.Fprintf(&b, t.LOtherVersionLine, mdCode(p.Name), mdCode(p.Installed), mdCode(string(p.Reason)))
+		}
+	}
 
 	b.WriteString("\n### " + t.HeadVulnTargets + "\n\n")
 	for i, p := range pkgs {
@@ -357,6 +367,40 @@ func updatedPackages(it *LanguageItem) []LanguagePackage {
 	for _, p := range it.Packages {
 		if p.Action == ActionUpdate {
 			out = append(out, p)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Installed < out[j].Installed
+	})
+	return out
+}
+
+// cargoOtherVersions are, for a Cargo update, the item's crates the update
+// leaves as they are that share a name with an updated one: other versions of
+// the name, which Cargo.lock keeps and which may have the same
+// vulnerabilities. They are sorted like updatedPackages.
+func cargoOtherVersions(it *LanguageItem, updated []LanguagePackage) []LanguagePackage {
+	if it.Manager != ManagerCargo {
+		return nil
+	}
+	names := map[string]bool{}
+	for _, p := range updated {
+		names[p.Name] = true
+	}
+	var out []LanguagePackage
+	for _, p := range it.Packages {
+		if p.Action == ActionUpdate || !names[p.Name] {
+			continue
+		}
+		// Only a version the plan found in Cargo.lock is one the file keeps.
+		for _, o := range p.Occurrences {
+			if o.Matched {
+				out = append(out, p)
+				break
+			}
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {

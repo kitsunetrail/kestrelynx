@@ -17,6 +17,10 @@ type LangKeyEntry struct {
 	Name      string   `json:"name"`
 	Positions []string `json:"positions"`
 	Adopted   string   `json:"adopted"`
+	// From is, for a Cargo crate, the version the update took it from: one
+	// Cargo.lock can hold a crate at several versions, each updated on its
+	// own. It is empty for every other manager.
+	From string `json:"from,omitempty"`
 	// Through names the direct dependencies the package was brought to its
 	// version through (a chain update), none otherwise.
 	Through []string `json:"through,omitempty"`
@@ -43,7 +47,9 @@ type LangChainMove struct {
 type LangRemaining struct {
 	Ecosystem string `json:"ecosystem"`
 	Name      string `json:"name"`
-	Reason    Reason `json:"reason"`
+	// From is, for a Cargo crate, its installed version (see LangKeyEntry).
+	From   string `json:"from,omitempty"`
+	Reason Reason `json:"reason"`
 	// MavenBOM is the release of a later minor version of the package's BOM
 	// that reaches its target, kept so that a later cycle tied to the pull
 	// request can still name it (see LanguagePackage.MavenBOM).
@@ -77,6 +83,10 @@ type LangRecord struct {
 	// because they did not reach their target while the others did. They are
 	// not part of the update key: the key names what the update changes.
 	Remaining []LangRemaining `json:"remaining,omitempty"`
+	// LockSHA256 is, for a Cargo update, the SHA-256 of the Cargo.lock it
+	// wrote. It is part of the update key (see updateKey); empty for every
+	// other manager.
+	LockSHA256 string `json:"lock_sha256,omitempty"`
 	// InputFingerprint names the inputs the update was made from (see
 	// LanguageInputFingerprint); it is not part of the update key. A record
 	// without one was made before it existed.
@@ -124,6 +134,9 @@ func sortedLangEntries(entries []LangKeyEntry) []LangKeyEntry {
 		}
 		if a.Name != b.Name {
 			return a.Name < b.Name
+		}
+		if a.From != b.From {
+			return a.From < b.From
 		}
 		if pa, pb := strings.Join(a.Positions, "\x00"), strings.Join(b.Positions, "\x00"); pa != pb {
 			return pa < pb
@@ -179,6 +192,20 @@ func sortedLangChain(moves []LangChainMove) []LangChainMove {
 // The direct dependencies a chain update moved are part of the key, by name and
 // versions; an update without them has the key it always had.
 func LangUpdateKey(targetKey string, packages []LangKeyEntry, edits []LangEdit, chain ...LangChainMove) string {
+	return langUpdateKey(targetKey, packages, edits, chain, "")
+}
+
+// updateKey is the update key of the record for the target key: that of its
+// packages, edits and chain moves (see LangUpdateKey), and for a Cargo update
+// also the content of the Cargo.lock it wrote. Cargo moves the crates a target
+// brings along to the newest releases the index has, so the same targets can
+// make another file in a later cycle; a pull request stands for this update
+// only when it holds the file that was checked.
+func (l LangRecord) updateKey(targetKey string) string {
+	return langUpdateKey(targetKey, l.Packages, l.ManifestEdits, l.Chain, l.LockSHA256)
+}
+
+func langUpdateKey(targetKey string, packages []LangKeyEntry, edits []LangEdit, chain []LangChainMove, lock string) string {
 	type move struct {
 		Name string `json:"name"`
 		From string `json:"from"`
@@ -205,7 +232,8 @@ func LangUpdateKey(targetKey string, packages []LangKeyEntry, edits []LangEdit, 
 		Packages  []LangKeyEntry `json:"packages"`
 		Edits     []edit         `json:"manifest_edits"`
 		Chain     []move         `json:"chain,omitempty"`
-	}{targetKey, prKindLanguage, sortedLangEntries(packages), es, moves})
+		Lock      string         `json:"lock_sha256,omitempty"`
+	}{targetKey, prKindLanguage, sortedLangEntries(packages), es, moves, lock})
 }
 
 // LanguageBranchName is the branch of a language attempt:

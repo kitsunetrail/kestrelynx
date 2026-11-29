@@ -25,6 +25,9 @@ type cargoChecker struct {
 	// bytes is what the update has read of the index, shared with the
 	// choosing of the releases; nil gives the check a budget of its own.
 	bytes *cargoIndexBudget
+	// known are the index entries the update already read, by crate name,
+	// which the check uses without reading them again.
+	known map[string][]CargoRelease
 }
 
 // cargoCheckTarget is a crate the update takes from one version to another.
@@ -165,6 +168,8 @@ func (r *cargoCheckRun) run() (*CargoLockChange, *updateFailure) {
 		r.checkMembers,
 		r.checkKept,
 		r.checkTargets,
+		r.checkMemberTargets,
+		r.checkSameName,
 		r.computeScope,
 		r.checkMoves,
 		r.checkEdges,
@@ -208,10 +213,13 @@ func (r *cargoCheckRun) checkInput() *updateFailure {
 		if t.name == "" || !ok1 || !ok2 || !cargoCompatible(from, to) || to.compare(from) <= 0 {
 			return failedFailure(ReasonUpdateInputInvalid, "the target %s %s -> %s is not a step up within one series", t.name, t.from, t.to)
 		}
-		if seen[cargoNorm(t.name)] {
-			return failedFailure(ReasonUpdateInputInvalid, "the target %s is given twice", t.name)
+		// One name may be a target at several versions (each of its own
+		// series); one crate may not be a target twice.
+		if k := cargoNorm(t.name) + "@" + t.from; seen[k] {
+			return failedFailure(ReasonUpdateInputInvalid, "the target %s %s is given twice", t.name, t.from)
+		} else {
+			seen[k] = true
 		}
-		seen[cargoNorm(t.name)] = true
 		if r.before.find(t.name, t.from, cratesIOSource) < 0 {
 			return failedFailure(ReasonUpdateInputInvalid, "the Cargo.lock has no %s %s from crates.io", t.name, t.from)
 		}
@@ -282,10 +290,18 @@ func (r *cargoCheckRun) checkKept() *updateFailure {
 	return nil
 }
 
-// checkTargets requires each target to be in the file once, at its target
-// version: its installed version is gone, and no other version of it (of
-// another series, which a crate the update brought in could need) was added.
+// checkTargets requires each target to be at its target version, with its
+// installed version gone. The other versions the file has of a target's name
+// must be ones it had before that are not themselves a target (another
+// version, of another series, that the update leaves as it is) or the target
+// version of another target of that name: no version of the name is added
+// besides the targets (one that a crate the update brought in could need, of
+// another series, is not accepted).
 func (r *cargoCheckRun) checkTargets() *updateFailure {
+	from, to := map[string]bool{}, map[string]bool{}
+	for _, t := range r.in.targets {
+		from[t.name+"@"+t.from], to[t.name+"@"+t.to] = true, true
+	}
 	for _, t := range r.in.targets {
 		if r.after.find(t.name, t.to, cratesIOSource) < 0 {
 			return manualFailure(ReasonTargetNotUpdated, "the Cargo.lock the update returned does not have %s at %s", t.name, t.to)
@@ -295,13 +311,206 @@ func (r *cargoCheckRun) checkTargets() *updateFailure {
 		}
 		var others []string
 		for _, i := range r.after.byName[t.name] {
-			if c := r.after.crates[i]; c.registry() && c.version != t.to {
-				others = append(others, c.version)
+			c := r.after.crates[i]
+			if !c.registry() || to[c.name+"@"+c.version] {
+				continue
 			}
+			if r.before.find(c.name, c.version, cratesIOSource) >= 0 && !from[c.name+"@"+c.version] {
+				continue
+			}
+			others = append(others, c.version)
 		}
 		if len(others) > 0 {
 			sort.Strings(others)
-			return pkgFailure(t.name, ReasonMultipleVersions, "the Cargo.lock the update returned has %s at %s besides %s", t.name, strings.Join(others, ", "), t.to)
+			return pkgFailure(t.name+"@"+t.from, ReasonMultipleVersions, "the Cargo.lock the update returned has %s at %s besides %s", t.name, strings.Join(others, ", "), t.to)
+		}
+	}
+	return nil
+}
+
+// checkMemberTargets judges each target version against the declarations of
+// the packages of the workspace that depended on the target's installed
+// version, as the plan judged its lower bound (see cargoMemberRequirements):
+// the release the update took may be above the bound, and only the
+// declarations that resolved to this crate count.
+func (r *cargoCheckRun) checkMemberTargets() *updateFailure {
+	var members []int
+	for i, c := range r.before.crates {
+		if !c.registry() {
+			members = append(members, i)
+		}
+	}
+	for _, t := range r.in.targets {
+		users := cargoUsers(r.before, members, r.before.find(t.name, t.from, cratesIOSource))
+		var reqs []cargoRequirement
+		for _, i := range members {
+			c := r.before.crates[i]
+			m := r.manifests[cargoMemberKey(c.name, c.version)]
+			if _, uses := users[c.name]; !uses || m == nil {
+				continue
+			}
+			for _, d := range m.deps {
+				if d.inherit && (d.key == t.name || d.pkg == t.name) {
+					return manualFailure(ReasonCargoManifestUnsupported, "%s: %s %s inherits from the workspace, which was not filled in", m.file, d.table, d.key)
+				}
+				if d.pkg == t.name && d.path == "" && d.req != "" {
+					reqs = append(reqs, cargoRequirement{m.file, m.name, d.table, d.key, d.req})
+				}
+			}
+		}
+		if reason, detail := cargoMemberRequirements(reqs, users, t.name, t.from, t.to); reason != "" {
+			return pkgFailure(t.name+"@"+t.from, reason, "%s", detail)
+		}
+	}
+	return nil
+}
+
+// checkSameName looks at what the update did around the targets when the
+// file holds a target's name at other versions too. Those other versions are
+// left as they were, and nothing that used a target is moved to one of them,
+// which may have the same vulnerabilities:
+//
+//   - every crate that depended on a target's installed version is still in
+//     the file at its version and depends on the target's new version instead;
+//   - every other version of a target's name keeps its dependencies and the
+//     crates that depend on it;
+//   - no crate the update changed reaches another version of a target's name.
+//     A crate is changed when it was added or changed version, or when its
+//     dependencies changed other than by the move from a target's installed
+//     version to its new one. Cargo.lock does not say whether a dependency is
+//     for the build or for tests only, or for one platform, so any way to
+//     such a version from a changed crate is refused (a correct result where
+//     a moved crate also depended on that version before goes to a person).
+func (r *cargoCheckRun) checkSameName() *updateFailure {
+	moved := map[int]int{} // a target's index before -> its index after
+	names := map[string]bool{}
+	for _, t := range r.in.targets {
+		moved[r.before.find(t.name, t.from, cratesIOSource)] = r.after.find(t.name, t.to, cratesIOSource)
+		names[t.name] = true
+	}
+	// The other versions of the targets' names, by key, and whether a name
+	// is in the file at more than one version at all (every one of them may
+	// be a target).
+	others := map[string]bool{}
+	several := map[string]bool{}
+	for n := range names {
+		// A package of the workspace of the name, at another version, is
+		// another version of it too.
+		count := 0
+		for _, i := range r.before.byName[n] {
+			c := r.before.crates[i]
+			count++
+			if _, isTarget := moved[i]; !isTarget {
+				others[cargoKey(c)] = true
+			}
+		}
+		if count > 1 {
+			several[n] = true
+		}
+	}
+	if len(several) == 0 {
+		return nil
+	}
+	// The dependencies of a crate of the file before, with each target's
+	// installed version read as its new version, as keys of the file after.
+	beforeDeps := func(bi int) map[string]bool {
+		out := map[string]bool{}
+		for _, d := range r.before.crates[bi].deps {
+			if ai, ok := moved[d]; ok {
+				out[cargoKey(r.after.crates[ai])] = true
+			} else {
+				out[cargoKey(r.before.crates[d])] = true
+			}
+		}
+		return out
+	}
+	afterDeps := func(ai int) map[string]bool {
+		out := map[string]bool{}
+		for _, d := range r.after.crates[ai].deps {
+			out[cargoKey(r.after.crates[d])] = true
+		}
+		return out
+	}
+	same := func(a, b map[string]bool) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for k := range a {
+			if !b[k] {
+				return false
+			}
+		}
+		return true
+	}
+	parents := func(l *cargoLock, key string) map[string]bool {
+		out := map[string]bool{}
+		for _, c := range l.crates {
+			for _, d := range c.deps {
+				if cargoKey(l.crates[d]) == key {
+					out[cargoKey(c)] = true
+				}
+			}
+		}
+		return out
+	}
+
+	for _, c := range r.before.crates {
+		for _, d := range c.deps {
+			ni, ok := moved[d]
+			if !ok || !several[r.before.crates[d].name] {
+				continue
+			}
+			ai, kept := r.idxA[cargoKey(c)]
+			if !kept {
+				return manualFailure(ReasonUnexplainedDiff, "%s depended on %s, which the update moved, and is not in the Cargo.lock it returned at that version", cargoDesc(c), cargoDesc(r.before.crates[d]))
+			}
+			if !afterDeps(ai)[cargoKey(r.after.crates[ni])] {
+				return manualFailure(ReasonUnexplainedDiff, "%s depended on %s and does not depend on %s after the update", cargoDesc(c), cargoDesc(r.before.crates[d]), cargoDesc(r.after.crates[ni]))
+			}
+		}
+	}
+	for k := range others {
+		bi, ai := r.idxB[k], -1
+		if i, ok := r.idxA[k]; ok {
+			ai = i
+		}
+		c := r.before.crates[bi]
+		switch {
+		case ai < 0:
+			return manualFailure(ReasonUnexplainedDiff, "the update removed %s, another version of a target's name", cargoDesc(c))
+		case !same(beforeDeps(bi), afterDeps(ai)):
+			return manualFailure(ReasonUnexplainedDiff, "the update changed the dependencies of %s, another version of a target's name", cargoDesc(c))
+		case !same(parents(r.before, k), parents(r.after, k)):
+			return manualFailure(ReasonUnexplainedDiff, "the update changed which crates depend on %s, another version of a target's name", cargoDesc(c))
+		}
+	}
+
+	if len(others) == 0 {
+		return nil
+	}
+	var changed []int
+	for ai, c := range r.after.crates {
+		bi, kept := r.idxB[cargoKey(c)]
+		if !kept || !same(beforeDeps(bi), afterDeps(ai)) {
+			changed = append(changed, ai)
+		}
+	}
+	seen := map[int]bool{}
+	stack := append([]int(nil), changed...)
+	for _, i := range changed {
+		seen[i] = true
+	}
+	for len(stack) > 0 {
+		i := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if c := r.after.crates[i]; others[cargoKey(c)] {
+			return manualFailure(ReasonUnexplainedDiff, "%s, another version of a target's name, can be reached from what the update changed", cargoDesc(c))
+		}
+		for _, d := range r.after.crates[i].deps {
+			if !seen[d] {
+				seen[d] = true
+				stack = append(stack, d)
+			}
 		}
 	}
 	return nil
@@ -556,15 +765,19 @@ func (r *cargoCheckRun) checkReachable() *updateFailure {
 func (r *cargoCheckRun) release(name, version string) (CargoRelease, *updateFailure) {
 	vs, ok := r.rels[name]
 	if !ok {
-		if f := r.c.spend(); f != nil {
-			return CargoRelease{}, f
-		}
-		list, err := r.bytes.versions(r.ctx, r.c.index, name)
-		switch {
-		case errors.Is(err, ErrReleaseNotFound):
-			return CargoRelease{}, manualFailure(ReasonDistributionMismatch, "the crates.io index has no crate %s", name)
-		case err != nil:
-			return CargoRelease{}, lookupFailure(r.ctx, err, "the crates.io index entry of "+name)
+		list, known := r.c.known[name]
+		if !known {
+			if f := r.c.spend(); f != nil {
+				return CargoRelease{}, f
+			}
+			var err error
+			list, err = r.bytes.versions(r.ctx, r.c.index, name)
+			switch {
+			case errors.Is(err, ErrReleaseNotFound):
+				return CargoRelease{}, manualFailure(ReasonDistributionMismatch, "the crates.io index has no crate %s", name)
+			case err != nil:
+				return CargoRelease{}, lookupFailure(r.ctx, err, "the crates.io index entry of "+name)
+			}
 		}
 		vs = map[string]CargoRelease{}
 		for _, rel := range list {

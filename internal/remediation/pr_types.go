@@ -181,6 +181,11 @@ type FixTarget struct {
 	Location string       `json:"location"`
 	VulnID   string       `json:"vuln_id"`
 	Package  PackageCoord `json:"package"`
+	// Version is, for a Cargo crate, the version the finding is of: one
+	// Cargo.lock can hold a crate at several versions with the same
+	// vulnerability, and a pull request fixes it for the versions it updates.
+	// It is part of the target's identity, and empty for everything else.
+	Version string `json:"version,omitempty"`
 	// Layers are the filesystem layers of the running image the finding was
 	// found in (Dockerfile updates only) and are part of the target's
 	// identity. A marker too large to hold them carries LayersDigest, the
@@ -208,6 +213,9 @@ func layerSetDigest(layers []string) string {
 
 func (f FixTarget) key() string {
 	k := f.Location + "\x00" + f.VulnID + "\x00" + string(f.Package.Ecosystem) + "\x00" + string(f.Package.Class) + "\x00" + f.Package.Name
+	if f.Version != "" {
+		k += "\x00version=" + f.Version
+	}
 	if l := f.layerSetKey(); l != "" {
 		k += "\x00" + l
 	}

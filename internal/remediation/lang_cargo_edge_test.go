@@ -92,13 +92,13 @@ func TestLanguagePlan_CargoDotCargoAndKinds(t *testing.T) {
 			t.Errorf("%s: %s %s (%s)", name, it.Category, it.Reason, it.Detail)
 		}
 	}
-	// A configuration of any kind, a directory too, stops the unit.
+	// A configuration that is not a file stops the unit.
 	gh := newFakeGitHub()
 	exp2Repo(t, gh)
 	gh.putEntry("ex/app", "svc", github.Entry{Name: ".cargo", Type: github.EntryDir})
 	gh.putEntry("ex/app", "svc/.cargo", github.Entry{Name: "config", Type: github.EntryDir})
 	it := cargoItem(t, cargoPlan(t, gh, langInput("shop", "api", tok)))
-	if it.Reason != ReasonUnsupportedSource || !strings.Contains(it.Detail, "svc/.cargo/config exists") {
+	if it.Reason != ReasonUnsupportedSource || !strings.Contains(it.Detail, "svc/.cargo/config is a dir") {
 		t.Errorf("config directory: %s (%s)", it.Reason, it.Detail)
 	}
 }

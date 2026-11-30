@@ -127,6 +127,11 @@ func parseCargoManifest(file string, data []byte) (*cargoManifest, error) {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
 	m := &cargoManifest{file: file, dir: path.Dir(file)}
+	// A patch that patches nothing is as if it were not written; the file the
+	// work container gets is still the one of the repository.
+	if v, ok := doc["patch"]; ok && cargoEmptyPatch(v) {
+		delete(doc, "patch")
+	}
 	for _, k := range cargoSorted(doc) {
 		switch {
 		case k == "patch" || k == "replace" || k == "cargo-features":

@@ -614,7 +614,8 @@ func (c *cargoUnit) inherit(m, rm *cargoManifest) bool {
 // what Cargo does there, and gives the unit its outcome when something is in
 // the way: the Cargo.toml of a directory above (a workspace root it may
 // belong to), a .cargo/config.toml or .cargo/config in the directory or above
-// it, and the rust-toolchain files. What is not there is recorded as looked
+// it that sets more than the settings read here (see cargoConfigs), and the
+// rust-toolchain files. What is not there is recorded as looked
 // for, since a file added later would change what an update is made from.
 // The toolchains found are returned.
 func (c *cargoUnit) surroundings(entries []github.Entry) ([]CargoToolchain, bool) {
@@ -627,6 +628,7 @@ func (c *cargoUnit) surroundings(entries []github.Entry) ([]CargoToolchain, bool
 		dirs = append(dirs, d)
 	}
 	var toolchains []CargoToolchain
+	var configs cargoConfigs
 	for i, dir := range dirs {
 		es := entries
 		if i > 0 {
@@ -671,12 +673,31 @@ func (c *cargoUnit) surroundings(entries []github.Entry) ([]CargoToolchain, bool
 				return nil, false
 			}
 		}
+		_, hasTOML := byName(sub, "config.toml")
+		_, hasPlain := byName(sub, "config")
+		if hasTOML && hasPlain {
+			c.manual(ReasonUnsupportedSource, "%s has both config and config.toml; Cargo reads only one of them", cfgDir)
+			return nil, false
+		}
 		for _, n := range []string{"config.toml", "config"} {
-			if _, present := byName(sub, n); present {
-				c.manual(ReasonUnsupportedSource, "%s exists; Cargo's configuration can change where crates come from and how they resolve", pathIn(cfgDir, n))
+			name := pathIn(cfgDir, n)
+			e, present := byName(sub, n)
+			switch {
+			case !present:
+				c.it.Source.Absent = append(c.it.Source.Absent, name)
+				continue
+			case e.Type != github.EntryFile:
+				c.manual(ReasonUnsupportedSource, "%s is a %s, so whether it holds Cargo's configuration is not known", name, e.Type)
 				return nil, false
 			}
-			c.it.Source.Absent = append(c.it.Source.Absent, pathIn(cfgDir, n))
+			b, _, ok := c.read(name, false)
+			if !ok {
+				return nil, false
+			}
+			if err := configs.add(name, b); err != nil {
+				c.refuse(err)
+				return nil, false
+			}
 		}
 
 		for _, n := range []string{"rust-toolchain", "rust-toolchain.toml"} {

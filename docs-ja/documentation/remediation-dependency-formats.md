@@ -436,13 +436,34 @@ Gradleの更新には作業用コンテナ・Podを使い、ビルドスクリ�
 | `workspace.exclude`・`workspace.default-members` | 除外するパス、または既定のメンバーのパスの直書き |
 | パス依存 | ワークスペース内で除外されていないパッケージを暗黙のメンバーとして含める |
 | 継承 | メンバーの`workspace = true`による依存宣言と、`[workspace.package]`からの版・`rust-version`の継承 |
+| `Cargo.toml`の`patch` | `patch = {}`と中身が空の`[patch.crates-io]`は`patch`の指定がないものとして扱う |
+| ルートまたはその祖先にある`.cargo/config.toml`・`.cargo/config` | 次の一覧にある設定だけ |
+
+次の設定は依存の解決を変えないため、設定ファイルは作業用コンテナに渡しません。
+
+- `[alias]`・`[cargo-new]`・`[credential-alias]`・`[doc]`・`[future-incompat-report]`・`[cache]`・`[install]`・`[profile]`・`[target]`・`[term]`は、読み取り後に中身を確かめずに受け付ける
+- `[build]`の`rustflags`・`rustdocflags`・`target`は、それぞれ文字列か文字列の配列を受け付ける
+- `[build]`の`jobs`は32ビット符号付き整数の範囲の整数を、`incremental`は真偽値を受け付ける
+- `[env]`では`CFLAGS`・`CXXFLAGS`・`LDFLAGS`と、それぞれの末尾に`_`と、半角英数字・`_`だけからなる1文字以上のターゲット名を付けた名前を受け付ける
+- `[env]`では`_FLAGS`で終わる名前を受け付ける（`CARGO`・`RUSTUP`・`RUSTC`・`RUST`で始まるものを除く）
+- `[env]`では`RUST_MIN_STACK`も受け付ける
+- `[env]`の各変数の値は、文字列か、必須の`value`（文字列）と任意の`force`・`relative`（真偽値）だけを持つ表を受け付ける
+- `[registries.crates-io]`では`protocol = "sparse"`だけを受け付ける
 
 次の入力は手動対応になります。
 
 | 条件 | 理由コード |
 | --- | --- |
 | 通常・開発用・ビルド用・ターゲット別・ワークスペースの依存にGitや別レジストリの指定がある | `unsupported_source_settings` |
-| `[patch]`・`[replace]`・`cargo-features`、またはルートとその祖先のいずれかに`.cargo/config.toml`・`.cargo/config`がある | `unsupported_source_settings` |
+| `Cargo.toml`に`[replace]`・`cargo-features`、または上の2つの書き方以外の`patch`の指定がある | `unsupported_source_settings` |
+| Cargoの設定ファイルの最上位に`[source]`・`[patch]`・`[resolver]`・`[http]`・`[net]`・`paths`・`include`など一覧にない設定がある | `unsupported_source_settings` |
+| Cargoの設定ファイルに、一覧にない`[registries]`の指定、`build.rustc`・`build.target-dir`など一覧にない`[build]`の設定、または一覧にない`[env]`の変数がある | `unsupported_source_settings` |
+| Cargoの設定ファイルの`[build]`・`[env]`に上の書き方に合わない値がある | `unsupported_source_settings` |
+| 複数のCargoの設定ファイルに同じキーの指定があるか、一方で`doc.browser`、もう一方で`doc.browser.program`を指定するように、一方のキーがもう一方のキーの下にある | `unsupported_source_settings` |
+| 同じ`.cargo`ディレクトリに`config`と`config.toml`の両方がある | `unsupported_source_settings` |
+| インラインの表の末尾のカンマなどTOML 1.1だけの書き方を含む場合など、Cargoの設定ファイルをTOML 1.0として読み取れない | `unparsable_source` |
+| 中身を確かめない表も含め、Cargoの設定ファイルのどこかにTOMLの日付・時刻の値がある | `unparsable_source` |
+| Cargoの設定ファイルのパスがディレクトリやシンボリックリンクなどの通常ファイル以外を指す | `unsupported_source_settings` |
 | 祖先の`Cargo.toml`に`[workspace]`があるか、`package.workspace`で別のルートを指定する | `workspace_unsupported` |
 | ワークスペース外や除外先へのパス依存、または`[workspace]`のないパッケージのパス依存がある | `workspace_unsupported` |
 | メンバーとcrates.ioのcrateに同じ名前・版がある | `dependency_file_unusable` |

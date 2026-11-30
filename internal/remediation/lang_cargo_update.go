@@ -75,6 +75,25 @@ func (r *updateRun) cargoWorkspace(ctx context.Context, content map[string][]byt
 	for _, f := range src.Files {
 		blobs[f.Path] = f.BlobSHA
 	}
+	// The configuration files the plan read are checked again: the same blob
+	// is not enough, since what is accepted may differ between versions.
+	var configPaths []string
+	for p := range content {
+		if cargoConfigFile(p) {
+			configPaths = append(configPaths, p)
+		}
+	}
+	sort.Strings(configPaths)
+	var configs cargoConfigs
+	for _, p := range configPaths {
+		if err := configs.add(p, content[p]); err != nil {
+			var ue *UnsupportedError
+			if errors.As(err, &ue) {
+				return nil, manualFailure(ue.Reason, "%s", ue.Detail)
+			}
+			return nil, manualFailure(ReasonUnparsableSource, "%v", err)
+		}
+	}
 	replay := cargoReplay{gh: r.u.cfg.GitHub, files: content, blobs: blobs, modes: mode}
 	// The unit reads into an item of its own, whose outcome, when it stops, is
 	// the failure of this update.

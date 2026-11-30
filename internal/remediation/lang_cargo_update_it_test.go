@@ -20,6 +20,10 @@ func itCargoUpdate(t *testing.T, e *itEnv, runtimeID string) LanguageItem {
 		"Cargo.toml": cargoFixture(t, "exp1.Cargo.toml"),
 		"Cargo.lock": cargoFixture(t, "check_tokio_1_18_0.Cargo.lock"),
 		"src/lib.rs": "pub fn f() {}\n",
+		// A configuration of the kind real projects have, which the unit is
+		// taken with: the work container is not given it.
+		".cargo/config.toml": "[target.\"cfg(all())\"]\nrustflags = [\"--cfg\", \"tokio_unstable\"]\n\n[alias]\nxtask = \"run --package xtask --\"\n\n" +
+			"[env]\nCFLAGS_aarch64_unknown_linux_gnu = { value = \"-march=armv8-a\", force = false }\n",
 	}
 	gh := newFakeGitHub()
 	cargoRepo(gh, "ex/app", "svc", files)

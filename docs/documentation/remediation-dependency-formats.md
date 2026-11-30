@@ -436,13 +436,34 @@ The root must contain `Cargo.toml` and `Cargo.lock`, and each package in the wor
 | `workspace.exclude` and `workspace.default-members` | Literal paths to exclude or use as default members |
 | Path dependencies | Packages within the workspace that are not excluded become implicit members |
 | Inheritance | Members can inherit dependency declarations with `workspace = true` and the version and `rust-version` from `[workspace.package]` |
+| `patch` in `Cargo.toml` | `patch = {}` and an empty `[patch.crates-io]` are treated as if `patch` were absent |
+| `.cargo/config.toml` or `.cargo/config` in the root or any ancestor | Only the settings listed below |
+
+These settings do not affect dependency resolution, so the configuration files are omitted from the work container.
+
+- After parsing, the contents of `[alias]`, `[cargo-new]`, `[credential-alias]`, `[doc]`, `[future-incompat-report]`, `[cache]`, `[install]`, `[profile]`, `[target]`, and `[term]` are accepted without further inspection.
+- In `[build]`, `rustflags`, `rustdocflags`, and `target` each accept a string or an array of strings.
+- In `[build]`, `jobs` accepts an integer in the signed 32-bit range, and `incremental` accepts a boolean.
+- In `[env]`, `CFLAGS`, `CXXFLAGS`, and `LDFLAGS` are accepted, each optionally followed by `_` and a target name consisting of one or more ASCII letters, digits, or underscores.
+- In `[env]`, names with the suffix `_FLAGS` are accepted unless they start with `CARGO`, `RUSTUP`, `RUSTC`, or `RUST`.
+- `[env]` also accepts `RUST_MIN_STACK`.
+- Each `[env]` value must be a string or a table containing only a required string `value` and the optional boolean keys `force` and `relative`.
+- In `[registries.crates-io]`, only `protocol = "sparse"` is accepted.
 
 The following inputs require manual handling.
 
 | Condition | Reason code |
 | --- | --- |
 | A normal, development, build, target-specific, or workspace dependency specifies Git or an alternative registry | `unsupported_source_settings` |
-| A manifest uses `[patch]`, `[replace]`, or `cargo-features`, or the root or any ancestor contains `.cargo/config.toml` or `.cargo/config` | `unsupported_source_settings` |
+| A manifest uses `[replace]`, `cargo-features`, or a `patch` setting other than the two forms listed above | `unsupported_source_settings` |
+| A Cargo configuration file contains an unlisted top-level setting, such as `[source]`, `[patch]`, `[resolver]`, `[http]`, `[net]`, `paths`, or `include` | `unsupported_source_settings` |
+| A Cargo configuration file contains another `[registries]` setting, another `[build]` setting such as `build.rustc` or `build.target-dir`, or an unlisted `[env]` variable | `unsupported_source_settings` |
+| A `[build]` or `[env]` value in a Cargo configuration file does not match the forms listed above | `unsupported_source_settings` |
+| Two or more Cargo configuration files specify the same key or one file sets a key below one set by another file, such as `doc.browser` in one and `doc.browser.program` in the other | `unsupported_source_settings` |
+| The same `.cargo` directory contains both `config` and `config.toml` | `unsupported_source_settings` |
+| A Cargo configuration file cannot be parsed as TOML 1.0, including when it uses TOML 1.1-only syntax such as a trailing comma in an inline table | `unparsable_source` |
+| A Cargo configuration file contains a TOML date or time value anywhere, including in a table whose contents are otherwise accepted without inspection | `unparsable_source` |
+| A Cargo configuration path is a directory, a symbolic link, or another non-regular file | `unsupported_source_settings` |
 | An ancestor’s `Cargo.toml` contains `[workspace]`, or `package.workspace` specifies a different root | `workspace_unsupported` |
 | A path dependency points outside the workspace or to an excluded path, or a package without a workspace has a path dependency | `workspace_unsupported` |
 | A member and a crates.io crate have the same name and version | `dependency_file_unusable` |

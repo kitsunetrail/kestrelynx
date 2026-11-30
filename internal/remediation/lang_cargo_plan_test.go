@@ -672,7 +672,7 @@ func TestLanguagePlan_CargoSurroundings(t *testing.T) {
 	for _, p := range []string{"svc/.cargo/config.toml", "svc/.cargo/config", ".cargo/config.toml", ".cargo/config"} {
 		t.Run("configuration at "+p, func(t *testing.T) {
 			it := plan(t, map[string]string{p: "[source.crates-io]\nreplace-with = \"mirror\"\n"})
-			if it.Category != CategoryManual || it.Reason != ReasonUnsupportedSource || !strings.Contains(it.Detail, p+" exists") {
+			if it.Category != CategoryManual || it.Reason != ReasonUnsupportedSource || !strings.Contains(it.Detail, p+": [source] is set") {
 				t.Errorf("item = %s %s (%s)", it.Category, it.Reason, it.Detail)
 			}
 		})

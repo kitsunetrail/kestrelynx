@@ -16,11 +16,34 @@ import (
 // strictly, and anything it does not understand is an error rather than a
 // guess.
 func parseTOML(data []byte) (map[string]any, error) {
+	return readTOML(data, false)
+}
+
+// parseStrictTOML is parseTOML for a file that must be valid TOML to the
+// letter and hold no date or time: a carriage return only before a line
+// feed, and no control character in any string. Like parseTOML it reads
+// TOML 1.0, so a file in the newer syntax of TOML 1.1 is an error here too. Cargo's configuration is
+// read this way, because a file Cargo would refuse must not pass for one
+// that changes nothing.
+func parseStrictTOML(data []byte) (map[string]any, error) {
+	return readTOML(data, true)
+}
+
+func readTOML(data []byte, strict bool) (map[string]any, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("toml: not valid UTF-8")
 	}
-	p := &tomlParser{src: string(data), line: 1, headers: map[uintptr]bool{}, dotted: map[uintptr]bool{}}
+	p := &tomlParser{src: string(data), line: 1, headers: map[uintptr]bool{}, dotted: map[uintptr]bool{}, strict: strict}
 	p.src = strings.TrimPrefix(p.src, "\xef\xbb\xbf")
+	if strict {
+		// TOML has no place for a carriage return but before a line feed:
+		// not as a blank, not in a comment, not in any string.
+		for i := 0; i < len(p.src); i++ {
+			if p.src[i] == '\r' && (i+1 == len(p.src) || p.src[i+1] != '\n') {
+				return nil, fmt.Errorf("toml line %d: carriage return without a line feed", 1+strings.Count(p.src[:i], "\n"))
+			}
+		}
+	}
 	root := map[string]any{}
 	if err := p.document(root); err != nil {
 		return nil, fmt.Errorf("toml line %d: %w", p.line, err)
@@ -79,6 +102,8 @@ type tomlParser struct {
 	dotted  map[uintptr]bool
 	inlines int
 	depth   int // current nesting of arrays and inline tables
+	// strict refuses what parseStrictTOML refuses.
+	strict bool
 }
 
 // maxTOMLDepth bounds how deeply arrays and inline tables nest, and how many
@@ -131,6 +156,26 @@ func (p *tomlParser) skipComment() error {
 			return errors.New("control character in comment")
 		}
 		p.pos++
+	}
+	return nil
+}
+
+// strictText refuses, when strict, a control character of s that TOML does
+// not allow in a string: anything below U+0020 but a tab and, in a multi-line
+// string, a line break, and U+007F.
+func (p *tomlParser) strictText(s string, multiLine bool) error {
+	if !p.strict {
+		return nil
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '\t':
+		case multiLine && c == '\n':
+		case multiLine && c == '\r' && i+1 < len(s) && s[i+1] == '\n':
+		case c < 0x20 || c == 0x7f:
+			return errors.New("control character in a string")
+		}
 	}
 	return nil
 }
@@ -294,7 +339,11 @@ func (p *tomlParser) value() (any, error) {
 		}
 		p.pos++
 	}
-	return scalarToken(strings.TrimRight(p.src[start:p.pos], " \t"))
+	v, err := scalarToken(strings.TrimRight(p.src[start:p.pos], " \t"))
+	if _, date := v.(string); err == nil && date && p.strict {
+		return nil, errors.New("a date or time is not allowed here")
+	}
+	return v, err
 }
 
 // dateSpace reports whether the space at the cursor sits between the date
@@ -440,6 +489,9 @@ func (p *tomlParser) literalString() (string, error) {
 		return "", errors.New("unterminated string")
 	}
 	s := p.src[start:p.pos]
+	if err := p.strictText(s, false); err != nil {
+		return "", err
+	}
 	p.pos++
 	return s, nil
 }
@@ -452,6 +504,9 @@ func (p *tomlParser) multiLiteralString() (string, error) {
 		return "", errors.New("unterminated multi-line string")
 	}
 	s := p.src[p.pos : p.pos+end]
+	if err := p.strictText(s, true); err != nil {
+		return "", err
+	}
 	p.line += strings.Count(s, "\n")
 	p.pos += end + 3
 	// Up to two further quotes may belong to the content.

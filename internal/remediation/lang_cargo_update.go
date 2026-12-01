@@ -237,6 +237,14 @@ func (t *cargoTree) discover(dir string, into map[string]bool) *updateFailure {
 // that Cargo may build: the ones it finds by their place, and the ones the
 // Cargo.toml names.
 func (t *cargoTree) packageTargets(m *cargoManifest, data []byte, rootDir string, into map[string]bool) *updateFailure {
+	paths, legacy, err := cargoNamedPaths(m.file, data)
+	if err != nil {
+		var ue *UnsupportedError
+		if errors.As(err, &ue) {
+			return manualFailure(ue.Reason, "%s", ue.Detail)
+		}
+		return manualFailure(ReasonCargoManifestUnsupported, "%v", err)
+	}
 	es, fail := t.ls(m.dir)
 	if fail != nil {
 		return fail
@@ -283,15 +291,10 @@ func (t *cargoTree) packageTargets(m *cargoManifest, data []byte, rootDir string
 			return fail
 		}
 	}
-
-	paths, err := cargoNamedPaths(m.file, data)
-	if err != nil {
-		var ue *UnsupportedError
-		if errors.As(err, &ue) {
-			return manualFailure(ue.Reason, "%s", ue.Detail)
-		}
-		return manualFailure(ReasonCargoManifestUnsupported, "%v", err)
+	if fail := t.legacyTargets(m, legacy, rootDir, into); fail != nil {
+		return fail
 	}
+
 	for _, p := range paths {
 		base, rest, ok := cargoTargetPath(m.dir, p)
 		full := path.Join(base, rest)
@@ -331,6 +334,49 @@ func (t *cargoTree) packageTargets(m *cargoManifest, data []byte, rootDir string
 	return nil
 }
 
+// cargoLegacy is a file in src where a target named without a path is looked
+// for when the package is of the 2015 edition, and the files (relative to the
+// package) any of which makes Cargo not look there: the target at its usual
+// place, or, for a binary, a library.
+type cargoLegacy struct {
+	file   string
+	unless []string
+}
+
+// legacyTargets adds the files at old places that a target of the package may
+// be at: one that none of its unless files keeps Cargo from looking at, and
+// that is a plain file with a path a job carries. Any other is left out and
+// the update goes on; Cargo looks there only for some packages, and when it
+// cannot find a target it needs, the update fails in the container.
+func (t *cargoTree) legacyTargets(m *cargoManifest, legacy []cargoLegacy, rootDir string, into map[string]bool) *updateFailure {
+	if len(legacy) == 0 {
+		return nil
+	}
+	es, fail := t.ls(m.dir)
+	if fail != nil {
+		return fail
+	}
+	if e, present := byName(es, "src"); !present || e.Type != github.EntryDir {
+		return nil
+	}
+	dir := pathIn(m.dir, "src")
+	ses, fail := t.ls(dir)
+	if fail != nil {
+		return fail
+	}
+	for _, l := range legacy {
+		skip := false
+		for _, u := range l.unless {
+			skip = skip || into[pathIn(m.dir, u)]
+		}
+		full := pathIn(dir, l.file)
+		if e, present := byName(ses, l.file); !skip && present && e.Type == github.EntryFile && worker.ValidCargoInputPath(cargoRel(rootDir, full)) == nil {
+			into[full] = true
+		}
+	}
+	return nil
+}
+
 // cargoTargetPath splits the path a Cargo.toml in the directory dir gives a
 // build target into the directory it starts from and the rest: a leading
 // "./" is dropped and leading ".." elements climb from dir, and the rest must
@@ -365,42 +411,65 @@ func cargoTargetPath(dir, p string) (base, rest string, ok bool) {
 }
 
 // cargoAutoKeys are the keys of [package] that turn Cargo's finding of build
-// targets by their place off.
+// targets by their place off. A package that sets them to false is handled
+// with the same files as any other: Cargo still looks in those places for a
+// target the manifest names without a path, and takes no other file there as
+// a target, so an empty one changes nothing.
 var cargoAutoKeys = []string{"autolib", "autobins", "autoexamples", "autotests", "autobenches"}
 
 // cargoNamedPaths reads the paths a Cargo.toml gives its build targets: the
 // path of [lib] and of each [[bin]], [[example]], [[test]] and [[bench]], and
-// package.build when it is a path. A table that is not in a form Cargo reads
-// is an error, and so is a package that turns finding targets by their place
-// off (see cargoAutoKeys).
-func cargoNamedPaths(file string, data []byte) ([]string, error) {
+// package.build when it is a path. legacy are the files in src that a target
+// without a path is looked for in when the package is of the 2015 edition and
+// the usual places do not hold it: <name>.rs for the library (named as the
+// package, with "-" made "_", unless [lib] gives a name) and for each binary
+// (looked for there only when the package has no library), and bench.rs for a
+// [[bench]] named "bench". There are none when the package names an edition
+// other than 2015; an edition it takes from the workspace is not read. A table
+// that is not in a form Cargo reads is an error, and so is a key of
+// cargoAutoKeys that is not a boolean.
+func cargoNamedPaths(file string, data []byte) (paths []string, legacy []cargoLegacy, err error) {
 	doc, err := parseTOML(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", file, err)
+		return nil, nil, fmt.Errorf("%s: %w", file, err)
 	}
 	bad := func(what string) error {
 		return unsupported(ReasonCargoManifestUnsupported, "%s has %s in a form that is not read by this version", file, what)
 	}
-	var out []string
-	one := func(v any, what string) error {
+	// one reads a target table, and gives the name it has when it has no
+	// path.
+	one := func(v any, what string) (string, error) {
 		t, ok := v.(map[string]any)
 		if !ok {
-			return bad(what)
+			return "", bad(what)
 		}
 		p, has := t["path"]
 		if !has {
-			return nil
+			name, _ := t["name"].(string)
+			return name, nil
 		}
 		s, ok := p.(string)
 		if !ok || s == "" {
-			return bad(what + " with a path")
+			return "", bad(what + " with a path")
 		}
-		out = append(out, s)
-		return nil
+		paths = append(paths, s)
+		return "", nil
 	}
-	if v, ok := doc["lib"]; ok {
-		if err := one(v, "[lib]"); err != nil {
-			return nil, err
+	pkg, _ := doc["package"].(map[string]any)
+	v, libTable := doc["lib"]
+	if libTable {
+		name, err := one(v, "[lib]")
+		if err != nil {
+			return nil, nil, err
+		}
+		if _, named := v.(map[string]any)["path"]; !named {
+			if name == "" {
+				name, _ = pkg["name"].(string)
+				name = strings.ReplaceAll(name, "-", "_")
+			}
+			if name != "" {
+				legacy = append(legacy, cargoLegacy{file: name + ".rs", unless: []string{"src/lib.rs"}})
+			}
 		}
 	}
 	for _, k := range []string{"bin", "example", "test", "bench"} {
@@ -410,42 +479,56 @@ func cargoNamedPaths(file string, data []byte) ([]string, error) {
 		}
 		list, ok := v.([]any)
 		if !ok {
-			return nil, bad("[[" + k + "]]")
+			return nil, nil, bad("[[" + k + "]]")
 		}
 		for _, e := range list {
-			if err := one(e, "[["+k+"]]"); err != nil {
-				return nil, err
+			name, err := one(e, "[["+k+"]]")
+			if err != nil {
+				return nil, nil, err
+			}
+			switch {
+			case k == "bin" && name != "" && !libTable:
+				// With a library, Cargo does not look at the old place of a
+				// binary.
+				unless := []string{"src/bin/" + name + ".rs", "src/bin/" + name + "/main.rs"}
+				if pkgName, _ := pkg["name"].(string); name == pkgName {
+					unless = append(unless, "src/main.rs")
+				}
+				if pkg["autolib"] != false {
+					unless = append(unless, "src/lib.rs")
+				}
+				legacy = append(legacy, cargoLegacy{file: name + ".rs", unless: unless})
+			case k == "bench" && name == "bench":
+				legacy = append(legacy, cargoLegacy{file: "bench.rs", unless: []string{"benches/bench.rs", "benches/bench/main.rs"}})
 			}
 		}
 	}
-	if v, ok := doc["package"].(map[string]any); ok {
-		// With finding by place turned off, the files Cargo builds are not
-		// the ones collected by their place here; such a package is not
-		// handled.
+	if pkg != nil {
 		for _, k := range cargoAutoKeys {
-			switch a := v[k].(type) {
-			case nil:
-			case bool:
-				if !a {
-					return nil, unsupported(ReasonCargoManifestUnsupported, "%s sets package.%s = false, and this version does not handle a package whose build targets Cargo does not find by their place", file, k)
-				}
+			switch pkg[k].(type) {
+			case nil, bool:
 			default:
-				return nil, bad("package." + k)
+				return nil, nil, bad("package." + k)
 			}
 		}
-		switch b := v["build"].(type) {
+		switch b := pkg["build"].(type) {
 		case nil, bool:
 			// No build script, or the one build.rs names.
 		case string:
 			if b == "" {
-				return nil, bad("package.build")
+				return nil, nil, bad("package.build")
 			}
-			out = append(out, b)
+			paths = append(paths, b)
 		default:
-			return nil, bad("package.build")
+			return nil, nil, bad("package.build")
 		}
 	}
-	return out, nil
+	if ed, ok := pkg["edition"].(string); ok && ed != "2015" {
+		// The old places are of the 2015 edition only. An edition the
+		// workspace gives is not read, and the files are given as above.
+		legacy = nil
+	}
+	return paths, legacy, nil
 }
 
 // cargoBuildFiles collects the repository paths of the build targets of every

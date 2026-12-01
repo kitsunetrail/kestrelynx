@@ -340,6 +340,154 @@ version = "0.2.17"`, 1))
 	}
 }
 
+// A package that turns Cargo's finding of targets by their place off is given
+// the same empty files as any other: the targets it names without a path are
+// found in those places, and the other files there are not targets.
+func TestCargoUpdate_FindingByPlaceOff(t *testing.T) {
+	files := singleCargoFiles(t)
+	files["Cargo.toml"] = strings.Replace(files["Cargo.toml"], "[package]\n", "[package]\nautobins = false\nautotests = false\n", 1) +
+		"\n[[bin]]\nname = \"tool\"\n\n[[test]]\nname = \"it\"\n"
+	files["src/bin/tool.rs"] = cargoLibRS
+	files["tests/it.rs"] = cargoLibRS
+	files["tests/extra.rs"] = cargoLibRS
+	f := newCargoFlow(t, files, realTokioIndex(t), tokioInput(), nil)
+	it := f.run()
+	if it.Category != CategoryPRCandidate || it.Reason != ReasonUpdateVerified {
+		t.Fatalf("got %s %s (%s)", it.Category, it.Reason, it.Detail)
+	}
+	roles := map[string]string{}
+	for _, in := range f.work.jobs[0].Inputs {
+		roles[in.Path] = in.Role
+	}
+	for _, p := range []string{"src/lib.rs", "src/main.rs", "src/bin/tool.rs", "tests/it.rs", "tests/extra.rs"} {
+		if roles[p] != worker.RoleEmpty {
+			t.Errorf("%s has the role %q, want an empty file (inputs %v)", p, roles[p], roles)
+		}
+	}
+}
+
+// A library or binary named without a path is also looked for at
+// src/<name>.rs, where a package of the 2015 edition may keep it (a binary only
+// when the package has no library); that file is given too.
+func TestCargoUpdate_LegacyTargetPlaces(t *testing.T) {
+	for _, c := range []struct {
+		name, manifest, file, target string
+	}{
+		{"a library", "autolib = false\n", "\n[lib]\nname = \"foo\"\n", "src/foo.rs"},
+		{"a binary", "", "\n[[bin]]\nname = \"b\"\n", "src/b.rs"},
+		{"a bench", "autobenches = false\n", "\n[[bench]]\nname = \"bench\"\n", "src/bench.rs"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			files := singleCargoFiles(t)
+			delete(files, "src/lib.rs")
+			delete(files, "src/main.rs")
+			files["Cargo.toml"] = strings.Replace(files["Cargo.toml"], "edition = \"2021\"\n", c.manifest, 1) + c.file
+			target := c.target
+			files[target] = cargoLibRS
+			files["src/module.rs"] = cargoLibRS
+			f := newCargoFlow(t, files, realTokioIndex(t), tokioInput(), nil)
+			it := f.run()
+			if it.Category != CategoryPRCandidate || it.Reason != ReasonUpdateVerified {
+				t.Fatalf("got %s %s (%s)", it.Category, it.Reason, it.Detail)
+			}
+			roles := map[string]string{}
+			for _, in := range f.work.jobs[0].Inputs {
+				roles[in.Path] = in.Role
+			}
+			want := map[string]string{"Cargo.lock": worker.RoleLockfile, "Cargo.toml": worker.RoleManifest, target: worker.RoleEmpty}
+			if fmt.Sprint(roles) != fmt.Sprint(want) {
+				t.Errorf("inputs = %v, want %v", roles, want)
+			}
+		})
+	}
+
+	// Without a name in [lib], the library has the package's, with "-" made
+	// "_".
+	files := singleCargoFiles(t)
+	delete(files, "src/lib.rs")
+	files["Cargo.toml"] = strings.Replace(strings.Replace(files["Cargo.toml"], "edition = \"2021\"\n", "", 1), "name = \"exp1\"", "name = \"exp-1\"", 1) +
+		"\n[lib]\ncrate-type = [\"lib\"]\n"
+	files["src/exp_1.rs"] = cargoLibRS
+	files["Cargo.lock"] = strings.Replace(files["Cargo.lock"], "name = \"exp1\"", "name = \"exp-1\"", 1)
+	f := newCargoFlow(t, files, realTokioIndex(t), tokioInput(), nil)
+	f.lock = func(map[string][]byte) []byte {
+		return []byte(strings.Replace(cargoFixture(t, "check_tokio_1_18_4.Cargo.lock"), "name = \"exp1\"", "name = \"exp-1\"", 1))
+	}
+	if it := f.run(); it.Category != CategoryPRCandidate {
+		t.Fatalf("got %s %s (%s)", it.Category, it.Reason, it.Detail)
+	}
+	roles := map[string]string{}
+	for _, in := range f.work.jobs[0].Inputs {
+		roles[in.Path] = in.Role
+	}
+	if roles["src/exp_1.rs"] != worker.RoleEmpty || roles["src/main.rs"] != worker.RoleEmpty {
+		t.Errorf("inputs = %v", roles)
+	}
+}
+
+// A file at an old place is not given when Cargo does not look there (the
+// usual place holds the target, a binary's package has a library, or the
+// package is of a later edition), nor when it is not a plain file or has a
+// path a job does not carry; the update goes on either way. The packages are
+// of the 2015 edition unless the case says otherwise.
+func TestCargoUpdate_LegacyPlaceLeftOut(t *testing.T) {
+	for _, c := range []struct {
+		name, manifest, left string
+		files                map[string]string
+		setup                func(gh *fakeGitHub)
+	}{
+		{name: "the library is at src/lib.rs", manifest: "\n[lib]\nname = \"foo\"\n", left: "src/foo.rs",
+			files: map[string]string{"src/foo.rs": cargoLibRS}},
+		{name: "the binary is in src/bin", manifest: "\n[[bin]]\nname = \"b\"\n", left: "src/b.rs",
+			files: map[string]string{"src/b.rs": cargoLibRS, "src/bin/b.rs": cargoLibRS}},
+		{name: "the binary is a directory in src/bin", manifest: "\n[[bin]]\nname = \"b\"\n", left: "src/b.rs",
+			files: map[string]string{"src/b.rs": cargoLibRS, "src/bin/b/main.rs": cargoLibRS}},
+		{name: "the binary of the package's name is at src/main.rs", manifest: "\n[[bin]]\nname = \"exp1\"\n", left: "src/exp1.rs",
+			files: map[string]string{"src/exp1.rs": cargoLibRS}},
+		{name: "the bench is in benches", manifest: "\n[[bench]]\nname = \"bench\"\n", left: "src/bench.rs",
+			files: map[string]string{"src/bench.rs": cargoLibRS, "benches/bench.rs": cargoLibRS}},
+		{name: "the binary's package has a library at src/lib.rs", manifest: "\n[[bin]]\nname = \"tools\"\n", left: "src/tools.rs",
+			files: map[string]string{"src/tools.rs": cargoLibRS}},
+		{name: "the binary's package has a [lib] table", manifest: "\n[lib]\npath = \"src/lib.rs\"\n\n[[bin]]\nname = \"tools\"\n", left: "src/tools.rs",
+			files: map[string]string{"src/tools.rs": cargoLibRS}},
+		{name: "the package is of the 2021 edition", manifest: "\n[lib]\nname = \"foo\"\n", left: "src/foo.rs",
+			files: map[string]string{"src/foo.rs": cargoLibRS}},
+		{name: "the file is a symlink", manifest: "\n[lib]\nname = \"foo\"\n", left: "src/foo.rs",
+			setup: func(gh *fakeGitHub) {
+				gh.putEntry("ex/app", "svc/src", github.Entry{Name: "foo.rs", Type: github.EntrySymlink})
+			}},
+		{name: "the path is not one a job carries", manifest: "\n[lib]\nname = \"café\"\n", left: "src/café.rs",
+			files: map[string]string{"src/café.rs": cargoLibRS}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			files := singleCargoFiles(t)
+			switch {
+			case strings.HasPrefix(c.name, "the file") || strings.HasPrefix(c.name, "the path"):
+				delete(files, "src/lib.rs")
+			case c.name == "the package is of the 2021 edition":
+				delete(files, "src/lib.rs")
+			}
+			if c.name != "the package is of the 2021 edition" {
+				files["Cargo.toml"] = strings.Replace(files["Cargo.toml"], "edition = \"2021\"\n", "", 1)
+			}
+			files["Cargo.toml"] += c.manifest
+			for p, v := range c.files {
+				files[p] = v
+			}
+			f := newCargoFlow(t, files, realTokioIndex(t), tokioInput(), c.setup)
+			it := f.run()
+			if it.Category != CategoryPRCandidate || it.Reason != ReasonUpdateVerified {
+				t.Fatalf("got %s %s (%s)", it.Category, it.Reason, it.Detail)
+			}
+			for _, in := range f.work.jobs[0].Inputs {
+				if in.Path == c.left {
+					t.Errorf("%s was given", c.left)
+				}
+			}
+		})
+	}
+}
+
 // Where the build targets are is read from the tree of the commit, and what
 // cannot be told stops the update before a container is run.
 func TestCargoUpdate_BuildTargets(t *testing.T) {
@@ -414,11 +562,6 @@ func TestCargoUpdate_BuildTargets(t *testing.T) {
 				gh.putEntry("ex/app", "svc/link", github.Entry{Name: "lib.rs", Type: github.EntryFile})
 			},
 			reason: ReasonDependencyFileUnusable, detail: "svc/link is a symlink"},
-		{name: "finding targets by their place is turned off",
-			files: func(m map[string]string) {
-				m["Cargo.toml"] = strings.Replace(m["Cargo.toml"], "[package]\n", "[package]\nautobins = false\n", 1)
-			},
-			reason: ReasonCargoManifestUnsupported, detail: "package.autobins = false"},
 		{name: "an auto key that is not a boolean",
 			files: func(m map[string]string) {
 				m["Cargo.toml"] = strings.Replace(m["Cargo.toml"], "[package]\n", "[package]\nautotests = \"no\"\n", 1)

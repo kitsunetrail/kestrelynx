@@ -115,6 +115,27 @@ func TestIntegrationCargoUpdate(t *testing.T) {
 				{"a/src/main.rs", worker.RoleEmpty}, {"b/src/lib.rs", worker.RoleEmpty}},
 			worker.Package{Name: "smallvec", From: "1.6.0", Version: "1.6.1"},
 			[]string{`version = "1.6.0"`}, []string{`version = "1.6.1"`}},
+		// Finding by place is off: the targets named without a path are
+		// found in their places, and tests/extra.rs is not a target.
+		{"a package that turns finding targets by their place off", "autooff",
+			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest},
+				{"src/bin/tool.rs", worker.RoleEmpty}, {"tests/it.rs", worker.RoleEmpty}, {"tests/extra.rs", worker.RoleEmpty}},
+			worker.Package{Name: "tokio", From: "1.18.0", Version: "1.18.4"},
+			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}},
+		// A package of the 2015 edition may keep its library at
+		// src/<name>.rs, and, when it has no library, a binary too.
+		{"a library of the 2015 edition at its old place", "legacy",
+			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest}, {"src/foo.rs", worker.RoleEmpty}},
+			worker.Package{Name: "tokio", From: "1.18.0", Version: "1.18.4"},
+			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}},
+		{"a binary of the 2015 edition at its old place", "legacybin",
+			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest}, {"src/b.rs", worker.RoleEmpty}},
+			worker.Package{Name: "tokio", From: "1.18.0", Version: "1.18.4"},
+			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}},
+		{"a bench of the 2015 edition at its old place, the only target", "legacybench",
+			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest}, {"src/bench.rs", worker.RoleEmpty}},
+			worker.Package{Name: "tokio", From: "1.18.0", Version: "1.18.4"},
+			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}},
 	}
 	passed := map[string]bool{}
 	volumesBefore := dockerVolumes(t)

@@ -1,0 +1,10 @@
+[package]
+name = "exp1"
+version = "0.1.0"
+autobenches = false
+
+[[bench]]
+name = "bench"
+
+[dependencies]
+tokio = { version = "1", features = ["rt"] }

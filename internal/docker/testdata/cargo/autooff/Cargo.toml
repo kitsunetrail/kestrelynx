@@ -1,0 +1,15 @@
+[package]
+name = "exp1"
+version = "0.1.0"
+edition = "2021"
+autobins = false
+autotests = false
+
+[[bin]]
+name = "tool"
+
+[[test]]
+name = "it"
+
+[dependencies]
+tokio = { version = "1", features = ["rt"] }

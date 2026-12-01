@@ -207,6 +207,22 @@ func (j *Job) validateCargoResult() error {
 	return nil
 }
 
+// validateCargoUnlockPackage checks a crate of a cargo.unlock step: its name
+// and the version it has, a semantic version without build metadata. It takes
+// no version to move to.
+func validateCargoUnlockPackage(p Package) error {
+	if !cargoNameRe.MatchString(p.Name) || strings.HasPrefix(p.Name, "-") {
+		return fmt.Errorf("invalid crate name %q", p.Name)
+	}
+	if p.Version != "" || p.AtLeast != "" {
+		return fmt.Errorf("%s takes no version to move to", OpCargoUnlock)
+	}
+	if !ValidSemver(p.From) || strings.Contains(p.From, "+") {
+		return fmt.Errorf("invalid current version %q for %q", p.From, p.Name)
+	}
+	return nil
+}
+
 // validateCargoPackage checks the crate of a cargo.update step: its name, the
 // version it has and the one it moves to, which are different semantic
 // versions without build metadata (cargo.update names the crate as name@from).

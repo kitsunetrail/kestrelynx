@@ -41,6 +41,16 @@ func cargoSeries(v semver) string {
 	return "0.0." + v.patch
 }
 
+// CargoSeriesOf names the series of a version (see cargoSeries), "" for a
+// version that does not parse.
+func CargoSeriesOf(version string) string {
+	v, ok := parseCargoVersion(version)
+	if !ok {
+		return ""
+	}
+	return cargoSeries(v)
+}
+
 // cargoCompatible reports whether two versions are in the same series.
 func cargoCompatible(a, b semver) bool { return cargoSeries(a) == cargoSeries(b) }
 
@@ -84,7 +94,7 @@ func cargoTarget(installed string, cves []CVERef) (string, Reason, string) {
 		}
 		if lowStr == "" {
 			if len(other) > 0 {
-				return "", ReasonCargoFixInOtherSeries, fmt.Sprintf("%s is fixed in %s only, which is not in the series of %s that a lockfile update stays in", c.VulnID, strings.Join(other, ", "), installed)
+				return "", ReasonCargoFixInOtherSeries, fmt.Sprintf("the fixed versions %s lists above %s are %s, outside the %s series", c.VulnID, installed, strings.Join(other, ", "), cargoSeries(inst))
 			}
 			return "", ReasonNoFixedVersion, fmt.Sprintf("%s reports no fixed version above %s", c.VulnID, installed)
 		}

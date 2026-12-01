@@ -93,6 +93,11 @@ const (
 	// OpCargoUpdate is one cargo update of a single crate to an exact version,
 	// which rewrites Cargo.lock and nothing else.
 	OpCargoUpdate Op = "cargo.update"
+	// OpCargoUnlock is one cargo update of the crates of the step, each named
+	// with the version it has, and no target version: Cargo resolves them
+	// again within what Cargo.toml allows. It rewrites Cargo.lock and nothing
+	// else.
+	OpCargoUnlock Op = "cargo.unlock"
 )
 
 // PipReportName is the file pip.dry_run writes its install report to, in the
@@ -136,6 +141,8 @@ const (
 	MaxInputTotalBytes = 64 << 20
 	MaxSteps           = 64
 	MaxPackages        = 256
+	// MaxCargoUnlock is the most crates one cargo.unlock step names.
+	MaxCargoUnlock     = 64
 	MaxTargetList      = 32
 	MaxDeadlineSeconds = 3600
 	// MaxOutputFileBytes bounds one file copied to the result.
@@ -260,7 +267,7 @@ type Step struct {
 	// a name and a version (uv.upgrade_chain: a version, a lowest version or
 	// neither), the modules of go.get, each a module path and a version, and
 	// the one crate of cargo.update, with the version it has and the one it
-	// moves to.
+	// moves to, and the crates of cargo.unlock, each with the version it has.
 	Packages []Package `json:"packages,omitempty"`
 	// RequireHashes and Target are for pip.dry_run.
 	RequireHashes bool    `json:"require_hashes,omitempty"`
@@ -274,9 +281,9 @@ type Package struct {
 	// AtLeast is a lowest version, for uv.upgrade_chain: the package may be
 	// moved to any version from it up.
 	AtLeast string `json:"at_least,omitempty"`
-	// From is the version of the crate Cargo.lock has now, for cargo.update,
-	// which names the crate as name@from because the lockfile may hold more
-	// than one version of it.
+	// From is the version of the crate Cargo.lock has now, for cargo.update
+	// and cargo.unlock, which name the crate as name@from because the
+	// lockfile may hold more than one version of it.
 	From string `json:"from,omitempty"`
 }
 

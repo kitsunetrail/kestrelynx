@@ -62,8 +62,8 @@ func TestPlanSlack_CargoItem(t *testing.T) {
 	}
 }
 
-// A crate whose fixes are all of another series is shown with the lowest such
-// fix.
+// A crate an advisory lists no newer fix of its series for is shown with the
+// fix chosen from the advisories.
 func TestPlanSlack_CargoFixInAnotherSeries(t *testing.T) {
 	r := planReport()
 	li, _ := cargoUpdated()
@@ -72,8 +72,8 @@ func TestPlanSlack_CargoFixInAnotherSeries(t *testing.T) {
 	li.Packages = []remediation.LanguagePackage{{Name: "tokio", Ecosystem: "cargo", Installed: "1.18.0", Action: remediation.ActionManual, Reason: remediation.ReasonCargoFixInOtherSeries,
 		FixHint: &remediation.FixHint{Fix: &remediation.FixRelease{Version: "2.0.1"}}}}
 	for lang, want := range map[Language]string{
-		LanguageJA: "tokio 1.18.0 の修正版は互換でない系列（2.0.1）にしかない",
-		LanguageEN: "tokio 1.18.0 has its fixes only in a series not compatible with it (2.0.1)",
+		LanguageJA: "勧告では、tokio 1.18.0 は 1 系の新しい版に上げても直らない（修正版は 2.0.1）",
+		LanguageEN: "per the advisories, newer versions in the 1 series do not fix tokio 1.18.0 (fixed version: 2.0.1)",
 	} {
 		if got := slackPlanText(r, languagePlanOf(li), lang); !strings.Contains(got, want) {
 			t.Errorf("%s: missing %q in\n%s", lang, want, got)
@@ -81,8 +81,27 @@ func TestPlanSlack_CargoFixInAnotherSeries(t *testing.T) {
 	}
 }
 
-// A crate of which no one release is known to fix every advisory is shown with
-// the fix each advisory names.
+// A version whose series cannot be told gets no line of its own; the reason
+// is shown as for any other.
+func TestPlanSlack_CargoOtherSeriesUnparsableVersion(t *testing.T) {
+	r := planReport()
+	for _, hint := range []*remediation.FixHint{
+		{Fix: &remediation.FixRelease{Version: "2.0.1"}},
+		{Advisories: []remediation.AdvisoryFix{{VulnID: "CVE-2026-22705", Version: "2.0.1"}}},
+	} {
+		li, _ := cargoUpdated()
+		li.Category, li.Reason = remediation.CategoryManual, remediation.ReasonCargoFixInOtherSeries
+		li.Update, li.SourceCheck, li.Artifacts = nil, nil, nil
+		li.Packages = []remediation.LanguagePackage{{Name: "tokio", Ecosystem: "cargo", Installed: "one", Action: remediation.ActionManual, Reason: remediation.ReasonCargoFixInOtherSeries, FixHint: hint}}
+		for _, lang := range []Language{LanguageJA, LanguageEN} {
+			if got := slackPlanText(r, languagePlanOf(li), lang); strings.Contains(got, "tokio one は") || strings.Contains(got, "do not fix tokio") {
+				t.Errorf("%s: a line for a version with no series:\n%s", lang, got)
+			}
+		}
+	}
+}
+
+// Without one fix chosen, the fix each advisory names is shown.
 func TestPlanSlack_CargoFixOfEachAdvisory(t *testing.T) {
 	r := planReport()
 	li, _ := cargoUpdated()
@@ -91,8 +110,8 @@ func TestPlanSlack_CargoFixOfEachAdvisory(t *testing.T) {
 	li.Packages = []remediation.LanguagePackage{{Name: "ml-dsa", Ecosystem: "cargo", Installed: "0.0.4", Action: remediation.ActionManual, Reason: remediation.ReasonCargoFixInOtherSeries,
 		FixHint: &remediation.FixHint{Advisories: []remediation.AdvisoryFix{{VulnID: "CVE-2026-22705", Version: "0.1.0-rc.3"}, {VulnID: "CVE-2026-24850", Version: "0.1.0-rc.4"}, {VulnID: "GHSA-h37v-hp6w-2pp8", Version: "0.1.0-rc.5"}}}}}
 	for lang, want := range map[Language]string{
-		LanguageJA: "ml-dsa 0.0.4 の修正版は互換でない系列にしかなく、すべての勧告を直す版は分からない（CVE-2026-22705 0.1.0-rc.3",
-		LanguageEN: "ml-dsa 0.0.4 has its fixes only in series not compatible with it, and no one release is known to fix every advisory (CVE-2026-22705 0.1.0-rc.3",
+		LanguageJA: "勧告では、ml-dsa 0.0.4 は 0.0.4 系の新しい版に上げても直らない（勧告ごとの修正版は CVE-2026-22705 0.1.0-rc.3",
+		LanguageEN: "per the advisories, newer versions in the 0.0.4 series do not fix ml-dsa 0.0.4 (fixed version of each advisory: CVE-2026-22705 0.1.0-rc.3",
 	} {
 		if got := slackPlanText(r, languagePlanOf(li), lang); !strings.Contains(got, want) || !strings.Contains(got, "CVE-2026-24850 0.1.0-rc.4") || !strings.Contains(got, "GHSA-h37v-hp6w-2pp8 0.1.0-rc.5") {
 			t.Errorf("%s: missing %q in\n%s", lang, want, got)

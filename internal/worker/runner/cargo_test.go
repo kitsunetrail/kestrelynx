@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -158,6 +159,24 @@ func TestCargoChildEnv(t *testing.T) {
 				t.Errorf("%s env has %s", m, kv)
 			}
 		}
+	}
+}
+
+func TestCargoUnlockNamesEveryCrateWithItsVersion(t *testing.T) {
+	c, job := cargoFixture(t, "")
+	job.Steps = []worker.Step{{ID: "unlock", Op: worker.OpCargoUnlock, Packages: []worker.Package{
+		{Name: "reqwest", From: "0.11.27"}, {Name: "rustls", From: "0.21.12"}, {Name: "rustls", From: "0.23.40"}}}}
+	res, err := c.run(job)
+	if err != nil || res == nil || res.Status != worker.StatusCompleted {
+		t.Fatalf("err %v result %+v", err, res)
+	}
+	want := "update --manifest-path Cargo.toml -p reqwest@0.11.27 -p rustls@0.21.12 -p rustls@0.23.40"
+	wantArgv := append([]string{c.bin + "/cargo"}, strings.Split(want, " ")...)
+	if len(res.Steps) != 1 || !slices.Equal(res.Steps[0].Argv, wantArgv) {
+		t.Errorf("steps %+v", res.Steps)
+	}
+	if args, _ := c.recorded(); args != want {
+		t.Errorf("args %q, want %q", args, want)
 	}
 }
 

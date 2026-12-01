@@ -59,6 +59,7 @@ var opManager = map[Op]Manager{
 
 	OpGradleUpdateLocks: ManagerGradle,
 	OpCargoUpdate:       ManagerCargo,
+	OpCargoUnlock:       ManagerCargo,
 }
 
 // RequiredInputNames returns the file names a job for m must carry.
@@ -540,7 +541,7 @@ func (s *Step) Validate(m Manager) error {
 	if len(s.Packages) > MaxPackages {
 		return fmt.Errorf("%d packages exceed %d", len(s.Packages), MaxPackages)
 	}
-	needPkgs := s.Op == OpUvUpgrade || s.Op == OpUvUpgradeChain || s.Op == OpGoGet || s.Op == OpGradleUpdateLocks || s.Op == OpCargoUpdate
+	needPkgs := s.Op == OpUvUpgrade || s.Op == OpUvUpgradeChain || s.Op == OpGoGet || s.Op == OpGradleUpdateLocks || s.Op == OpCargoUpdate || s.Op == OpCargoUnlock
 	if needPkgs != (len(s.Packages) > 0) {
 		if needPkgs {
 			return fmt.Errorf("%s needs packages", s.Op)
@@ -556,6 +557,14 @@ func (s *Step) Validate(m Manager) error {
 			return fmt.Errorf("%s changes the working tree and is not a scratch step", s.Op)
 		}
 	}
+	if s.Op == OpCargoUnlock {
+		if len(s.Packages) > MaxCargoUnlock {
+			return fmt.Errorf("%s takes at most %d crates, not %d", s.Op, MaxCargoUnlock, len(s.Packages))
+		}
+		if s.Scratch {
+			return fmt.Errorf("%s changes the working tree and is not a scratch step", s.Op)
+		}
+	}
 	if (s.RequireHashes || s.Target != nil) && s.Op != OpPipDryRun {
 		return fmt.Errorf("require_hashes and target are only for %s", OpPipDryRun)
 	}
@@ -564,10 +573,16 @@ func (s *Step) Validate(m Manager) error {
 		if err := validatePackage(s.Op, p); err != nil {
 			return err
 		}
-		if pkgSeen[p.Name] {
-			return fmt.Errorf("duplicate package %q", p.Name)
+		// cargo.unlock may name two versions of one crate; a crate is the
+		// pair of its name and version there.
+		key := p.Name
+		if s.Op == OpCargoUnlock {
+			key = p.Name + "@" + p.From
 		}
-		pkgSeen[p.Name] = true
+		if pkgSeen[key] {
+			return fmt.Errorf("duplicate package %q", key)
+		}
+		pkgSeen[key] = true
 	}
 	if s.Target != nil {
 		return s.Target.validate()
@@ -585,11 +600,14 @@ func validatePackage(op Op, p Package) error {
 	if strings.HasPrefix(p.Name, "-") || strings.HasPrefix(p.Version, "-") || strings.HasPrefix(p.AtLeast, "-") || strings.HasPrefix(p.From, "-") {
 		return fmt.Errorf("value starting with '-' is refused")
 	}
-	if p.From != "" && op != OpCargoUpdate {
+	if p.From != "" && op != OpCargoUpdate && op != OpCargoUnlock {
 		return fmt.Errorf("%s takes no current version", op)
 	}
 	if op == OpCargoUpdate {
 		return validateCargoPackage(p)
+	}
+	if op == OpCargoUnlock {
+		return validateCargoUnlockPackage(p)
 	}
 	if op == OpGradleUpdateLocks {
 		if !ValidGradleDependency(p.Name) {

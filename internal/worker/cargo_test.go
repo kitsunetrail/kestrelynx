@@ -298,3 +298,68 @@ func TestRustRuntimeID(t *testing.T) {
 		}
 	}
 }
+
+func goodUnlockJob() *Job {
+	j := goodCargoJob()
+	j.Steps = []Step{{ID: "unlock", Op: OpCargoUnlock, Packages: []Package{
+		{Name: "reqwest", From: "0.11.27"}, {Name: "rustls", From: "0.21.12"}, {Name: "rustls", From: "0.23.40"}}}}
+	return j
+}
+
+func TestCargoUnlockValidate(t *testing.T) {
+	if err := goodUnlockJob().Validate(); err != nil {
+		t.Fatalf("good unlock job: %v", err)
+	}
+	// Up to MaxCargoUnlock crates, two versions of one name among them.
+	j := goodUnlockJob()
+	j.Steps[0].Packages = nil
+	for i := 0; i < MaxCargoUnlock; i++ {
+		j.Steps[0].Packages = append(j.Steps[0].Packages, Package{Name: "c" + strings.Repeat("x", i), From: "1.0.0"})
+	}
+	if err := j.Validate(); err != nil {
+		t.Errorf("%d crates: %v", MaxCargoUnlock, err)
+	}
+	j.Steps[0].Packages = append(j.Steps[0].Packages, Package{Name: "more", From: "1.0.0"})
+	if err := j.Validate(); err == nil {
+		t.Errorf("%d crates accepted", MaxCargoUnlock+1)
+	}
+	j.Steps[0].Packages = nil
+	if err := j.Validate(); err == nil {
+		t.Error("no crates accepted")
+	}
+	for name, p := range map[string]Package{
+		"a version to move to": {Name: "tokio", From: "1.0.0", Version: "1.0.1"},
+		"a lowest version":     {Name: "tokio", From: "1.0.0", AtLeast: "1.0.0"},
+		"no from":              {Name: "tokio"},
+		"from with build":      {Name: "tokio", From: "1.0.0+b"},
+		"a dash from":          {Name: "tokio", From: "-1.0.0"},
+		"a range":              {Name: "tokio", From: "^1.0.0"},
+		"a dash first":         {Name: "-p", From: "1.0.0"},
+		"an at sign":           {Name: "tokio@1", From: "1.0.0"},
+		"a long name":          {Name: strings.Repeat("a", 65), From: "1.0.0"},
+	} {
+		j := goodUnlockJob()
+		j.Steps[0].Packages = []Package{p}
+		if err := j.Validate(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// The same crate twice is refused; the same name at another version is
+	// not.
+	j = goodUnlockJob()
+	j.Steps[0].Packages = append(j.Steps[0].Packages, Package{Name: "rustls", From: "0.21.12"})
+	if err := j.Validate(); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Errorf("a crate twice: %v", err)
+	}
+	j = goodUnlockJob()
+	j.Steps[0].Scratch = true
+	if err := j.Validate(); err == nil {
+		t.Error("a scratch unlock accepted")
+	}
+	// cargo.update keeps one crate, and refuses a name twice as before.
+	j = goodCargoJob()
+	j.Steps[0].Packages = append(j.Steps[0].Packages, Package{Name: "tokio", From: "1.18.1", Version: "1.18.4"})
+	if err := j.Validate(); err == nil {
+		t.Error("two crates in a cargo.update accepted")
+	}
+}

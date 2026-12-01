@@ -81,7 +81,7 @@ func TestCargoTarget(t *testing.T) {
 		},
 		"0.x: a fix of the next minor version is of another series": {
 			installed: "0.2.18", cves: []CVERef{cargoCVE("A", "0.3.1")},
-			reason: ReasonCargoFixInOtherSeries, detail: "A is fixed in 0.3.1 only",
+			reason: ReasonCargoFixInOtherSeries, detail: "the fixed versions A lists above 0.2.18 are 0.3.1, outside the 0.2 series",
 		},
 		"0.0.x: the version is the series": {
 			installed: "0.0.3", cves: []CVERef{cargoCVE("A", "0.0.4, 0.1.0")},
@@ -97,7 +97,13 @@ func TestCargoTarget(t *testing.T) {
 		},
 		"one vulnerability is fixed only in another series": {
 			installed: "1.5.0", cves: []CVERef{cargoCVE("A", "1.6.0"), cargoCVE("B", "2.0.1")},
-			reason: ReasonCargoFixInOtherSeries, detail: "B is fixed in 2.0.1",
+			reason: ReasonCargoFixInOtherSeries, detail: "the fixed versions B lists above 1.5.0 are 2.0.1, outside the 1 series",
+		},
+		// An older fix of the same series is not denied: the detail is about
+		// the fixes above the installed version.
+		"an older fix of the series and a newer one of another": {
+			installed: "1.5.0", cves: []CVERef{cargoCVE("A", "1.4.0, 2.0.1")},
+			reason: ReasonCargoFixInOtherSeries, detail: "the fixed versions A lists above 1.5.0 are 2.0.1, outside the 1 series",
 		},
 		"no fix above the installed version": {
 			installed: "1.5.0", cves: []CVERef{cargoCVE("A", "1.4.0")}, reason: ReasonNoFixedVersion,

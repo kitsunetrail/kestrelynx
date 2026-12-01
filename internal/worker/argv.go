@@ -120,6 +120,17 @@ func Argv(j Job, s Step) ([]string, error) {
 		}
 		p := s.Packages[0]
 		a = []string{bin + "/cargo", "update", "--manifest-path", "Cargo.toml", "-p", p.Name + "@" + p.From, "--precise", p.Version}
+	case OpCargoUnlock:
+		// One cargo update of every crate of the step, each named with the
+		// version it has; Cargo chooses what they move to.
+		bin, err := cargoBinDir(j.Runtime.Version)
+		if err != nil {
+			return nil, err
+		}
+		a = []string{bin + "/cargo", "update", "--manifest-path", "Cargo.toml"}
+		for _, p := range s.Packages {
+			a = append(a, "-p", p.Name+"@"+p.From)
+		}
 	case OpPipDryRun:
 		a = []string{spec.InterpreterName(), "-m", "pip", "--isolated", "install", "--dry-run", "--ignore-installed",
 			"--only-binary=:all:", "--disable-pip-version-check", "--no-input",

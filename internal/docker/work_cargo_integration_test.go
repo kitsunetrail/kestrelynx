@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,37 +106,46 @@ func TestIntegrationCargoUpdate(t *testing.T) {
 		crate     worker.Package
 		// before and after are lines of the lockfile.
 		before, after []string
+		// unlock, when set, makes the step a cargo.unlock of these crates in
+		// place of the cargo.update of crate.
+		unlock []worker.Package
 	}{
 		{"a single crate", "single",
 			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest}, {"src/main.rs", worker.RoleEmpty}},
 			worker.Package{Name: "tokio", From: "1.18.0", Version: "1.18.4"},
-			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}},
+			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}, nil},
 		{"a workspace with members in directories", "workspace",
 			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest}, {"a/Cargo.toml", worker.RoleManifest}, {"b/Cargo.toml", worker.RoleManifest},
 				{"a/src/main.rs", worker.RoleEmpty}, {"b/src/lib.rs", worker.RoleEmpty}},
 			worker.Package{Name: "smallvec", From: "1.6.0", Version: "1.6.1"},
-			[]string{`version = "1.6.0"`}, []string{`version = "1.6.1"`}},
+			[]string{`version = "1.6.0"`}, []string{`version = "1.6.1"`}, nil},
 		// Finding by place is off: the targets named without a path are
 		// found in their places, and tests/extra.rs is not a target.
 		{"a package that turns finding targets by their place off", "autooff",
 			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest},
 				{"src/bin/tool.rs", worker.RoleEmpty}, {"tests/it.rs", worker.RoleEmpty}, {"tests/extra.rs", worker.RoleEmpty}},
 			worker.Package{Name: "tokio", From: "1.18.0", Version: "1.18.4"},
-			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}},
+			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}, nil},
 		// A package of the 2015 edition may keep its library at
 		// src/<name>.rs, and, when it has no library, a binary too.
 		{"a library of the 2015 edition at its old place", "legacy",
 			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest}, {"src/foo.rs", worker.RoleEmpty}},
 			worker.Package{Name: "tokio", From: "1.18.0", Version: "1.18.4"},
-			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}},
+			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}, nil},
 		{"a binary of the 2015 edition at its old place", "legacybin",
 			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest}, {"src/b.rs", worker.RoleEmpty}},
 			worker.Package{Name: "tokio", From: "1.18.0", Version: "1.18.4"},
-			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}},
+			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}, nil},
 		{"a bench of the 2015 edition at its old place, the only target", "legacybench",
 			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest}, {"src/bench.rs", worker.RoleEmpty}},
 			worker.Package{Name: "tokio", From: "1.18.0", Version: "1.18.4"},
-			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}},
+			[]string{`version = "1.18.0"`}, []string{`version = "1.18.4"`}, nil},
+		// cargo.unlock lets Cargo choose: tokio leaves 1.18.0 for the newest
+		// release "1" allows.
+		{"cargo.unlock of a crate", "single",
+			[]file{{"Cargo.lock", worker.RoleLockfile}, {"Cargo.toml", worker.RoleManifest}, {"src/main.rs", worker.RoleEmpty}},
+			worker.Package{Name: "tokio", From: "1.18.0"},
+			[]string{`version = "1.18.0"`}, []string{`name = "tokio"`}, []worker.Package{{Name: "tokio", From: "1.18.0"}}},
 	}
 	passed := map[string]bool{}
 	volumesBefore := dockerVolumes(t)
@@ -146,6 +156,9 @@ func TestIntegrationCargoUpdate(t *testing.T) {
 				Protocol: worker.ProtocolVersion, Manager: worker.ManagerCargo, Runtime: spec.JobRuntime(),
 				DeadlineSeconds: 330, StepTimeoutSeconds: 300,
 				Steps: []worker.Step{{ID: "update", Op: worker.OpCargoUpdate, Packages: []worker.Package{c.crate}}},
+			}
+			if c.unlock != nil {
+				job.Steps = []worker.Step{{ID: "update", Op: worker.OpCargoUnlock, Packages: c.unlock}}
 			}
 			inputs := []InputFile{{Path: worker.ProgramInputPath, Content: programBytes, Kind: KindProgram, Executable: true}}
 			content := map[string]string{}
@@ -175,7 +188,7 @@ func TestIntegrationCargoUpdate(t *testing.T) {
 				t.Fatal(err)
 			}
 			res, err := set.RunJob(context.Background(), JobSpec{
-				JobID: "it-cargo-" + c.dir, Runtime: spec.ID, Timeout: 6 * time.Minute,
+				JobID: "it-cargo-" + c.dir + strconv.Itoa(len(c.unlock)), Runtime: spec.ID, Timeout: 6 * time.Minute,
 				Inputs: append(inputs, InputFile{Path: "job.json", Content: jobJSON}), Resources: gradleResources(),
 			})
 			if err != nil {

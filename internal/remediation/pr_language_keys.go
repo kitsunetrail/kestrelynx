@@ -57,6 +57,17 @@ type LangRemaining struct {
 	// that reaches its target, kept so that a later cycle tied to the pull
 	// request can still name it (see LanguagePackage.MavenBOM).
 	MavenBOM *MavenBOMRaise `json:"maven_bom,omitempty"`
+	// Planned says the plan left the package to a person before the update
+	// ran (a Cargo crate fixed only in other series that the update did not
+	// take); it was not left out of the update afterwards.
+	Planned bool `json:"planned,omitempty"`
+	// CargoHolds are the declarations that hold back a Cargo crate left out
+	// for the reason ReasonCargoFixHeldByDependents.
+	CargoHolds []CargoHold `json:"cargo_holds,omitempty"`
+	// Detail is, for a crate left out for the reason
+	// ReasonCargoFixHeldByDependents or one the plan left to a person, what
+	// the update found (cut short). It is empty for every other package.
+	Detail string `json:"detail,omitempty"`
 }
 
 // LangEdit is one version specifier of a manifest a language update changes.
@@ -268,7 +279,11 @@ func languageUnitTitle(pkgs []PRLanguagePackage, lockPath string) string {
 	case 0:
 		t = fmt.Sprintf("Update packages in %s", lockPath)
 	case 1:
-		t = fmt.Sprintf("Update %s %s to %s in %s", pkgs[0].Name, pkgs[0].From, pkgs[0].To, lockPath)
+		if pkgs[0].Removed {
+			t = fmt.Sprintf("Stop using %s %s in %s", pkgs[0].Name, pkgs[0].From, lockPath)
+		} else {
+			t = fmt.Sprintf("Update %s %s to %s in %s", pkgs[0].Name, pkgs[0].From, pkgs[0].To, lockPath)
+		}
 	default:
 		t = fmt.Sprintf("Update %s and %d more packages in %s", pkgs[0].Name, len(pkgs)-1, lockPath)
 	}

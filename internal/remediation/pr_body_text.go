@@ -135,10 +135,12 @@ type prText struct {
 	LGradleConstraintNote, LGradleMovesTitle, LGradleMove, LGradleMoveNone, LGradleCompanionsTitle               string
 	LGradleCompanion                                                                                             string
 	// Cargo bodies.
-	RegistryCrates, LCargoBuildCheck, LCargoHead, LCargoRan, LCargoChecked, LCargoLockVersion      string
-	LCargoTargetsTitle, LCargoTarget, LCargoOthersTitle, LCargoChanged, LCargoAdded, LCargoRemoved string
-	LCargoRustMax, LCargoRustNone                                                                  string
-	RelDirect, RelTransitive, RelMixed, RelUnknown                                                 string
+	RegistryCrates, LCargoBuildCheck, LCargoHead, LCargoRan, LCargoChecked, LCargoLockVersion                                    string
+	LCargoTargetsTitle, LCargoTarget, LCargoOthersTitle, LCargoChanged, LCargoAdded, LCargoRemoved                               string
+	LCargoRustMax, LCargoRustNone                                                                                                string
+	LCargoRemovedLine, LCargoRemovedWithLine, LCargoPkgWithLine, LCargoMove, LCargoChainIntro, LCargoChainLine, LCargoOthersNote string
+	LCargoPlannedRemaining, LCargoTargetRemoved, LCargoTargetRemained, LCargoCheckedMoved, LCargoCheckedListed                   string
+	RelDirect, RelTransitive, RelMixed, RelUnknown                                                                               string
 }
 
 // textFor returns the wording of l; any unknown value falls back to English,
@@ -375,7 +377,7 @@ var enPRText = prText{
 	LCargoBuildCheck:          "- Before merging, run a CI job that builds and tests with Cargo.lock as it is\n  - For example: %s\n  - --locked makes cargo stop when Cargo.lock would have to change\n",
 	LCargoHead:                "\n**Cargo update**\n\n",
 	LCargoRan:                 "- Only cargo update was run, in a work container\n  - Nothing was built\n  - The source files were not sent\n  - The build targets were sent as empty files\n",
-	LCargoChecked:             "- KestreLynx checked what came back\n  - Only Cargo.lock changed\n  - The Cargo.toml files are as they were sent\n  - The packages of the workspace are the same\n  - Every target is at its release\n  - Every crate at a version Cargo.lock did not have before is a release the %[1]s index lists, not yanked, with the checksum Cargo.lock gives\n",
+	LCargoChecked:             "- KestreLynx checked what came back\n  - Only Cargo.lock changed\n  - The Cargo.toml files are as they were sent\n  - The packages of the workspace are the same\n%[2]s  - Every crate at a version Cargo.lock did not have before is a release the %[1]s index lists, not yanked, with the checksum Cargo.lock gives\n",
 	LCargoLockVersion:         "- The version of the Cargo.lock format goes from %[1]s to %[2]s\n",
 	LCargoTargetsTitle:        "Crates the update was asked to move",
 	LCargoTarget:              "- %[1]s: %[2]s to %[3]s\n",
@@ -385,6 +387,18 @@ var enPRText = prText{
 	LCargoRemoved:             "- %[1]s: %[2]s removed\n",
 	LCargoRustMax:             "- Of the crates at a version Cargo.lock did not have before, the highest rust-version the %[1]s index declares is %[2]s\n",
 	LCargoRustNone:            "- Of the %[2]d crates at a version Cargo.lock did not have before, %[1]d have no rust-version in the %[3]s index that could be read\n",
+	LCargoRemovedLine:         "- %[1]s %[2]s is no longer used",
+	LCargoRemovedWithLine:     "- %[1]s %[2]s is no longer used (with %[3]s)",
+	LCargoPkgWithLine:         "- %[1]s %[2]s → %[3]s (with %[4]s)",
+	LCargoOthersNote:          "The crates that depend on the targets were moved, so the crates below them may have moved to the newest releases of their series.\n\n",
+	LCargoMove:                "%[1]s %[2]s → %[3]s",
+	LCargoTargetRemoved:       "- %[1]s: %[2]s is no longer used\n",
+	LCargoTargetRemained:      "- %[1]s: stays at %[2]s (not fixed)\n",
+	LCargoCheckedMoved:        "  - Every target is at its release\n",
+	LCargoCheckedListed:       "  - Each target is listed below with what became of it: the version it was taken to, no longer used, or still there\n",
+	LCargoChainIntro:          "These crates the workspace uses directly were updated within the requirements of %s so that Cargo could choose the versions above. The crates they bring in may have moved to the newest releases of their series.\n\n",
+	LCargoChainLine:           "- %[1]s: %[2]s to %[3]s\n",
+	LCargoPlannedRemaining:    "\nCrates fixed only in other series that this pull request does not count among its fixes (the reason is in parentheses):\n\n",
 	RelDirect:                 "direct dependency",
 	RelTransitive:             "transitive dependency",
 	RelMixed:                  "direct and transitive dependency",
@@ -616,7 +630,7 @@ var jaPRText = prText{
 	LCargoBuildCheck:          "- マージ前に、CI で Cargo.lock をそのまま使うビルドとテストを実行してください\n  - 例: %s\n  - --locked を付けると、Cargo.lock の変更が必要になった時点で cargo が止まります\n",
 	LCargoHead:                "\n**Cargo の更新**\n\n",
 	LCargoRan:                 "- 作業用コンテナで実行したのは cargo update だけです\n  - ビルドはしていません\n  - ソースファイルは渡していません\n  - ビルド対象は空のファイルにして渡しました\n",
-	LCargoChecked:             "- 返ってきた結果を KestreLynx が次のとおり検査しました\n  - 変わったのは Cargo.lock だけ\n  - Cargo.toml は渡したまま\n  - ワークスペースのパッケージは同じ\n  - 対象はすべて目標の版\n  - 更新前の Cargo.lock になかった版の crate はすべて、%[1]s の索引にある版で、yank されておらず、チェックサムが Cargo.lock のものと一致する\n",
+	LCargoChecked:             "- 返ってきた結果を KestreLynx が次のとおり検査しました\n  - 変わったのは Cargo.lock だけ\n  - Cargo.toml は渡したまま\n  - ワークスペースのパッケージは同じ\n%[2]s  - 更新前の Cargo.lock になかった版の crate はすべて、%[1]s の索引にある版で、yank されておらず、チェックサムが Cargo.lock のものと一致する\n",
 	LCargoLockVersion:         "- Cargo.lock の形式の版を %[1]s から %[2]s に変えます\n",
 	LCargoTargetsTitle:        "更新の対象にした crate",
 	LCargoTarget:              "- %[1]s: %[2]s から %[3]s へ\n",
@@ -626,6 +640,18 @@ var jaPRText = prText{
 	LCargoRemoved:             "- %[1]s: %[2]s を削除\n",
 	LCargoRustMax:             "- 更新前の Cargo.lock になかった版の crate について、%[1]s の索引が示す rust-version のうち最も高いのは %[2]s です\n",
 	LCargoRustNone:            "- 更新前の Cargo.lock になかった版の crate %[2]d 個のうち、%[3]s の索引に読み取れる rust-version がないのは %[1]d 個です\n",
+	LCargoRemovedLine:         "- %[1]s %[2]s を使わなくなる",
+	LCargoRemovedWithLine:     "- %[1]s %[2]s を使わなくなる（%[3]s も更新）",
+	LCargoPkgWithLine:         "- %[1]s %[2]s → %[3]s（%[4]s も更新）",
+	LCargoOthersNote:          "依存元を動かしたことで、その下の crate が系の最新の版まで動くことがあります。\n\n",
+	LCargoMove:                "%[1]s %[2]s → %[3]s",
+	LCargoTargetRemoved:       "- %[1]s: %[2]s を使わなくなる\n",
+	LCargoTargetRemained:      "- %[1]s: %[2]s のまま（直らなかった）\n",
+	LCargoCheckedMoved:        "  - 対象はすべて目標の版\n",
+	LCargoCheckedListed:       "  - 対象ごとに、採用した版・使わなくなった・残った、のどれかを下に列挙\n",
+	LCargoChainIntro:          "上のパッケージの版を Cargo が選べるように、ワークスペースが直接使うこれらの crate を %s の要求の範囲内で更新しました。その下の crate も、系の最新の版まで動くことがあります。\n\n",
+	LCargoChainLine:           "- %[1]s: %[2]s から %[3]s へ\n",
+	LCargoPlannedRemaining:    "\nこの PR の修正対象には数えていない、他の系の版で直る crate です (括弧内は理由)。\n\n",
 	RelDirect:                 "直接依存",
 	RelTransitive:             "間接依存",
 	RelMixed:                  "直接依存かつ間接依存",

@@ -213,14 +213,32 @@ func (l LangRecord) wellFormed() error {
 	if len(l.Packages) == 0 {
 		return errors.New("no packages")
 	}
+	cargo := DependencyManager(l.Manager) == ManagerCargo
 	for _, p := range l.Packages {
-		if p.Ecosystem == "" || p.Name == "" || p.Adopted == "" {
+		if p.Ecosystem == "" || p.Name == "" || (p.Adopted == "" && !p.Removed) {
 			return errors.New("a package has no ecosystem, name or version")
+		}
+		if p.Removed && (!cargo || p.Ecosystem != typeCargo || p.Adopted != "" || p.From == "") {
+			return errors.New("a package no longer used is not a Cargo crate with the version it is taken from and none it is updated to")
 		}
 	}
 	for _, x := range l.Remaining {
 		if x.Ecosystem == "" || x.Name == "" || x.Reason == "" {
 			return errors.New("a remaining package has no ecosystem, name or reason")
+		}
+		if len(x.CargoHolds) > 0 && x.From == "" {
+			return errors.New("a remaining package names declarations that hold it back without its version")
+		}
+		if x.Detail != "" && !(cargo && x.Ecosystem == typeCargo && (x.Reason == ReasonCargoFixHeldByDependents || x.Planned)) {
+			return errors.New("a remaining package has a detail that only a Cargo crate held back by its dependents or left to a person has")
+		}
+		for _, h := range x.CargoHolds {
+			if !cargo || x.Ecosystem != typeCargo || x.Reason != ReasonCargoFixHeldByDependents || h.Name != x.Name || h.From != x.From || h.Parent == "" || h.ParentVersion == "" || h.Req == "" {
+				return errors.New("a remaining package names a declaration that holds it back without its reason, crate or requirement")
+			}
+		}
+		if x.Planned && (!cargo || x.Ecosystem != typeCargo || x.From == "" || x.Reason != ReasonCargoFixInOtherSeries) {
+			return errors.New("a remaining package the plan left to a person is not a Cargo crate fixed only in other series")
 		}
 		if b := x.MavenBOM; b != nil && (x.Reason != ReasonMavenBOMSeriesUnreached || b.BOM == "" || b.From == "" || b.To == "" || b.Manages == "") {
 			return errors.New("a remaining package names a BOM release without its reason, name or versions")
@@ -235,6 +253,9 @@ func (l LangRecord) wellFormed() error {
 	for _, c := range l.Chain {
 		if c.Name == "" || c.To == "" {
 			return errors.New("a chain move has no name or version")
+		}
+		if cargo && (c.From == "" || c.From == c.To || c.Held != "" || c.HeldRange != "" || c.HeldBy != "") {
+			return errors.New("a chain move of a Cargo update is not a crate that moved from one version to another")
 		}
 	}
 	for _, e := range l.ManifestEdits {

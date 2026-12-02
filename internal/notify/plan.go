@@ -626,6 +626,12 @@ type languagePackagePayload struct {
 	// LeftOut marks a package that was planned for an update and left out of
 	// the update.
 	LeftOut bool `json:"left_out,omitempty"`
+	// Removed says the update leaves no version of the crate's series in
+	// Cargo.lock.
+	Removed bool `json:"removed,omitempty"`
+	// CargoHolds are the declarations that hold back a crate left out for the
+	// reason cargo_fix_held_by_dependents.
+	CargoHolds []remediation.CargoHold `json:"cargo_holds,omitempty"`
 	// Through names the direct dependencies a chain update moved to bring the
 	// package to its version.
 	Through []string `json:"through,omitempty"`
@@ -688,7 +694,7 @@ func languageItemPayloadOf(li remediation.LanguageItem, units []remediation.PRUn
 		pp := languagePackagePayload{
 			Name: p.Name, Normalized: p.Normalized, Ecosystem: p.Ecosystem, Installed: p.Installed,
 			SelectionLowerBound: p.SelectionLowerBound, AdoptedVersion: p.AdoptedVersion,
-			Relation: string(p.Relation), Action: string(p.Action), Reason: string(p.Reason), Detail: p.Detail, LeftOut: p.LeftOut, Through: p.Through, MavenBOM: p.BOMRaise(), FixHint: p.Hint(),
+			Relation: string(p.Relation), Action: string(p.Action), Reason: string(p.Reason), Detail: p.Detail, LeftOut: p.LeftOut, Removed: p.Removed, CargoHolds: p.CargoHolds, Through: p.Through, MavenBOM: p.BOMRaise(), FixHint: p.Hint(),
 			OccurrenceCount: len(p.Occurrences), Occurrences: p.Occurrences,
 			CVECount: len(p.CVEs), KEVCount: p.KEVCount(), CVEs: p.CVEs,
 			OriginCount: len(p.Origins), Origins: p.Origins,
@@ -699,10 +705,16 @@ func languageItemPayloadOf(li remediation.LanguageItem, units []remediation.PRUn
 		// An item tied to a pull request made in an earlier cycle was not
 		// updated again and does not say which direct dependencies the update
 		// moved; the pull request's view does.
-		if len(pp.Through) == 0 && !global {
+		// The same goes for a crate the pull request no longer uses.
+		if !global {
 			for _, x := range moved {
-				if x.Name == p.Name && x.Ecosystem == p.Ecosystem && sameCrateVersion(x.Ecosystem, x.From, p.Installed) && len(x.Through) > 0 {
-					pp.Through = x.Through
+				if x.Name == p.Name && x.Ecosystem == p.Ecosystem && sameCrateVersion(x.Ecosystem, x.From, p.Installed) && (len(x.Through) > 0 || x.Removed) {
+					if len(pp.Through) == 0 {
+						pp.Through = x.Through
+					}
+					if !pp.Removed {
+						pp.Removed = x.Removed
+					}
 					break
 				}
 			}
@@ -711,10 +723,25 @@ func languageItemPayloadOf(li remediation.LanguageItem, units []remediation.PRUn
 		// updated again and holds no left-out marks; the pull request's view
 		// says which packages it leaves out.
 		for _, x := range leftOut {
+			// A package the plan left to a person keeps its own state and hint.
+			if x.Planned {
+				// What the plan said of it stays; the detail is filled in when the
+				// plan of this cycle has none.
+				if x.Name == p.Name && x.Ecosystem == p.Ecosystem && sameCrateVersion(x.Ecosystem, x.From, p.Installed) && !global {
+					if pp.Detail == "" {
+						pp.Detail = x.Detail
+					}
+					break
+				}
+				continue
+			}
 			if x.Name == p.Name && x.Ecosystem == p.Ecosystem && sameCrateVersion(x.Ecosystem, x.From, p.Installed) && !global {
 				pp.LeftOut, pp.Action, pp.Reason = true, string(remediation.ActionManual), string(x.Reason)
 				if x.Detail != "" {
 					pp.Detail = x.Detail
+				}
+				if len(pp.CargoHolds) == 0 {
+					pp.CargoHolds = x.CargoHolds
 				}
 				pp.MavenBOM = nil
 				if x.Reason == remediation.ReasonMavenBOMSeriesUnreached {

@@ -578,6 +578,12 @@ type PRLanguageRemaining struct {
 	// MavenBOM is the release of a later minor version of the package's BOM
 	// that reaches its target (see LanguagePackage.MavenBOM).
 	MavenBOM *MavenBOMRaise `json:"maven_bom,omitempty"`
+	// Planned says the package was left to a person by the plan, before the
+	// update ran, and not left out of the update afterwards.
+	Planned bool `json:"planned,omitempty"`
+	// CargoHolds are the declarations that hold back a Cargo crate left out
+	// for the reason ReasonCargoFixHeldByDependents.
+	CargoHolds []CargoHold `json:"cargo_holds,omitempty"`
 }
 
 // PRLanguagePackage is one package a language update moves.
@@ -592,6 +598,9 @@ type PRLanguagePackage struct {
 	// Through names the direct dependencies a chain update moved to bring the
 	// package to its version.
 	Through []string `json:"through,omitempty"`
+	// Removed says the update leaves no version of the crate's series in
+	// Cargo.lock; To is then empty.
+	Removed bool `json:"removed,omitempty"`
 }
 
 // PRStageResult is what one run of the pull request stage reports.

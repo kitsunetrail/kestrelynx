@@ -90,6 +90,10 @@ const (
 	// actLangCandidate: an update of the dependency files that was run and
 	// checked takes the package to a version, and has no pull request.
 	actLangCandidate
+	// actLangRemoved: the update of the dependency files leaves no version of
+	// the package's series, so the package is no longer used; the pull
+	// request's state, when there is one, is in PR.
+	actLangRemoved
 	// actLangCandidateAtLeast: the dependency files hold the package and a
 	// version to update it to was chosen; no update was run.
 	actLangCandidateAtLeast

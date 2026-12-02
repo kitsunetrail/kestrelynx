@@ -41,6 +41,11 @@ type languageUnitData struct {
 	sources   map[string]SourceFile
 }
 
+// maxRemainingDetail is the most characters (runes, the ellipsis of a cut text
+// included) of the detail of a package left out that the record of a pull
+// request keeps.
+const maxRemainingDetail = 300
+
 // maxLanguageMarkerChars is the most characters the marker of a language
 // pull request may take; the rest of the description has to fit beside it.
 const maxLanguageMarkerChars = 30000
@@ -146,12 +151,15 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		if p.Action != ActionUpdate {
 			continue
 		}
-		if p.AdoptedVersion == "" {
+		switch {
+		case p.Removed && (it.Manager != ManagerCargo || p.Ecosystem != typeCargo || p.Installed == "" || p.AdoptedVersion != ""):
+			return manual(ReasonArtifactsUnusable, "%s is marked as no longer used, which only a Cargo crate with an installed version and no version it is updated to can be", p.Name)
+		case !p.Removed && p.AdoptedVersion == "":
 			return manual(ReasonArtifactsUnusable, "%s has no version the update resolved to", p.Name)
 		}
 		name := p.matchName()
 		positions := languagePositions(p, ld.lockPath)
-		entry := LangKeyEntry{Ecosystem: p.Ecosystem, Name: name, Positions: positions, Adopted: p.AdoptedVersion, From: cargoFrom(p), Through: p.Through}
+		entry := LangKeyEntry{Ecosystem: p.Ecosystem, Name: name, Positions: positions, Adopted: p.AdoptedVersion, From: cargoFrom(p), Through: p.Through, Removed: p.Removed}
 		if k := hashCanonical(entry); !seen[k] {
 			seen[k] = true
 			rec.Packages = append(rec.Packages, entry)
@@ -165,7 +173,7 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		ld.view = ensureLanguageView(ld.view, it.Manager, root)
 		ld.view.Packages = append(ld.view.Packages, PRLanguagePackage{
 			Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed, To: p.AdoptedVersion,
-			Major: majorChanged(p.Installed, p.AdoptedVersion), Through: p.Through,
+			Major: !p.Removed && majorChanged(p.Installed, p.AdoptedVersion), Through: p.Through, Removed: p.Removed,
 		})
 	}
 	if len(rec.Packages) == 0 {
@@ -175,11 +183,32 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		if !p.LeftOut {
 			continue
 		}
-		rec.Remaining = append(rec.Remaining, LangRemaining{Ecosystem: p.Ecosystem, Name: p.matchName(), From: cargoFrom(p), Reason: p.Reason, MavenBOM: p.BOMRaise()})
+		x := LangRemaining{Ecosystem: p.Ecosystem, Name: p.matchName(), From: cargoFrom(p), Reason: p.Reason, MavenBOM: p.BOMRaise(), CargoHolds: p.CargoHolds}
+		if p.Reason == ReasonCargoFixHeldByDependents {
+			// The declarations are in CargoHolds; the detail kept is what came of
+			// the update that was tried, which follows them.
+			x.Detail = clipRunes(strings.TrimPrefix(p.Detail, cargoHoldsText(p.CargoHolds)+"; "), maxRemainingDetail)
+		}
+		rec.Remaining = append(rec.Remaining, x)
 		ld.view.Remaining = append(ld.view.Remaining, PRLanguageRemaining{
 			Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed,
-			Target: p.SelectionLowerBound, Reason: p.Reason, Detail: p.Detail, MavenBOM: p.BOMRaise(),
+			Target: p.SelectionLowerBound, Reason: p.Reason, Detail: p.Detail, MavenBOM: p.BOMRaise(), CargoHolds: p.CargoHolds,
 		})
+	}
+	if it.Manager == ManagerCargo {
+		// A crate fixed only in other series that the update did not take stays
+		// with the person the plan left it to, and the pull request says so.
+		for i := range it.Packages {
+			p := it.Packages[i]
+			if !cargoOtherSeriesTarget(&p) {
+				continue
+			}
+			rec.Remaining = append(rec.Remaining, LangRemaining{Ecosystem: p.Ecosystem, Name: p.matchName(), From: cargoFrom(p), Reason: p.Reason, Planned: true, Detail: clipRunes(p.Detail, maxRemainingDetail)})
+			ld.view.Remaining = append(ld.view.Remaining, PRLanguageRemaining{
+				Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed,
+				Target: p.SelectionLowerBound, Reason: p.Reason, Detail: p.Detail, Planned: true,
+			})
+		}
 	}
 	if it.Update != nil {
 		rec.Runtime, rec.Tool = it.Update.Runtime, it.Update.Tool
@@ -190,6 +219,9 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		}
 		if c := it.Update.Chain; c != nil && c.Outcome == ChainAdopted {
 			rec.Chain = chainMovesOf(c)
+		}
+		if it.Manager == ManagerCargo {
+			rec.Chain = cargoChainMoves(it.Update.Cargo, rec.Packages)
 		}
 		for _, e := range it.Update.ManifestEdits {
 			rec.ManifestEdits = append(rec.ManifestEdits, LangEdit{File: e.File, Section: e.Section, Name: e.Name, From: e.From, To: e.To, Major: e.MajorChange})
@@ -333,6 +365,53 @@ func chainMovesOf(c *ChainUpdate) []LangChainMove {
 	return sortedLangChain(out)
 }
 
+// MovesOf are the crates of the change whose name and old version make key
+// ("name@version", as the Through of a package names a crate) and that moved to
+// another version: a crate a dependents update is for moves as one of the
+// targets, the others as one of Others. A crate that went away or stayed has no
+// move. Each (name, from, to) is given once.
+func (c *CargoLockChange) MovesOf(key string) []CargoCrateChange {
+	if c == nil {
+		return nil
+	}
+	var out []CargoCrateChange
+	seen := map[CargoCrateChange]bool{}
+	for _, list := range [][]CargoCrateChange{c.Targets, c.Others} {
+		for _, o := range list {
+			if o.From == "" || o.To == "" || o.To == o.From || o.Name+"@"+o.From != key || seen[o] {
+				continue
+			}
+			seen[o] = true
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// cargoChainMoves lists the crates the workspace uses directly that moved on
+// the way to the packages of a Cargo update, from the entries' Through
+// ("name@version" of the old Cargo.lock) and the crates the update changed:
+// one move for each name and versions, however many packages it serves.
+func cargoChainMoves(c *CargoLockChange, entries []LangKeyEntry) []LangChainMove {
+	var out []LangChainMove
+	seen := map[LangChainMove]bool{}
+	for _, e := range entries {
+		for _, t := range e.Through {
+			for _, o := range c.MovesOf(t) {
+				m := LangChainMove{Name: o.Name, From: o.From, To: o.To}
+				if !seen[m] {
+					seen[m] = true
+					out = append(out, m)
+				}
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return sortedLangChain(out)
+}
+
 // cargoFrom is the installed version of a Cargo crate, which the records of a
 // pull request tell its crates apart by, and "" for every other package.
 func cargoFrom(p LanguagePackage) string {
@@ -340,4 +419,19 @@ func cargoFrom(p LanguagePackage) string {
 		return p.Installed
 	}
 	return ""
+}
+
+// clipRunes is s with control characters replaced by spaces and cut to n
+// characters at most: a longer text ends with "..." within that count.
+func clipRunes(s string, n int) string {
+	rs := []rune(strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s))
+	if len(rs) <= n {
+		return string(rs)
+	}
+	return string(rs[:n-3]) + "..."
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -400,7 +401,7 @@ func TestPullRequestUnitOfAPartialUpdate(t *testing.T) {
 	if len(rec.Packages) != 1 || rec.Packages[0].Name != "minimist" || rec.Packages[0].Adopted != "1.2.8" {
 		t.Fatalf("record packages = %+v", rec.Packages)
 	}
-	if len(rec.Remaining) != 1 || rec.Remaining[0] != (LangRemaining{Ecosystem: typeNodePkg, Name: "pinned", Reason: ReasonTargetNotUpdated}) {
+	if len(rec.Remaining) != 1 || !reflect.DeepEqual(rec.Remaining[0], LangRemaining{Ecosystem: typeNodePkg, Name: "pinned", Reason: ReasonTargetNotUpdated}) {
 		t.Errorf("record remaining = %+v", rec.Remaining)
 	}
 	// What the pull request changes is what the same update made alone

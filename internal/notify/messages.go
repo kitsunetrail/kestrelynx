@@ -403,12 +403,14 @@ type messages struct {
 	// %[2]s the version it updates the package to; %[3]s of
 	// CardLangPRReplaced is the pull request that replaced it. The candidate
 	// lines take the file (%[1]s) and a version (%[2]s), CardLangRebuild the
-	// version, and the others the file.
+	// version, and the others the file. CardLangRemoved says the package is no
+	// longer used after the update.
 	CardLangPR               string
 	CardLangPRMerged         string
 	CardLangPRClosed         string
 	CardLangPRReplaced       string
 	CardLangCandidate        string
+	CardLangRemoved          string
 	CardLangCandidateAtLeast string
 	CardLangRebuild          string
 	CardLangOutOfReach       string
@@ -550,6 +552,10 @@ type messages struct {
 	PlanLeftOut                  string // "%[1]s %[2]s → %[3]s left out because %[4]s" (name, old, target, reason)
 	PlanBOMRaise                 string // " (raising %[1]s to %[2]s reaches it)" (the BOM or its property, the release)
 	PlanChangeWith               string // "%[1]s %[2]s → %[3]s (with %[4]s)" (name, old, new, the direct dependencies updated with it)
+	PlanChangeRemoved            string // "%[1]s %[2]s is no longer used" (name, old version)
+	PlanChangeRemovedWith        string // "%[1]s %[2]s is no longer used (with %[3]s)" (name, old, the direct dependencies updated with it)
+	PlanHeldBy                   string // " (%s)" (after the reason of a crate held back by the crates that depend on it; the declarations)
+	PlanHold                     string // "%[1]s %[2]s requires %[3]s %[4]s" (the dependent, its version, the crate, the requirement)
 	PlanChainHeldBack            string // "%[1]s %[2]s cannot be raised to the fixed %[3]s (the dependent %[4]s limits the version of %[1]s)" (name, installed, target, the dependents with their versions)
 	PlanChainNotFixedTops        string // "%[1]s %[2]s → %[3]s: re-resolving %[4]s ... did not reach the fixed version this time" (name, installed, target, the direct dependencies), when no holder is recorded
 	PlanOtherMajor               string // "%[1]s %[2]s has its fixes only in another major version (%[3]s)" (name, installed, the lowest fix)
@@ -941,6 +947,7 @@ var enMessages = messages{
 	CardLangPRClosed:         "the update to %[2]s in Pull Request %[1]s was closed without merging",
 	CardLangPRReplaced:       "the update to %[2]s in Pull Request %[1]s was closed without merging and replaced by %[3]s",
 	CardLangCandidate:        "candidate to update to %[2]s through %[1]s",
+	CardLangRemoved:          "no longer used after the update of %[1]s",
 	CardLangCandidateAtLeast: "candidate to update to %[2]s or later through %[1]s",
 	CardLangRebuild:          "a rebuild is expected to install %s or later",
 	CardLangOutOfReach:       "updating %s cannot fix it",
@@ -1069,6 +1076,10 @@ var enMessages = messages{
 	PlanLeftOut:                  "%[1]s %[2]s → %[3]s left out because %[4]s",
 	PlanBOMRaise:                 " (raising %[1]s to %[2]s reaches it)",
 	PlanChangeWith:               "%[1]s %[2]s → %[3]s (with %[4]s)",
+	PlanChangeRemoved:            "%[1]s %[2]s is no longer used",
+	PlanHeldBy:                   " (%s)",
+	PlanHold:                     "%[1]s %[2]s requires %[3]s %[4]s",
+	PlanChangeRemovedWith:        "%[1]s %[2]s is no longer used (with %[3]s)",
 	PlanChainHeldBack:            "%[1]s %[2]s cannot be raised to the fixed %[3]s (the dependent %[4]s limits the version of %[1]s)",
 	PlanChainNotFixedTops:        "%[1]s %[2]s → %[3]s: re-resolving %[4]s within the project's ranges did not reach the fixed version this time",
 	PlanOtherMajor:               "%[1]s %[2]s has its fixes only in another major version (%[3]s)",
@@ -1456,6 +1467,7 @@ var jaMessages = messages{
 	CardLangPRClosed:         "Pull Request %[1]s で %[2]s に更新する変更は未マージでクローズ",
 	CardLangPRReplaced:       "Pull Request %[1]s で %[2]s に更新する変更は未マージでクローズ、%[3]s に置き換え",
 	CardLangCandidate:        "%[1]s の更新で %[2]s に上げる候補",
+	CardLangRemoved:          "%[1]s の更新で使わなくなる",
 	CardLangCandidateAtLeast: "%[1]s の更新で %[2]s 以上に上げる候補",
 	CardLangRebuild:          "再ビルドで %s 以上が入る見込み",
 	CardLangOutOfReach:       "%s の更新では直せない",
@@ -1584,6 +1596,10 @@ var jaMessages = messages{
 	PlanLeftOut:                  "%[1]s %[2]s → %[3]s は%[4]sため除外",
 	PlanBOMRaise:                 " (%[1]s を %[2]s に上げれば届く)",
 	PlanChangeWith:               "%[1]s %[2]s → %[3]s（%[4]s も更新）",
+	PlanChangeRemoved:            "%[1]s %[2]s を使わなくなる",
+	PlanHeldBy:                   "（%s）",
+	PlanHold:                     "%[1]s %[2]s が %[3]s %[4]s を要求",
+	PlanChangeRemovedWith:        "%[1]s %[2]s を使わなくなる（%[3]s も更新）",
 	PlanChainHeldBack:            "%[1]s %[2]s を修正版の %[3]s に上げられない（依存元の %[4]s が %[1]s の版を制限）",
 	PlanChainNotFixedTops:        "%[1]s %[2]s → %[3]s: %[4]s をプロジェクトの範囲内で解決し直したが、今回の再解決では修正版に届かなかった",
 	PlanOtherMajor:               "%[1]s %[2]s の修正版は別のメジャー版（%[3]s）にしかない",

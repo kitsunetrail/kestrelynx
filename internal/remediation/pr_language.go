@@ -285,13 +285,17 @@ func languageViewOfTied(it LanguageItem, rec *PRRecord) *PRLanguage {
 	}
 	for _, p := range updatedPackages(&it) {
 		to := p.SelectionLowerBound
+		removed := false
 		if rec.Lang != nil {
 			// A package the pull request leaves out is shown as left out, with the
 			// reason the record holds.
 			if x, left := leftOutIn(rec.Lang, p); left {
 				r := PRLanguageRemaining{
 					Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed,
-					Target: p.SelectionLowerBound, Reason: x.Reason,
+					Target: p.SelectionLowerBound, Reason: x.Reason, Planned: x.Planned, CargoHolds: x.CargoHolds, Detail: x.Detail,
+				}
+				if x.Reason == ReasonCargoFixHeldByDependents {
+					r.Detail = cargoHeldDetail(x.CargoHolds, x.Detail)
 				}
 				if x.Reason == ReasonMavenBOMSeriesUnreached {
 					r.MavenBOM = x.MavenBOM
@@ -302,7 +306,7 @@ func languageViewOfTied(it LanguageItem, rec *PRRecord) *PRLanguage {
 			adopted := false
 			for _, e := range rec.Lang.Packages {
 				if e.Ecosystem == p.Ecosystem && e.Name == p.matchName() && e.From == cargoFrom(p) {
-					to, adopted = e.Adopted, true
+					to, adopted, removed = e.Adopted, true, e.Removed
 					break
 				}
 			}
@@ -320,8 +324,26 @@ func languageViewOfTied(it LanguageItem, rec *PRRecord) *PRLanguage {
 		}
 		v.Packages = append(v.Packages, PRLanguagePackage{
 			Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed, To: to,
-			Major: majorChanged(p.Installed, to), Through: throughIn(rec.Lang, p),
+			Major: !removed && majorChanged(p.Installed, to), Through: throughIn(rec.Lang, p), Removed: removed,
 		})
+	}
+	if rec.Lang != nil {
+		// A crate the plan left to a person is not among the updated packages;
+		// the record says which of the item's manual packages those are.
+		for _, p := range it.Packages {
+			if p.Action != ActionManual {
+				continue
+			}
+			for _, x := range rec.Lang.Remaining {
+				if x.Planned && x.Ecosystem == p.Ecosystem && x.Name == p.matchName() && x.From == cargoFrom(p) {
+					v.Remaining = append(v.Remaining, PRLanguageRemaining{
+						Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed,
+						Target: p.SelectionLowerBound, Reason: x.Reason, Detail: firstNonEmpty(x.Detail, p.Detail), Planned: true,
+					})
+					break
+				}
+			}
+		}
 	}
 	return v
 }
@@ -438,4 +460,12 @@ func sameFixTargets(a, b []FixTarget) bool {
 		}
 	}
 	return len(have) == len(a)
+}
+
+// firstNonEmpty is a if it has text, else b.
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }

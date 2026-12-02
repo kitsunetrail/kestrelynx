@@ -73,14 +73,40 @@ type CargoHold struct {
 	Req           string `json:"req"`
 }
 
+// cargoHoldsText names the declarations that hold a crate back, as the detail
+// of a crate left out for them begins.
+func cargoHoldsText(holds []CargoHold) string {
+	var parts []string
+	for _, h := range holds {
+		parts = append(parts, fmt.Sprintf("%s %s requires %s %s", h.Parent, h.ParentVersion, h.Name, h.Req))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// cargoHeldDetail is the detail of a crate left out because its dependents hold
+// it back, from what the record keeps of it: the declarations, then the result
+// of the update that was tried (the part the record keeps).
+func cargoHeldDetail(holds []CargoHold, result string) string {
+	var parts []string
+	for _, s := range []string{cargoHoldsText(holds), result} {
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
 // CargoDependentsRun is one run: the crates named to cargo update, the
 // crates it is for and what became of each, and its outcome.
 type CargoDependentsRun struct {
 	Unlock  []string                   `json:"unlock"`
 	Targets []CargoDependentsRunTarget `json:"targets"`
 	Outcome string                     `json:"outcome"`
-	Reason  Reason                     `json:"reason,omitempty"`
-	Detail  string                     `json:"detail,omitempty"`
+	// Precise says the run was the retry of the candidates with --precise,
+	// not a run with the crates on the way of the dependents targets.
+	Precise bool   `json:"precise,omitempty"`
+	Reason  Reason `json:"reason,omitempty"`
+	Detail  string `json:"detail,omitempty"`
 }
 
 // CargoDependentsRunTarget is a crate of a run, with the version that took its
@@ -317,6 +343,7 @@ type cargoRunOut struct {
 func (r *updateRun) cargoDependents(ctx context.Context, job *cargoJob, pkgs []worker.Package, targets []cargoCheckTarget, deps *cargoDeps, unnamed map[string]updateFailureDetail) *updateFailure {
 	rec := &CargoDependentsUpdate{Adopted: -1}
 	r.depRec = rec
+	r.depHeld = deps.held
 	for _, k := range cargoSortedKeys(deps.held) {
 		rec.Held = append(rec.Held, deps.held[k]...)
 	}
@@ -324,13 +351,7 @@ func (r *updateRun) cargoDependents(ctx context.Context, job *cargoJob, pkgs []w
 	for k, d := range unnamed {
 		leave[k] = d
 	}
-	holdText := func(k string) string {
-		var parts []string
-		for _, h := range deps.held[k] {
-			parts = append(parts, fmt.Sprintf("%s %s requires %s %s", h.Parent, h.ParentVersion, h.Name, h.Req))
-		}
-		return strings.Join(parts, "; ")
-	}
+	holdText := func(k string) string { return cargoHoldsText(deps.held[k]) }
 	leaveHeld := func(k, why string) {
 		leave[k] = updateFailureDetail{ReasonCargoFixHeldByDependents, holdText(k) + "; " + why}
 	}
@@ -650,7 +671,7 @@ func (r *updateRun) cargoPreciseRunOut(ctx context.Context, job *cargoJob, pkgs 
 			regular = append(regular, cargoRunTarget{name: targets[i].name, from: targets[i].from, bound: r.full.target[k]})
 		}
 	}
-	out := &cargoRunOut{precise: true, outcome: map[string]string{}, problem: map[string]bool{}, pathProblem: map[string]bool{}, unseen: map[string]bool{}, fixed: map[string]bool{}, rec: CargoDependentsRun{Outcome: CargoRunFailed}}
+	out := &cargoRunOut{precise: true, outcome: map[string]string{}, problem: map[string]bool{}, pathProblem: map[string]bool{}, unseen: map[string]bool{}, fixed: map[string]bool{}, rec: CargoDependentsRun{Outcome: CargoRunFailed, Precise: true}}
 	for _, t := range ts {
 		out.rec.Targets = append(out.rec.Targets, CargoDependentsRunTarget{Name: t.name, From: t.from, Kind: CargoRunCandidate})
 	}

@@ -123,13 +123,50 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 			fmt.Fprintf(&b, t.LineMore, len(pkgs)-maxListedNames)
 			break
 		}
-		fmt.Fprintf(&b, t.LPkgLine, mdCode(p.Name), mdCode(p.Installed), mdCode(p.AdoptedVersion), relationText(t, p.Relation))
+		// A crate of a dependents update names the direct dependencies that moved
+		// with it, in place of how the project requires it.
+		with := ""
+		if it.Manager == ManagerCargo {
+			with = cargoThroughText(t, in.Record, it.Update, p.Through)
+		}
+		switch {
+		case p.Removed && with != "":
+			fmt.Fprintf(&b, t.LCargoRemovedWithLine, mdCode(p.Name), mdCode(p.Installed), with)
+			b.WriteString("\n")
+			continue
+		case p.Removed:
+			fmt.Fprintf(&b, t.LCargoRemovedLine, mdCode(p.Name), mdCode(p.Installed))
+			b.WriteString("\n")
+			continue
+		case with != "":
+			fmt.Fprintf(&b, t.LCargoPkgWithLine, mdCode(p.Name), mdCode(p.Installed), mdCode(p.AdoptedVersion), with)
+		default:
+			fmt.Fprintf(&b, t.LPkgLine, mdCode(p.Name), mdCode(p.Installed), mdCode(p.AdoptedVersion), relationText(t, p.Relation))
+		}
 		if majorChanged(p.Installed, p.AdoptedVersion) {
 			b.WriteString(t.LMajor)
 		}
 		b.WriteString("\n")
 	}
-	if others := cargoOtherVersions(it, pkgs); len(others) > 0 {
+	var planned []LangRemaining
+	for _, x := range in.Record.Remaining {
+		if x.Planned {
+			planned = append(planned, x)
+		}
+	}
+	others := cargoOtherVersions(it, pkgs)
+	// A crate the plan left to a person is listed in its own section only.
+	kept := others[:0:0]
+	for _, p := range others {
+		dup := false
+		for _, x := range planned {
+			dup = dup || (x.Name == p.matchName() && x.From == cargoFrom(p))
+		}
+		if !dup {
+			kept = append(kept, p)
+		}
+	}
+	if others = kept; len(others) > 0 {
 		b.WriteString(t.LOtherVersions)
 		for i, p := range others {
 			if i == maxListedNames {
@@ -137,6 +174,17 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 				break
 			}
 			fmt.Fprintf(&b, t.LOtherVersionLine, mdCode(p.Name), mdCode(p.Installed), mdCode(string(p.Reason)))
+		}
+	}
+
+	if len(planned) > 0 {
+		b.WriteString(t.LCargoPlannedRemaining)
+		for i, x := range planned {
+			if i == maxListedNames {
+				fmt.Fprintf(&b, t.LineMore, len(planned)-maxListedNames)
+				break
+			}
+			fmt.Fprintf(&b, t.LOtherVersionLine, mdCode(x.Name), mdCode(x.From), mdCode(string(x.Reason)))
 		}
 	}
 
@@ -167,14 +215,24 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 
 	if chain := in.Record.Chain; len(chain) > 0 {
 		b.WriteString("\n### " + t.HeadChain + "\n\n")
-		fmt.Fprintf(&b, t.LChainIntro, mdCode(manifestFileName(it.Manager)))
+		cargo := it.Manager == ManagerCargo
+		intro := t.LChainIntro
+		if cargo {
+			intro = t.LCargoChainIntro
+		}
+		fmt.Fprintf(&b, intro, mdCode(manifestFileName(it.Manager)))
 		for i, m := range chain {
 			if i == maxListedEntries {
 				fmt.Fprintf(&b, t.LineMore, len(chain)-maxListedEntries)
 				break
 			}
 			format := t.LChainLine
-			if m.HeldBy != "" {
+			switch {
+			case cargo:
+				// The crates were not held back by a requirement: the line does
+				// not say what range was asked for.
+				format = t.LCargoChainLine
+			case m.HeldBy != "":
 				format = t.LChainViaLine
 			}
 			line := fmt.Sprintf(format, mdCode(m.Name), mdCode(m.From), mdCode(m.To), mdCode(m.Held), mdCode(m.HeldRange), mdCode(m.HeldBy))
@@ -284,7 +342,7 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 			writeGradleUpdate(t, &b, g, up)
 		}
 		if c := up.Cargo; c != nil {
-			writeCargoUpdate(t, &b, c, registryName(t, it.Manager))
+			writeCargoUpdate(t, &b, c, registryName(t, it.Manager), dependentsRunAdopted(up), len(in.Record.Chain) > 0)
 		}
 		for _, n := range up.Notes {
 			fmt.Fprintf(&b, t.LNote, mdCode(n))
@@ -390,9 +448,22 @@ func cargoOtherVersions(it *LanguageItem, updated []LanguagePackage) []LanguageP
 	for _, p := range updated {
 		names[p.Name] = true
 	}
+	// A run with the crates on the way of the dependents targets can move or
+	// take away another version of a name too; the crates the change lists are
+	// then in its list of the other crates.
+	changed := map[string]bool{}
+	if dependentsRunAdopted(it.Update) && it.Update.Cargo != nil {
+		for _, list := range [][]CargoCrateChange{it.Update.Cargo.Targets, it.Update.Cargo.Others} {
+			for _, c := range list {
+				if c.From != "" && c.To != c.From {
+					changed[c.Name+"@"+c.From] = true
+				}
+			}
+		}
+	}
 	var out []LanguagePackage
 	for _, p := range it.Packages {
-		if p.Action == ActionUpdate || !names[p.Name] {
+		if p.Action == ActionUpdate || !names[p.Name] || changed[p.Name+"@"+p.Installed] {
 			continue
 		}
 		// Only a version the plan found in Cargo.lock is one the file keeps.
@@ -756,15 +827,65 @@ func writeGradleUpdate(t *prText, b *strings.Builder, g *GradleUpdate, up *Langu
 	}
 }
 
+// dependentsRunAdopted reports whether the update adopted a run with the crates
+// on the way of the dependents targets, not the retry of the candidates alone.
+func dependentsRunAdopted(up *LanguageUpdate) bool {
+	if up == nil || up.CargoDependents == nil {
+		return false
+	}
+	d := up.CargoDependents
+	return d.Adopted >= 0 && d.Adopted < len(d.Runs) && !d.Runs[d.Adopted].Precise
+}
+
+// cargoThroughText names the direct dependencies a Cargo package was brought to
+// its version through, each as "name from → to": the move the record's chain
+// has, else the one the update's Cargo.lock change has, else the crate as it
+// was.
+func cargoThroughText(t *prText, rec *LangRecord, up *LanguageUpdate, through []string) string {
+	var parts []string
+	for _, k := range through {
+		name, from, _ := strings.Cut(k, "@")
+		var m *LangChainMove
+		for i := range rec.Chain {
+			if rec.Chain[i].Name == name && rec.Chain[i].From == from {
+				m = &rec.Chain[i]
+				break
+			}
+		}
+		if m == nil && up != nil {
+			if mv := up.Cargo.MovesOf(k); len(mv) > 0 {
+				m = &LangChainMove{Name: mv[0].Name, From: mv[0].From, To: mv[0].To}
+			}
+		}
+		if m == nil {
+			parts = append(parts, mdCode(name)+" "+mdCode(from))
+			continue
+		}
+		parts = append(parts, fmt.Sprintf(t.LCargoMove, mdCode(m.Name), mdCode(m.From), mdCode(m.To)))
+	}
+	return strings.Join(parts, t.ListSep)
+}
+
 // writeCargoUpdate describes what ran in the work container for a Cargo
 // update, what was checked of the Cargo.lock it returned, and what the file
 // changed besides the targets: the format version, the other crates that
 // moved, were added or were removed, and the Rust versions the new crates
 // declare.
-func writeCargoUpdate(t *prText, b *strings.Builder, c *CargoLockChange, registry string) {
+func writeCargoUpdate(t *prText, b *strings.Builder, c *CargoLockChange, registry string, dependents, chainShown bool) {
 	b.WriteString(t.LCargoHead)
 	b.WriteString(t.LCargoRan)
-	fmt.Fprintf(b, t.LCargoChecked, registry)
+	allMoved := len(c.Targets) > 0
+	for _, x := range c.Targets {
+		allMoved = allMoved && x.To != "" && x.To != x.From
+	}
+	// Only an update made to the versions asked for (with --precise) has every
+	// target at its release; the result of a run with the crates on the way of
+	// the dependents targets says what became of each.
+	targetsLine := t.LCargoCheckedListed
+	if !dependents && (allMoved || len(c.Targets) == 0) {
+		targetsLine = t.LCargoCheckedMoved
+	}
+	fmt.Fprintf(b, t.LCargoChecked, registry, targetsLine)
 	if c.LockVersionFrom != c.LockVersionTo {
 		fmt.Fprintf(b, t.LCargoLockVersion, mdCode(strconv.Itoa(c.LockVersionFrom)), mdCode(strconv.Itoa(c.LockVersionTo)))
 	}
@@ -783,11 +904,22 @@ func writeCargoUpdate(t *prText, b *strings.Builder, c *CargoLockChange, registr
 				fmt.Fprintf(b, t.LineMore, len(c.Targets)-maxListedEntries)
 				break
 			}
-			fmt.Fprintf(b, t.LCargoTarget, mdCode(x.Name), mdCode(x.From), mdCode(x.To))
+			switch {
+			case x.To == "":
+				fmt.Fprintf(b, t.LCargoTargetRemoved, mdCode(x.Name), mdCode(x.From))
+			case x.To == x.From:
+				fmt.Fprintf(b, t.LCargoTargetRemained, mdCode(x.Name), mdCode(x.From))
+			default:
+				fmt.Fprintf(b, t.LCargoTarget, mdCode(x.Name), mdCode(x.From), mdCode(x.To))
+			}
 		}
 	}
 	if len(c.Others) > 0 {
 		fmt.Fprintf(b, "\n**%s (%d)**\n\n", t.LCargoOthersTitle, len(c.Others))
+		if dependents && !chainShown {
+			// With a chain the section of the direct dependencies says it.
+			b.WriteString(t.LCargoOthersNote)
+		}
 		for i, x := range c.Others {
 			if i == maxListedEntries {
 				fmt.Fprintf(b, t.LineMore, len(c.Others)-maxListedEntries)

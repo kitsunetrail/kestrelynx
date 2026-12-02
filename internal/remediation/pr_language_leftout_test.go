@@ -3,6 +3,7 @@ package remediation
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -34,7 +35,7 @@ func TestPRStageLanguageKeepsThePackagesLeftOutWhenAMarkerRecordIsVerified(t *te
 	if !rec.InputVerified || rec.Lang.InputFingerprint != LanguageInputFingerprint(done) {
 		t.Fatalf("record = verified %v, fingerprint %q", rec.InputVerified, rec.Lang.InputFingerprint)
 	}
-	if len(rec.Lang.Remaining) != 1 || rec.Lang.Remaining[0] != (LangRemaining{Ecosystem: "node-pkg", Name: "qs", Reason: ReasonTargetNotUpdated}) {
+	if len(rec.Lang.Remaining) != 1 || !reflect.DeepEqual(rec.Lang.Remaining[0], LangRemaining{Ecosystem: "node-pkg", Name: "qs", Reason: ReasonTargetNotUpdated}) {
 		t.Fatalf("record remaining = %+v", rec.Lang.Remaining)
 	}
 

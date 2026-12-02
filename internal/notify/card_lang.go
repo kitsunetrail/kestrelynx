@@ -77,7 +77,7 @@ func (x *cardActionIndex) lang(entity string, g analyze.PackageGroup) (a *cardAc
 	case remediation.ActionUpdate:
 		switch li.Category {
 		case remediation.CategoryPRCandidate:
-			if p.AdoptedVersion == "" {
+			if p.AdoptedVersion == "" && !p.Removed {
 				return nil, false
 			}
 			pr, ok := prClauseOfItem(x.plan, remediation.PRItemKindLanguage, li.Key)
@@ -86,7 +86,11 @@ func (x *cardActionIndex) lang(entity string, g analyze.PackageGroup) (a *cardAc
 			if !ok || len(pr.PRs) > 0 {
 				return nil, false
 			}
-			a.Kind, a.To, a.PR = actLangCandidate, p.AdoptedVersion, pr
+			if p.Removed {
+				a.Kind, a.PR = actLangRemoved, pr
+			} else {
+				a.Kind, a.To, a.PR = actLangCandidate, p.AdoptedVersion, pr
+			}
 		case remediation.CategoryDependencyUpdateCandidate:
 			if p.SelectionLowerBound == "" {
 				return nil, false
@@ -198,10 +202,14 @@ func langInPullRequest(a *cardAction, u *remediation.PRUnit, p *remediation.Lang
 		if up.Name != p.Name || up.Ecosystem != p.Ecosystem || up.From != p.Installed {
 			continue
 		}
-		if up.To == "" {
+		switch {
+		case up.Removed:
+			a.Kind, a.PR = actLangRemoved, pr
+		case up.To == "":
 			return false
+		default:
+			a.Kind, a.To, a.PR = actLangInPR, up.To, pr
 		}
-		a.Kind, a.To, a.PR = actLangInPR, up.To, pr
 		switch u.Status {
 		case remediation.PRStatusMerged:
 			a.PR.Kind = prMergedRunning

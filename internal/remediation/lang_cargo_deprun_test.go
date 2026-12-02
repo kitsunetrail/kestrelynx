@@ -445,6 +445,9 @@ func TestCargoDepsScanIncomplete(t *testing.T) {
 	if !v.LeftOut || !strings.Contains(v.Detail, "pv 1.0.0 requires victim =1.2.3") || !strings.Contains(v.Detail, "was not whole") {
 		t.Errorf("victim = left out %v (%s)", v.LeftOut, v.Detail)
 	}
+	if len(v.CargoHolds) != 1 || v.CargoHolds[0].Parent != "pv" || v.CargoHolds[0].ParentVersion != "1.0.0" || v.CargoHolds[0].Name != "victim" || v.CargoHolds[0].Req != "=1.2.3" {
+		t.Errorf("victim holds = %+v", v.CargoHolds)
+	}
 	wantPkg(t, it, "plain@2.0.0", ActionUpdate, ReasonUpdateVerified, "2.0.1")
 	if d := it.Update.CargoDependents; d == nil || len(d.Held) != 1 || len(d.Runs) != 0 {
 		t.Errorf("dependents = %+v", d)
@@ -599,6 +602,9 @@ func wantLeftOut(t *testing.T, it LanguageItem, key, detail string) {
 	p, ok := cargoPackages(it)[key]
 	if !ok || p.Action != ActionManual || p.Reason != ReasonCargoFixHeldByDependents || !strings.Contains(p.Detail, detail) {
 		t.Fatalf("%s = %+v, want manual %s with %q", key, p, ReasonCargoFixHeldByDependents, detail)
+	}
+	if len(p.CargoHolds) == 0 {
+		t.Errorf("%s has none of the declarations that hold it back", key)
 	}
 }
 

@@ -362,19 +362,26 @@ func (b *planBuilder) change(name, from, to string) string {
 const planChainShown = 3
 
 // changeThrough is change for a package that a chain update brought to its
-// version through the direct dependencies in through; move gives the versions
-// one of them went from and to.
-func (b *planBuilder) changeThrough(name, from, to string, through []string, move func(string) (string, string, bool)) string {
+// version through the direct dependencies in through; move gives the name to
+// show and the versions one of them went from and to. A package that is no
+// longer used (removed) has no version it goes to.
+func (b *planBuilder) changeThrough(name, from, to string, removed bool, through []string, move func(string) (string, string, string, bool)) string {
 	if len(through) == 0 {
+		if removed {
+			return fmt.Sprintf(b.msg.PlanChangeRemoved, litMrkdwn(name), litMrkdwn(from))
+		}
 		return b.change(name, from, to)
 	}
 	var tops []string
 	for _, t := range through {
-		if f, to, ok := move(t); ok && f != to {
-			tops = append(tops, b.change(t, f, to))
+		if shown, f, to, ok := move(t); ok && f != to {
+			tops = append(tops, b.change(shown, f, to))
 		} else {
 			tops = append(tops, litMrkdwn(t))
 		}
+	}
+	if removed {
+		return fmt.Sprintf(b.msg.PlanChangeRemovedWith, litMrkdwn(name), litMrkdwn(from), b.cut(tops))
 	}
 	return fmt.Sprintf(b.msg.PlanChangeWith, litMrkdwn(name), litMrkdwn(from), litMrkdwn(to), b.cut(tops))
 }
@@ -1222,14 +1229,21 @@ func (b *planBuilder) languageUnit(u remediation.PRUnit) planEntry {
 	update := ""
 	if l := u.Language; l != nil {
 		var changes []string
+		// The through names of a Cargo unit are name@version: a crate can move
+		// in two series at once.
+		cargo := l.Manager == string(remediation.ManagerCargo)
 		moves := map[string]remediation.LangChainMove{}
 		for _, m := range l.Chain {
-			moves[m.Name] = m
+			if cargo {
+				moves[m.Name+"@"+m.From] = m
+			} else {
+				moves[m.Name] = m
+			}
 		}
 		for _, p := range l.Packages {
-			changes = append(changes, b.changeThrough(p.Name, p.From, p.To, p.Through, func(n string) (string, string, bool) {
+			changes = append(changes, b.changeThrough(p.Name, p.From, p.To, p.Removed, p.Through, func(n string) (string, string, string, bool) {
 				m, ok := moves[n]
-				return m.From, m.To, ok
+				return m.Name, m.From, m.To, ok
 			}))
 		}
 		update = b.joined(changes)
@@ -1257,7 +1271,12 @@ func (b *planBuilder) languageUnit(u remediation.PRUnit) planEntry {
 	if l := u.Language; l != nil {
 		li := b.langItems[u.ItemKey]
 		for _, x := range l.Remaining {
-			left = append(left, leftOut{x.Name, x.From, x.Target, x.Reason, nil, x.MavenBOM, li.Manager, remainingHint(li, x)})
+			// A package the plan left to a person is listed once, with the
+			// plan's own line and hint.
+			if x.Planned {
+				continue
+			}
+			left = append(left, leftOut{x.Name, x.From, x.Target, x.Reason, nil, x.MavenBOM, li.Manager, remainingHint(li, x), x.CargoHolds})
 		}
 	}
 	var planned []pkgLine
@@ -1313,6 +1332,7 @@ type leftOut struct {
 	bom                *remediation.MavenBOMRaise
 	manager            remediation.DependencyManager
 	hint               *remediation.FixHint
+	holds              []remediation.CargoHold
 }
 
 // remainingHint is the hint of a package a pull request leaves out, from the
@@ -1335,7 +1355,7 @@ func leftOutOf(li remediation.LanguageItem) []leftOut {
 	}
 	for _, p := range li.Packages {
 		if p.LeftOut {
-			out = append(out, leftOut{p.Name, p.Installed, p.SelectionLowerBound, p.Reason, chain, p.MavenBOM, li.Manager, p.Hint()})
+			out = append(out, leftOut{p.Name, p.Installed, p.SelectionLowerBound, p.Reason, chain, p.MavenBOM, li.Manager, p.Hint(), p.CargoHolds})
 		}
 	}
 	return out
@@ -1359,6 +1379,29 @@ type pkgLine struct {
 	manager remediation.DependencyManager
 	// hint is what holds the package back, as the update found it.
 	hint *remediation.FixHint
+	// holds are the declarations that hold back a crate left out for the reason
+	// cargo_fix_held_by_dependents.
+	holds []remediation.CargoHold
+}
+
+// holdClause is what the declarations that hold the package back add to its
+// reason: the dependents with what they require of it.
+func (b *planBuilder) holdClause(x pkgLine) string {
+	if x.reason != remediation.ReasonCargoFixHeldByDependents || len(x.holds) == 0 {
+		return ""
+	}
+	var items []string
+	seen := map[string]bool{}
+	for _, h := range x.holds {
+		// The same dependent can declare the same requirement in more than one
+		// kind of dependency.
+		s := fmt.Sprintf(b.msg.PlanHold, litMrkdwn(h.Parent), litMrkdwn(h.ParentVersion), litMrkdwn(h.Name), litMrkdwn(h.Req))
+		if !seen[s] {
+			seen[s] = true
+			items = append(items, s)
+		}
+	}
+	return fmt.Sprintf(b.msg.PlanHeldBy, b.cut(items))
 }
 
 // leftOutLines lists the packages left out of an update, then the packages
@@ -1366,7 +1409,7 @@ type pkgLine struct {
 func (b *planBuilder) leftOutLines(e *planEntry, left []leftOut, planned []pkgLine, file string) {
 	items := make([]pkgLine, 0, len(left)+len(planned))
 	for _, x := range left {
-		items = append(items, pkgLine{name: x.name, from: x.from, target: x.target, reason: x.reason, leftOut: true, chain: x.chain, bom: x.bom, manager: x.manager, hint: x.hint})
+		items = append(items, pkgLine{name: x.name, from: x.from, target: x.target, reason: x.reason, leftOut: true, chain: x.chain, bom: x.bom, manager: x.manager, hint: x.hint, holds: x.holds})
 	}
 	items = append(items, planned...)
 	b.packageLines(e, tagDecide, b.msg.PlanLblDecide, file, items)
@@ -1471,13 +1514,13 @@ func (b *planBuilder) packageLines(e *planEntry, tag planTag, label, file string
 		case x.reason == remediation.ReasonTargetNotUpdated:
 			line = fmt.Sprintf(b.msg.PlanNotUpdated, name, from, target)
 		case x.leftOut:
-			line = fmt.Sprintf(b.msg.PlanLeftOut, name, from, target, b.reason(x.reason)) + b.bomRaise(x)
+			line = fmt.Sprintf(b.msg.PlanLeftOut, name, from, target, b.reason(x.reason)+b.holdClause(x)) + b.bomRaise(x)
 		default:
 			note := ""
 			if x.unchanged {
 				note = b.msg.PlanLockfileUnchanged
 			}
-			line = fmt.Sprintf(b.msg.PlanPackageReason, name, from, target, b.reason(x.reason), note+b.bomRaise(x))
+			line = fmt.Sprintf(b.msg.PlanPackageReason, name, from, target, b.reason(x.reason)+b.holdClause(x), note+b.bomRaise(x))
 		}
 		e.line(tag, kv(label, line))
 		for _, h := range hints {
@@ -1548,21 +1591,31 @@ func (b *planBuilder) languageItem(li remediation.LanguageItem) planEntry {
 		b.plannedLines(&e, li)
 	case remediation.CategoryPRCandidate:
 		var changes []string
-		move := func(string) (string, string, bool) { return "", "", false }
+		move := func(string) (string, string, string, bool) { return "", "", "", false }
 		if li.Update != nil && li.Update.Chain != nil {
 			tops := li.Update.Chain.Tops
-			move = func(n string) (string, string, bool) {
+			move = func(n string) (string, string, string, bool) {
 				for _, t := range tops {
 					if t.Name == n {
-						return t.From, t.To, true
+						return n, t.From, t.To, true
 					}
 				}
-				return "", "", false
+				return "", "", "", false
+			}
+		}
+		if li.Manager == remediation.ManagerCargo && li.Update != nil && li.Update.Cargo != nil {
+			// The through names of a Cargo update are name@version.
+			cargo := li.Update.Cargo
+			move = func(n string) (string, string, string, bool) {
+				if m := cargo.MovesOf(n); len(m) > 0 {
+					return m[0].Name, m[0].From, m[0].To, true
+				}
+				return "", "", "", false
 			}
 		}
 		for _, p := range li.Packages {
 			if p.Action == remediation.ActionUpdate {
-				changes = append(changes, b.changeThrough(p.Name, p.Installed, p.AdoptedVersion, p.Through, move))
+				changes = append(changes, b.changeThrough(p.Name, p.Installed, p.AdoptedVersion, p.Removed, p.Through, move))
 			}
 		}
 		if len(changes) > 0 {
@@ -1729,7 +1782,7 @@ func (b *planBuilder) pkgLineOf(li remediation.LanguageItem, p remediation.Langu
 	}
 	return pkgLine{name: p.Name, from: p.Installed, target: p.SelectionLowerBound, reason: p.Reason, chain: chain,
 		unchanged:    lockfileLeftAlone.MatchString(p.Detail) || lockfileLeftAlone.MatchString(li.Detail),
-		lockVersions: lockVersions(p), inFile: len(p.Occurrences) > 0, bom: p.MavenBOM, manager: li.Manager, hint: p.Hint()}
+		lockVersions: lockVersions(p), inFile: len(p.Occurrences) > 0, bom: p.MavenBOM, manager: li.Manager, hint: p.Hint(), holds: p.CargoHolds}
 }
 
 // --- the message ---

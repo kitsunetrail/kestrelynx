@@ -317,6 +317,9 @@ type LanguagePackage struct {
 	// series in Cargo.lock: the crates that used it no longer do. Its
 	// AdoptedVersion is then empty.
 	Removed bool `json:"removed,omitempty"`
+	// CargoHolds are, for a Cargo crate left out because the crates that depend
+	// on it do not allow its fix in its series, the declarations that do not.
+	CargoHolds []CargoHold `json:"cargo_holds,omitempty"`
 	// Through names the direct dependencies an update moved to bring the
 	// package to its fixed version, when the packages that held it back had to
 	// be updated too.

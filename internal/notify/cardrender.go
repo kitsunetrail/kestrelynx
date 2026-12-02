@@ -215,6 +215,8 @@ func (rd renderer) actionLine(c pkgCard) string {
 		return wrap(fmt.Sprintf(msg.CardLangPR, prs, to))
 	case actLangCandidate:
 		return wrap(fmt.Sprintf(msg.CardLangCandidate, file, to), rd.prClause(a.PR))
+	case actLangRemoved:
+		return wrap(fmt.Sprintf(msg.CardLangRemoved, file), rd.prClause(a.PR))
 	case actLangCandidateAtLeast:
 		return wrap(fmt.Sprintf(msg.CardLangCandidateAtLeast, file, to), rd.prClause(a.PR))
 	case actLangRebuild:

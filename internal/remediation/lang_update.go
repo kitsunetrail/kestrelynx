@@ -782,6 +782,9 @@ type updateRun struct {
 	depRun     *cargoRunState
 	depAdopted map[int]cargoDepAdopt
 	depLeave   map[string]updateFailureDetail
+	// depHeld are the declarations that hold back the candidates of a
+	// dependents update, by update key.
+	depHeld map[string][]CargoHold
 	// depTried are the dependents targets put in a dependents run, as
 	// name@version.
 	depTried []string
@@ -827,6 +830,7 @@ func (r *updateRun) succeed() {
 		if d, ok := r.leftOut[p.updateKey()]; ok {
 			p.AdoptedVersion = ""
 			manualPackage(p, d.reason, d.detail)
+			p.CargoHolds = r.holdsOf(p, d.reason)
 			p.LeftOut = true
 		}
 	}
@@ -880,8 +884,18 @@ func (r *updateRun) keepLeftOutReasons(f *updateFailure) {
 		p := &r.it.Packages[i]
 		if d, ok := r.leftOut[p.updateKey()]; ok {
 			manualPackage(p, d.reason, d.detail)
+			p.CargoHolds = r.holdsOf(p, d.reason)
 		}
 	}
+}
+
+// holdsOf are the declarations that hold back the package, for a package left
+// out for that reason.
+func (r *updateRun) holdsOf(p *LanguagePackage, reason Reason) []CargoHold {
+	if reason != ReasonCargoFixHeldByDependents {
+		return nil
+	}
+	return r.depHeld[p.updateKey()]
 }
 
 // ReasonUpdateVerified is the reason of an item whose update ran and passed

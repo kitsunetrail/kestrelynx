@@ -123,7 +123,9 @@ func tindex(worlds ...[]tcr) *fakeCargoIndex {
 			rel := CargoRelease{Name: c.name, Version: c.ver, Checksum: tckOf(c.name, c.ver), Yanked: c.yanked, RustVersion: c.rust}
 			for _, d := range c.decl {
 				n, r := splitDecl(d)
-				rel.Deps = append(rel.Deps, CargoIndexDep{Name: n, Req: r, Kind: "normal"})
+				// A name ending in ? is an optional dependency.
+				opt := strings.HasSuffix(n, "?")
+				rel.Deps = append(rel.Deps, CargoIndexDep{Name: strings.TrimSuffix(n, "?"), Req: r, Kind: "normal", Optional: opt})
 			}
 			k := c.name + "\x00" + c.ver
 			if i, ok := have[k]; ok {
@@ -469,20 +471,24 @@ func TestCargoCheckFeatureOnlyEdges(t *testing.T) {
 		{name: "quote", ver: "1.0.0"},
 		{name: "syn", ver: "1.0.0"},
 		{name: "tokio", ver: "1.18.0", deps: []string{"tokio-macros 1.7.0"}, decl: []string{"tokio-macros=^1"}},
-		{name: "tokio-macros", ver: "1.7.0", deps: []string{"syn 1.0.0"}, decl: []string{"syn=^1", "quote=^1"}},
+		{name: "tokio-macros", ver: "1.7.0", deps: []string{"syn 1.0.0"}, decl: []string{"syn?=^1", "quote?=^1"}},
 	}
 	after := []tcr{
 		{name: "app", ver: "0.1.0", member: true, deps: []string{"quote 1.0.0", "syn 1.0.0", "tokio 1.18.4"}, decl: []string{"quote=^1", "syn=^1", "tokio=^1"}},
 		{name: "quote", ver: "1.0.0"},
 		{name: "syn", ver: "1.0.0"},
 		{name: "tokio", ver: "1.18.4", deps: []string{"tokio-macros 1.7.0"}, decl: []string{"tokio-macros=^1"}},
-		{name: "tokio-macros", ver: "1.7.0", deps: []string{"quote 1.0.0"}, decl: []string{"syn=^1", "quote=^1"}},
+		{name: "tokio-macros", ver: "1.7.0", deps: []string{"quote 1.0.0"}, decl: []string{"syn?=^1", "quote?=^1"}},
 	}
 	wantOK(t, tcase{before: before, after: after, targets: []cargoCheckTarget{tgt("tokio", "1.18.0", "1.18.4")}})
 
 	// A new edge the parent does not declare.
-	after[4].decl = []string{"syn=^1"}
+	after[4].decl = []string{"syn?=^1"}
 	wantManual(t, tcase{before: before, after: after, targets: []cargoCheckTarget{tgt("tokio", "1.18.0", "1.18.4")}}, ReasonLockfileInconsistent, "quote")
+
+	// An edge of a declaration that is not optional does not go away.
+	after[4].decl = []string{"syn=^1", "quote?=^1"}
+	wantManual(t, tcase{before: before, after: after, targets: []cargoCheckTarget{tgt("tokio", "1.18.0", "1.18.4")}}, ReasonUnexplainedDiff, "declarations of tokio-macros 1.7.0 on syn")
 }
 
 func TestCargoCheckTwoTargets(t *testing.T) {
@@ -603,8 +609,14 @@ func TestCargoCheckEdgeRequirements(t *testing.T) {
 	idx.rels["helper"][0].Deps = []CargoIndexDep{{Name: "other_name", Package: "bar", Req: "^1", Kind: "normal"}}
 	wantOK(t, tcase{before: before, after: after, targets: targets, idx: idx})
 
-	// Of several declarations one that allows is enough.
+	// Two declarations that are not optional resolve to the one crate of the
+	// series, which both must allow.
 	idx.rels["helper"][0].Deps = []CargoIndexDep{{Name: "bar", Req: "~1.0", Kind: "normal"}, {Name: "bar", Req: "^1.4", Kind: "build"}}
+	wantManual(t, tcase{before: before, after: after, targets: targets, idx: idx}, ReasonUnexplainedDiff, "declarations of helper 1.0.0 on bar")
+	idx.rels["helper"][0].Deps = []CargoIndexDep{{Name: "bar", Req: "^1", Kind: "normal"}, {Name: "bar", Req: "^1.4", Kind: "build"}}
+	wantOK(t, tcase{before: before, after: after, targets: targets, idx: idx})
+	// An optional one that does not allow it is not resolved.
+	idx.rels["helper"][0].Deps = []CargoIndexDep{{Name: "bar", Req: "~1.0", Kind: "normal", Optional: true}, {Name: "bar", Req: "^1.4", Kind: "build"}}
 	wantOK(t, tcase{before: before, after: after, targets: targets, idx: idx})
 }
 

@@ -189,6 +189,12 @@ func (r *cargoCheckRun) run() (*CargoLockChange, *updateFailure) {
 	if f := r.checkEdgeRequirements(); f != nil {
 		return nil, f
 	}
+	if f := r.checkDeclaredEdges(); f != nil {
+		return nil, f
+	}
+	if f := r.checkCycles(); f != nil {
+		return nil, f
+	}
 	if f := r.checkLowerSeries(); f != nil {
 		return nil, f
 	}
@@ -1070,4 +1076,216 @@ func (r *cargoCheckRun) describe(moved []cargoCrate, ch *CargoLockChange) {
 		}
 		return a.To < b.To
 	})
+}
+
+// checkDeclaredEdges matches the declarations the index gives a crate of
+// crates.io (other than dev ones) with its dependencies in the file, name by
+// name: every dependency is explained by a declaration that allows its
+// version, a declaration is resolved to one dependency at most (Cargo resolves
+// a declaration to one crate), and a declaration that is not optional is
+// resolved to one. A crate the update added is matched for every name; a
+// crate it kept at its version only for the names whose dependencies changed,
+// those that went away included, so that a declaration of a dependency the
+// update did not touch, which may not be one this program evaluates, does not
+// stop it.
+func (r *cargoCheckRun) checkDeclaredEdges() *updateFailure {
+	edgeKeys := func(l *cargoLock, i int) map[string]map[string]bool {
+		out := map[string]map[string]bool{}
+		for _, d := range l.crates[i].deps {
+			c := l.crates[d]
+			n := cargoNorm(c.name)
+			if out[n] == nil {
+				out[n] = map[string]bool{}
+			}
+			out[n][cargoKey(c)] = true
+		}
+		return out
+	}
+	for ai, p := range r.after.crates {
+		if !p.registry() {
+			continue
+		}
+		after := edgeKeys(r.after, ai)
+		names := map[string]bool{}
+		bi, kept := r.idxB[cargoKey(p)]
+		if kept {
+			// A crate kept at its version is looked up only when a name of its
+			// dependencies changed.
+			before := edgeKeys(r.before, bi)
+			for n, ks := range after {
+				if !sameKeySet(ks, before[n]) {
+					names[n] = true
+				}
+			}
+			for n := range before {
+				if _, ok := after[n]; !ok {
+					names[n] = true
+				}
+			}
+			if len(names) == 0 {
+				continue
+			}
+		}
+		rel, f := r.release(p.name, p.version)
+		if f != nil {
+			return f
+		}
+		if !kept {
+			for n := range after {
+				names[n] = true
+			}
+			for _, d := range rel.Deps {
+				if d.Kind == "dev" {
+					continue
+				}
+				pkg := d.Package
+				if pkg == "" {
+					pkg = d.Name
+				}
+				names[cargoNorm(pkg)] = true
+			}
+		}
+		sorted := make([]string, 0, len(names))
+		for n := range names {
+			sorted = append(sorted, n)
+		}
+		sort.Strings(sorted)
+		for _, n := range sorted {
+			var decls []CargoIndexDep
+			for _, d := range rel.Deps {
+				pkg := d.Package
+				if pkg == "" {
+					pkg = d.Name
+				}
+				if d.Kind != "dev" && cargoNorm(pkg) == n {
+					decls = append(decls, d)
+				}
+			}
+			var edges []cargoCrate
+			for _, d := range p.deps {
+				if c := r.after.crates[d]; cargoNorm(c.name) == n {
+					edges = append(edges, c)
+				}
+			}
+			if !cargoDeclsExplainEdges(decls, edges) {
+				var vs []string
+				for _, e := range edges {
+					vs = append(vs, e.version)
+				}
+				return manualFailure(ReasonUnexplainedDiff, "the declarations of %s on %s do not explain the dependencies the Cargo.lock the update returned gives it (%s)", cargoDesc(p), n, strings.Join(vs, ", "))
+			}
+		}
+	}
+	return nil
+}
+
+func sameKeySet(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// cargoDeclsExplainEdges reports whether each declaration can be resolved to
+// at most one of the dependencies, one it allows, so that every dependency
+// has a declaration and every declaration that is not optional has a
+// dependency. That holds when every declaration that is not optional allows
+// one of the dependencies and the dependencies can each be given a
+// declaration of their own that allows them (a matching); the declarations
+// left over then resolve to a dependency they allow, or, when optional, to
+// none. A requirement that cannot be evaluated against a version does not
+// allow it.
+func cargoDeclsExplainEdges(decls []CargoIndexDep, edges []cargoCrate) bool {
+	if len(edges) > len(decls) {
+		return false
+	}
+	allows := make([][]bool, len(decls))
+	for i, d := range decls {
+		allows[i] = make([]bool, len(edges))
+		any := false
+		for j, e := range edges {
+			v, ok := parseCargoVersion(e.version)
+			if !ok {
+				continue
+			}
+			in, ev := cargoReqAllows(d.Req, v)
+			allows[i][j] = in && ev
+			any = any || allows[i][j]
+		}
+		if !any && !d.Optional {
+			return false
+		}
+	}
+	// Each dependency in turn looks for a declaration, taking one from an
+	// earlier dependency that can move to another (augmenting paths).
+	owner := make([]int, len(decls))
+	for i := range owner {
+		owner[i] = -1
+	}
+	var assign func(j int, seen []bool) bool
+	assign = func(j int, seen []bool) bool {
+		for i := range decls {
+			if !allows[i][j] || seen[i] {
+				continue
+			}
+			seen[i] = true
+			if owner[i] < 0 || assign(owner[i], seen) {
+				owner[i] = j
+				return true
+			}
+		}
+		return false
+	}
+	for j := range edges {
+		if !assign(j, make([]bool, len(decls))) {
+			return false
+		}
+	}
+	return true
+}
+
+// checkCycles refuses a file in which crates of crates.io depend on each
+// other in a cycle. Their dependencies in a Cargo.lock are normal and build
+// ones only, which Cargo does not resolve into a cycle; a cycle through a
+// package of the workspace (by its dev-dependencies) is allowed and not looked
+// at.
+func (r *cargoCheckRun) checkCycles() *updateFailure {
+	const (
+		unseen = iota
+		open
+		done
+	)
+	state := make([]int, len(r.after.crates))
+	var cycle string
+	var visit func(i int) bool
+	visit = func(i int) bool {
+		state[i] = open
+		for _, d := range r.after.crates[i].deps {
+			if !r.after.crates[d].registry() {
+				continue
+			}
+			switch state[d] {
+			case open:
+				cycle = cargoDesc(r.after.crates[d])
+				return true
+			case unseen:
+				if visit(d) {
+					return true
+				}
+			}
+		}
+		state[i] = done
+		return false
+	}
+	for i, c := range r.after.crates {
+		if c.registry() && state[i] == unseen && visit(i) {
+			return manualFailure(ReasonUnexplainedDiff, "the crates of crates.io in the Cargo.lock the update returned depend on each other in a cycle through %s", cycle)
+		}
+	}
+	return nil
 }

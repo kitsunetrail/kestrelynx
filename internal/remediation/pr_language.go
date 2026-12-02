@@ -370,6 +370,13 @@ func leftOutIn(l *LangRecord, p LanguagePackage) (LangRemaining, bool) {
 // this cycle's fingerprint and the InputVerified mark. From the next cycle it
 // stands for the update. MarkerOnly and Recovered keep their meaning.
 //
+// A Cargo record made under the previous generation of the checks is the
+// other exception: when its fingerprint is the one that generation gives
+// today's inputs and the update proposes the same fix targets, the update was
+// checked again now and came to the same file, so the record gets this
+// generation's fingerprint. Otherwise every such unit would be updated again
+// in each cycle while its pull request is open.
+//
 // The packages the unit leaves out are written with the fingerprint, since
 // the record then stands for the inputs those packages belong to.
 func (r *prRun) addInputFingerprint(c *unitCtx, rec *PRRecord) {
@@ -384,7 +391,12 @@ func (r *prRun) addInputFingerprint(c *unitCtx, rec *PRRecord) {
 		if rec.RepoID != c.rs.info.ID || rec.TargetKey != c.targetKey || rec.UpdateKey != c.updateKey || rec.Lang.Manager != string(u.lang.manager) {
 			return
 		}
-	case rec.Lang.InputFingerprint != "":
+		// The key of a Cargo update does not name the vulnerabilities, which
+		// the fix targets the marker gave do; they must be the update's.
+		if u.lang.manager == ManagerCargo && !sameFixTargets(rec.FixTargets, u.lang.fixTargets) {
+			return
+		}
+	case rec.Lang.InputFingerprint != "" && !cargoRecordOfLastGeneration(u.lang, rec):
 		return
 	}
 	lang := *rec.Lang // not shared with the attempt it came from
@@ -399,4 +411,31 @@ func (r *prRun) addInputFingerprint(c *unitCtx, rec *PRRecord) {
 	}
 	rec.UpdatedAt = r.now()
 	r.save()
+}
+
+// cargoRecordOfLastGeneration reports whether the record was made from the
+// unit's inputs under the previous generation of the Cargo checks and stands
+// for the same fix targets as the update made now.
+func cargoRecordOfLastGeneration(ld *languageUnitData, rec *PRRecord) bool {
+	if ld == nil || ld.legacyFP == "" || rec.Lang == nil || rec.Lang.InputFingerprint != ld.legacyFP {
+		return false
+	}
+	return sameFixTargets(rec.FixTargets, ld.fixTargets)
+}
+
+// sameFixTargets reports whether two lists name the same fix targets.
+func sameFixTargets(a, b []FixTarget) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	have := map[string]bool{}
+	for _, f := range a {
+		have[f.key()] = true
+	}
+	for _, f := range b {
+		if !have[f.key()] {
+			return false
+		}
+	}
+	return len(have) == len(a)
 }

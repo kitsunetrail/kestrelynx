@@ -27,7 +27,10 @@ type languageUnitData struct {
 	// unit's outcome is that pull request's.
 	proposedFP string
 
-	record     *LangRecord
+	record *LangRecord
+	// legacyFP is the fingerprint the previous generation of the Cargo checks
+	// gave the inputs (see legacyCargoFingerprint), "" for other managers.
+	legacyFP   string
 	fixTargets []FixTarget
 	view       *PRLanguage
 	title      string
@@ -132,6 +135,7 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 	}
 
 	rec := LangRecord{Manager: string(it.Manager), InputFingerprint: LanguageInputFingerprint(*it)}
+	ld.legacyFP = legacyCargoFingerprint(*it)
 	if it.Manager == ManagerCargo {
 		// The SHA-256 the update recorded, which a plan read back from its
 		// file still has (the content is not kept there).

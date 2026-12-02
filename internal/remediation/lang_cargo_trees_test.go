@@ -165,11 +165,15 @@ func TestLanguageInputFingerprint_Trees(t *testing.T) {
 	// made with.
 	cargoItem := goItem
 	cargoItem.Manager, cargoItem.Key, cargoItem.Source.Absent = ManagerCargo, "deps:example/app@main:svc#cargo", nil
-	if got, want := LanguageInputFingerprint(cargoItem), "486eef30ee5ce40cd1e21d0e112a30d71b6923bd7e10dce1db58320646ed37f7"; got != want {
+	if got, want := LanguageInputFingerprint(cargoItem), "eb099bdfafb0cf1d36bdeffc2a475d662cc8a67df53e754be4bd72e3150bba66"; got != want {
 		t.Errorf("cargo fingerprint = %s, want %s", got, want)
 	}
+	// The previous generation gives the fingerprint the records of then have.
+	if got, want := legacyCargoFingerprint(cargoItem), "486eef30ee5ce40cd1e21d0e112a30d71b6923bd7e10dce1db58320646ed37f7"; got != want {
+		t.Errorf("cargo fingerprint of the previous generation = %s, want %s", got, want)
+	}
 	cargoItem.Source.Trees = []SourceTree{}
-	if got := LanguageInputFingerprint(cargoItem); got != "486eef30ee5ce40cd1e21d0e112a30d71b6923bd7e10dce1db58320646ed37f7" {
+	if got := LanguageInputFingerprint(cargoItem); got != "eb099bdfafb0cf1d36bdeffc2a475d662cc8a67df53e754be4bd72e3150bba66" {
 		t.Errorf("an empty list changed the fingerprint: %s", got)
 	}
 

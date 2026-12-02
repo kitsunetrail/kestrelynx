@@ -15,6 +15,23 @@ import (
 // The same fingerprint means the same update would be run, so a pull request
 // made from it stands for it.
 func LanguageInputFingerprint(it LanguageItem) string {
+	return languageInputFingerprint(it, cargoCheckGeneration(it))
+}
+
+// legacyCargoFingerprint is the fingerprint the previous generation of the
+// checks of a Cargo update gave the item's inputs, "" for an item of another
+// manager. A record that has it stands for a pull request made from the same
+// inputs under the checks of then.
+func legacyCargoFingerprint(it LanguageItem) string {
+	if it.Manager != ManagerCargo {
+		return ""
+	}
+	return languageInputFingerprint(it, cargoCheckVersion-1)
+}
+
+// languageInputFingerprint is the fingerprint of the item's inputs with the
+// generation of the Cargo checks given (0 for every other manager).
+func languageInputFingerprint(it LanguageItem, cargoCheck int) string {
 	type pkg struct {
 		Ecosystem string `json:"ecosystem"`
 		Name      string `json:"name"`
@@ -66,12 +83,13 @@ func LanguageInputFingerprint(it LanguageItem) string {
 		// with; a pull request made by an earlier one does not stand for an
 		// update made now.
 		CargoCheck int `json:"cargo_check,omitempty"`
-	}{it.Key, files, absent, trees, pkgs, it.GoBuiltWith, cargoCheckGeneration(it)})
+	}{it.Key, files, absent, trees, pkgs, it.GoBuiltWith, cargoCheck})
 }
 
 // cargoCheckVersion is the generation of the checks of a Cargo update. The
-// second tells the versions of one crate apart.
-const cargoCheckVersion = 2
+// second tells the versions of one crate apart; the third matches the
+// declarations of each crate with its dependencies and refuses cycles.
+const cargoCheckVersion = 3
 
 func cargoCheckGeneration(it LanguageItem) int {
 	if it.Manager == ManagerCargo {

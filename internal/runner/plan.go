@@ -399,15 +399,17 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 
 	// The dependency update stage follows the plan and comes before it is
 	// saved; the counts above are those of the plan alone.
+	var updater LanguageUpdater
+	langIn := LanguageUpdateInput{
+		Prepared: cyc.prepared, Images: remediation.ImageEnvs(inputs), GitHub: gh, Intel: r.planIntel(ctx, report),
+		Unscored: pc.Unscored,
+	}
 	if pc.Language != nil {
 		var store remediation.PRStorage
 		if pc.PullRequests != nil {
 			store = pc.PullRequests.Store
 		}
-		r.runLanguageUpdates(ctx, pc.Language, &plan, store, LanguageUpdateInput{
-			Prepared: cyc.prepared, Images: remediation.ImageEnvs(inputs), GitHub: gh, Intel: r.planIntel(ctx, report),
-			Unscored: pc.Unscored,
-		})
+		updater = r.runLanguageUpdates(ctx, pc.Language, &plan, store, langIn)
 	}
 
 	// Newer series are checked last before the plan is saved, and leave a
@@ -443,6 +445,13 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 			"registry_requests", rb.RegistryRequests)
 	}
 
+	// The trials of the crates that only raising what brings them in may fix
+	// come after every check above, with what time is left, under the same
+	// reserve.
+	if pc.Language != nil {
+		r.runCargoTrials(ctx, pc.Language, updater, &plan, langIn, pc.CycleTimeout/3)
+	}
+
 	enabled := pc.PullRequests != nil
 	plan.PullRequestsEnabled = &enabled
 	info := &notify.PlanInfo{Plan: &plan}
@@ -464,13 +473,14 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 }
 
 // runLanguageUpdates runs the dependency update stage over the plan, in
-// place. Nothing here fails the cycle: when the stage cannot be set up, the
-// update candidates are deferred with the reason and the rest of the plan is
-// untouched.
-func (r Runner) runLanguageUpdates(ctx context.Context, cfg *LanguageUpdateConfig, plan *remediation.Plan, store remediation.PRStorage, in LanguageUpdateInput) {
+// place, and returns the stage it set up for the work containers, nil when it
+// set up none. Nothing here fails the cycle: when the stage cannot be set up,
+// the update candidates are deferred with the reason and the rest of the plan
+// is untouched.
+func (r Runner) runLanguageUpdates(ctx context.Context, cfg *LanguageUpdateConfig, plan *remediation.Plan, store remediation.PRStorage, in LanguageUpdateInput) LanguageUpdater {
 	log := r.log()
 	if plan.CountLanguage(remediation.CategoryDependencyUpdateCandidate) == 0 {
-		return
+		return nil
 	}
 	// Candidates whose inputs a pull request was already made from are tied to
 	// it first, whatever the state of the work image: only what is left needs
@@ -483,10 +493,12 @@ func (r Runner) runLanguageUpdates(ctx context.Context, cfg *LanguageUpdateConfi
 	if len(order) == 0 {
 		log.Info("dependency update stage finished", "jobs", 0, "tied_to_existing_pull_requests", bound,
 			"pr_candidates", plan.CountLanguage(remediation.CategoryPRCandidate))
-		return
+		return nil
 	}
 	updater, stop := languageUpdater(ctx, cfg, in)
+	work := updater
 	if stop != nil {
+		work = nil
 		// What runs in a work container or Pod waits or needs a person; a
 		// Maven reactor, which this program updates alone, is still run.
 		work, maven := remediation.SplitByWork(plan, order)
@@ -501,12 +513,12 @@ func (r Runner) runLanguageUpdates(ctx context.Context, cfg *LanguageUpdateConfi
 			log.Warn(stop.msg, args...)
 		}
 		if len(maven) == 0 {
-			return
+			return nil
 		}
 		if updater = mavenUpdater(ctx, cfg, in); updater == nil {
 			n := remediation.DeferLanguageUpdates(plan, maven, remediation.ReasonWorkImageUnavailable, "the dependency update stage could not be set up")
 			log.Warn("Maven updates are not run: the stage could not be set up", "deferred", n)
-			return
+			return nil
 		}
 		order = maven
 	}
@@ -518,6 +530,46 @@ func (r Runner) runLanguageUpdates(ctx context.Context, cfg *LanguageUpdateConfi
 		"manual", plan.CountLanguage(remediation.CategoryManual),
 		"deferred", plan.CountLanguage(remediation.CategoryDeferred),
 		"failed", plan.CountLanguage(remediation.CategoryFailed))
+	return work
+}
+
+// CargoTrialRunner runs the trials of the Cargo crates that only raising
+// what brings them in may fix (implemented by *remediation.LangUpdater).
+type CargoTrialRunner interface {
+	TryCargoDependents(ctx context.Context, plan *remediation.Plan, opts remediation.CargoTrialOptions) remediation.CargoTrialUsage
+}
+
+// runCargoTrials runs the trials with the stage the updates used, or sets one
+// up when the updates needed none. Nothing here fails the cycle: a stage that
+// cannot be set up leaves the plan as it is.
+func (r Runner) runCargoTrials(ctx context.Context, cfg *LanguageUpdateConfig, updater LanguageUpdater, plan *remediation.Plan, in LanguageUpdateInput, reserve time.Duration) {
+	if !remediation.HasCargoTrials(plan) {
+		return
+	}
+	// The reserve is taken off before anything, the setting up of a stage
+	// included, so that none of it comes out of the pull request stage's time.
+	if dl, ok := ctx.Deadline(); ok && reserve > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, dl.Add(-reserve))
+		defer cancel()
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	log := r.log()
+	if updater == nil {
+		var stop *languageStop
+		if updater, stop = languageUpdater(ctx, cfg, in); stop != nil {
+			log.Info("dependency trials are not run", "reason", stop.reason)
+			return
+		}
+	}
+	tr, ok := updater.(CargoTrialRunner)
+	if !ok {
+		return
+	}
+	use := tr.TryCargoDependents(ctx, plan, remediation.CargoTrialOptions{})
+	log.Info("Cargo dependency trials finished", "units", use.Units, "crates", use.Targets, "trials", use.Trials, "hints", use.Hints)
 }
 
 // languageStop is why the update stage cannot run the items that need a work

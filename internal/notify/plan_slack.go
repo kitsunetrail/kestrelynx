@@ -1397,6 +1397,9 @@ func (b *planBuilder) plannedManual(li remediation.LanguageItem, ownReason bool)
 func (b *planBuilder) packageLines(e *planEntry, tag planTag, label, file string, items []pkgLine) {
 	for _, x := range items {
 		b.detail = append(b.detail, strings.Join([]string{"package", x.name, x.from, x.target, string(x.reason), fmt.Sprint(x.unchanged), fmt.Sprint(x.leftOut), fmt.Sprint(x.inFile), strings.Join(x.lockVersions, ","), b.bomRaise(x)}, "\x00"))
+		for _, h := range b.cargoTrialLines(x) {
+			b.detail = append(b.detail, "trial\x00"+h)
+		}
 	}
 	shown := items
 	if len(shown) > planLeftOuts {
@@ -1412,6 +1415,9 @@ func (b *planBuilder) packageLines(e *planEntry, tag planTag, label, file string
 		if line := b.otherMajorLine(x); line != "" {
 			e.line(tag, kv(label, line))
 			for _, h := range b.releaseLines(x, x.hint.Releases, false) {
+				e.line(tag, h)
+			}
+			for _, h := range b.cargoTrialLines(x) {
 				e.line(tag, h)
 			}
 			continue
@@ -1477,6 +1483,9 @@ func (b *planBuilder) packageLines(e *planEntry, tag planTag, label, file string
 		for _, h := range hints {
 			e.line(tag, h)
 		}
+	}
+	if line := b.cargoTogetherLine(items, shown); line != "" {
+		e.line(tag, line)
 	}
 	for _, g := range groups {
 		e.line(tag, kv(label, g.header))

@@ -66,6 +66,10 @@ type FixHint struct {
 	// its releases set the package to (InSpec the newest in its minor
 	// version, Latest the newest).
 	DecidedBy *FixDecider `json:"decided_by,omitempty"`
+	// CargoTrial is, for a Cargo crate whose advisories name no newer fix in
+	// its series and that the workspace does not use directly, what trials
+	// with the cargo of the work container found (see TryCargoDependents).
+	CargoTrial *CargoTrial `json:"cargo_trial,omitempty"`
 	// Configuration is, for a Gradle package an update left below its
 	// target, the configuration it stayed there in; HeldBy are then the
 	// modules that bring it in there, Direct that the configuration declares

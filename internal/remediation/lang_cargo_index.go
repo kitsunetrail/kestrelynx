@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -70,6 +71,11 @@ type CargoRelease struct {
 	// declares none.
 	RustVersion string
 	Deps        []CargoIndexDep
+	// Features are the names the release offers as features, sorted and
+	// without repeats: the keys of its features tables, and every optional
+	// dependency that no feature refers to as dep:name (that dependency is a
+	// feature of its own name).
+	Features []string
 }
 
 // CargoIndexDep is a dependency a release declares.
@@ -195,13 +201,15 @@ func parseCargoIndex(body []byte, name string) ([]CargoRelease, error) {
 		Package  *string `json:"package"`
 	}
 	type rawRelease struct {
-		Name        *string   `json:"name"`
-		Vers        *string   `json:"vers"`
-		Cksum       *string   `json:"cksum"`
-		Yanked      *bool     `json:"yanked"`
-		Deps        *[]rawDep `json:"deps"`
-		RustVersion *string   `json:"rust_version"`
-		V           *int      `json:"v"`
+		Name        *string             `json:"name"`
+		Vers        *string             `json:"vers"`
+		Cksum       *string             `json:"cksum"`
+		Yanked      *bool               `json:"yanked"`
+		Deps        *[]rawDep           `json:"deps"`
+		RustVersion *string             `json:"rust_version"`
+		V           *int                `json:"v"`
+		Features    map[string][]string `json:"features"`
+		Features2   map[string][]string `json:"features2"`
 	}
 	var out []CargoRelease
 	seen := map[string]bool{}
@@ -276,12 +284,45 @@ func parseCargoIndex(body []byte, name string) ([]CargoRelease, error) {
 			}
 			rel.Deps = append(rel.Deps, dep)
 		}
+		rel.Features = cargoReleaseFeatures(rel.Deps, raw.Features, raw.Features2)
 		out = append(out, rel)
 	}
 	if len(out) == 0 {
 		return nil, errors.New("the index file of " + name + " lists no release")
 	}
 	return out, nil
+}
+
+// cargoReleaseFeatures lists the features of a release: the keys of its
+// features and features2 tables, and each optional dependency that no feature
+// value names as dep:<name>.
+func cargoReleaseFeatures(deps []CargoIndexDep, tables ...map[string][]string) []string {
+	set := map[string]bool{}
+	used := map[string]bool{}
+	for _, t := range tables {
+		for k, vals := range t {
+			set[k] = true
+			for _, v := range vals {
+				if n, ok := strings.CutPrefix(v, "dep:"); ok {
+					used[n] = true
+				}
+			}
+		}
+	}
+	for _, d := range deps {
+		if d.Optional && !used[d.Name] {
+			set[d.Name] = true
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // selectCargoRelease picks the release an update takes the crate to: the

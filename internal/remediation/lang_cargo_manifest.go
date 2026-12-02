@@ -72,6 +72,18 @@ type cargoDep struct {
 	inherit bool
 	// pkgKey marks an explicit package key.
 	pkgKey bool
+	// reqSpan is the byte range of the requirement's string token in the file
+	// it is declared in; {-1, -1} when the declaration has none of its own (a
+	// path dependency, or "workspace = true").
+	reqSpan [2]int
+	// features is the features array of a declaration written as a table, in
+	// file order; nil when there is none. noDefault marks default-features
+	// (or the old spelling default_features) set to false.
+	features  []string
+	noDefault bool
+	// wsKey is, for a declaration filled in from [workspace.dependencies]
+	// (see inherited), the key of the entry it came from; "" otherwise.
+	wsKey string
 }
 
 // cargoWorkspace is the [workspace] table of a root Cargo.toml.
@@ -122,7 +134,7 @@ func cargoSorted(t map[string]any) []string {
 // dependency tables, and every key it does not know, with the reason that
 // fits; anything that is not what Cargo reads is an error without one.
 func parseCargoManifest(file string, data []byte) (*cargoManifest, error) {
-	doc, err := parseTOML(data)
+	doc, spans, err := parseTOMLSpans(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
@@ -153,7 +165,7 @@ func parseCargoManifest(file string, data []byte) (*cargoManifest, error) {
 	}
 	for _, tb := range cargoDepTables {
 		if v, ok := doc[tb]; ok {
-			deps, err := parseCargoDeps(m.file, tb, v, false)
+			deps, err := parseCargoDeps(m.file, tb, v, false, spans)
 			if err != nil {
 				return nil, err
 			}
@@ -177,7 +189,7 @@ func parseCargoManifest(file string, data []byte) (*cargoManifest, error) {
 				case k != "dependencies" && k != "dev-dependencies" && k != "build-dependencies":
 					return nil, unsupported(ReasonCargoManifestUnsupported, "%s has the key %q in [target.%s], which is not read by this version", file, k, cfg)
 				}
-				deps, err := parseCargoDeps(m.file, "target."+cfg+"."+k, sub[k], false)
+				deps, err := parseCargoDeps(m.file, "target."+cfg+"."+k, sub[k], false, spans)
 				if err != nil {
 					return nil, err
 				}
@@ -190,7 +202,7 @@ func parseCargoManifest(file string, data []byte) (*cargoManifest, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: workspace is not a table", file)
 		}
-		if m.ws, err = m.readWorkspace(t); err != nil {
+		if m.ws, err = m.readWorkspace(t, spans); err != nil {
 			return nil, err
 		}
 	}
@@ -256,7 +268,7 @@ func (m *cargoManifest) readPackage(t map[string]any) error {
 }
 
 // readWorkspace reads a [workspace] table.
-func (m *cargoManifest) readWorkspace(t map[string]any) (*cargoWorkspace, error) {
+func (m *cargoManifest) readWorkspace(t map[string]any, spans map[tomlSpanKey][2]int) (*cargoWorkspace, error) {
 	for _, k := range cargoSorted(t) {
 		if !cargoWorkspaceKeys[k] {
 			return nil, unsupported(ReasonCargoManifestUnsupported, "%s has the key %q in [workspace], which is not read by this version", m.file, k)
@@ -311,7 +323,7 @@ func (m *cargoManifest) readWorkspace(t map[string]any) (*cargoWorkspace, error)
 		}
 	}
 	if v, ok := t["dependencies"]; ok {
-		if ws.deps, err = parseCargoDeps(m.file, "workspace.dependencies", v, true); err != nil {
+		if ws.deps, err = parseCargoDeps(m.file, "workspace.dependencies", v, true, spans); err != nil {
 			return nil, err
 		}
 	}
@@ -323,8 +335,9 @@ func (m *cargoManifest) readWorkspace(t map[string]any) (*cargoWorkspace, error)
 // optional, default-features, package, path and workspace; a table that has
 // git, branch, tag, rev, registry or registry-index, or a key not listed, is
 // refused. In the table of the workspace's own dependencies "workspace = true"
-// is not allowed.
-func parseCargoDeps(file, table string, v any, inWorkspace bool) ([]cargoDep, error) {
+// is not allowed. spans are the string ranges of the file, to find where each
+// requirement is written.
+func parseCargoDeps(file, table string, v any, inWorkspace bool, spans map[tomlSpanKey][2]int) ([]cargoDep, error) {
 	t, ok := v.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("%s: %s is not a table", file, table)
@@ -332,13 +345,19 @@ func parseCargoDeps(file, table string, v any, inWorkspace bool) ([]cargoDep, er
 	dir := path.Dir(file)
 	var out []cargoDep
 	for _, key := range cargoSorted(t) {
-		d := cargoDep{table: table, key: key, pkg: key}
+		d := cargoDep{table: table, key: key, pkg: key, reqSpan: [2]int{-1, -1}}
+		span := func(tb map[string]any, k string) [2]int {
+			if sp, ok := spans[tomlSpanKey{tableID(tb), k}]; ok {
+				return sp
+			}
+			return [2]int{-1, -1}
+		}
 		switch e := t[key].(type) {
 		case string:
 			if e == "" {
 				return nil, fmt.Errorf("%s: %s %s has an empty version requirement", file, table, key)
 			}
-			d.req = e
+			d.req, d.reqSpan = e, span(t, key)
 		case map[string]any:
 			for _, k := range cargoSorted(e) {
 				switch {
@@ -375,7 +394,26 @@ func parseCargoDeps(file, table string, v any, inWorkspace bool) ([]cargoDep, er
 				if !ok || s == "" {
 					return nil, fmt.Errorf("%s: %s %s has a version that is not a requirement", file, table, key)
 				}
-				d.req = s
+				d.req, d.reqSpan = s, span(e, "version")
+			}
+			if f, present := e["features"]; present {
+				items, ok := f.([]any)
+				if !ok {
+					return nil, fmt.Errorf("%s: %s %s has features that are not an array", file, table, key)
+				}
+				d.features = make([]string, 0, len(items))
+				for _, it := range items {
+					s, ok := it.(string)
+					if !ok {
+						return nil, fmt.Errorf("%s: %s %s has a feature that is not a string", file, table, key)
+					}
+					d.features = append(d.features, s)
+				}
+			}
+			for _, k := range []string{"default-features", "default_features"} {
+				if on, ok := e[k].(bool); ok && !on {
+					d.noDefault = true
+				}
 			}
 			if p, present := e["path"]; present {
 				s, ok := p.(string)
@@ -406,7 +444,7 @@ func (ws *cargoWorkspace) inherited(d cargoDep) (cargoDep, bool) {
 	}
 	for _, w := range ws.deps {
 		if w.key == d.key {
-			d.pkg, d.req, d.path, d.inherit = w.pkg, w.req, w.path, false
+			d.pkg, d.req, d.path, d.inherit, d.wsKey = w.pkg, w.req, w.path, false, w.key
 			return d, true
 		}
 	}
@@ -470,4 +508,36 @@ func cargoVersionLess(a, b [3]int) bool {
 		}
 	}
 	return false
+}
+
+// cargoReqEdit replaces the requirement string at span, a byte range of a
+// Cargo.toml made by parseCargoManifest, with req.
+type cargoReqEdit struct {
+	span [2]int
+	req  string
+}
+
+// rewriteCargoReqs returns data with each edit's span replaced by req written
+// as a basic string. Everything outside the spans is unchanged. The spans must
+// lie within data and not overlap, and a req holding a quote, a backslash or a
+// control character is refused.
+func rewriteCargoReqs(data []byte, edits []cargoReqEdit) ([]byte, error) {
+	sorted := append([]cargoReqEdit(nil), edits...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].span[0] < sorted[j].span[0] })
+	prev := 0
+	for _, e := range sorted {
+		if e.span[0] < prev || e.span[1] <= e.span[0] || e.span[1] > len(data) {
+			return nil, fmt.Errorf("the requirement range %d-%d is outside the file or overlaps another", e.span[0], e.span[1])
+		}
+		if e.req == "" || strings.ContainsAny(e.req, "\"\\\x7f") || strings.IndexFunc(e.req, func(r rune) bool { return r < 0x20 }) >= 0 {
+			return nil, fmt.Errorf("the requirement %q cannot be written as a string", e.req)
+		}
+		prev = e.span[1]
+	}
+	out := append([]byte(nil), data...)
+	for i := len(sorted) - 1; i >= 0; i-- {
+		e := sorted[i]
+		out = append(out[:e.span[0]], append([]byte(`"`+e.req+`"`), out[e.span[1]:]...)...)
+	}
+	return out, nil
 }

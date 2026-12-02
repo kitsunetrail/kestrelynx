@@ -579,6 +579,23 @@ type messages struct {
 	PlanHintDropped              string // "does not use %s directly" (package)
 	PlanHintVia                  string // "which release of %[1]s brings in this %[2]s is not checked" (direct dependencies, dependent)
 	PlanHintBullet               string // "  • %s"
+	PlanTrialRun                 string // "%[1]sthe cargo update below %[2]s (resolution checked with the cargo of Rust %[3]s)" (PlanTrialRaise or PlanTrialKeep, PlanTrialUses or PlanTrialGone..., the Rust version)
+	PlanTrialRaise               string // "with %s in Cargo.toml, " (PlanTrialRaiseItem items)
+	PlanTrialRaiseItem           string // "%[1]s raised to %[2]s" (crate, version)
+	PlanTrialKeep                string // "without changing Cargo.toml, "
+	PlanTrialUses                string // "brings in a fixed %s" (crate)
+	PlanTrialGone                string // "drops %s" (crate)
+	PlanTrialGoneCratesIO        string // "drops %s of crates.io" (crate), when a package of the workspace has the name
+	PlanTrialNotFixedRaised      string // "with %[1]s in Cargo.toml, a vulnerable version is still used (tried with the cargo of Rust %[2]s%[3]s)" (PlanTrialRaiseItem items, the Rust version, PlanTrialSep and what holds it)
+	PlanTrialNotFixedUnlock      string // "after unlocking the dependencies, a vulnerable version is still used (tried with the cargo of Rust %[1]s%[2]s)" (the Rust version, PlanTrialSep and what holds it)
+	PlanTrialSep                 string // "; " (between the parts in the parentheses)
+	PlanTrialHolder              string // "%[1]s %[2]s still uses %[3]s %[4]s" (parent, its version, crate, version)
+	PlanTrialHolderVia           string // "%[2]s %[3]s through %[1]s still uses %[4]s %[5]s" (the crates the workspace uses, parent, its version, crate, version)
+	PlanTrialHolderMember        string // "the member %[1]s %[2]s uses %[3]s %[4]s directly" (member, its version, crate, version)
+	PlanTrialNoRelease           string // "%s has no newer stable release that is not yanked" (crate)
+	PlanTrialNoReleaseFeatures   string // "%s has no newer stable release, not yanked, with the features in use" (crate)
+	PlanTrialNotRewritable       string // "the declarations of %s cannot be rewritten" (crate)
+	PlanTrialTogether            string // "with all of the raises above at once, a vulnerable version of %[1]s is still used (tried with the cargo of Rust %[2]s)" (crates, the Rust version)
 	PlanChainRejected            string // "%[1]s %[2]s → %[3]s needs %[4]s updated as well, and that update was not adopted because %[5]s" (..., why)
 	PlanChainHeld                string // "%[1]s %[2]s → %[3]s is held back by %[4]s, and updating %[4]s was not tried because %[5]s" (..., why)
 	PlanChainWaiting             string // "... a version it brings in is less than 72 hours old, so it is tried again after %[5]s" (..., the time)
@@ -1081,6 +1098,23 @@ var enMessages = messages{
 	PlanHintDropped:              "does not use %s directly",
 	PlanHintVia:                  "which release of %[1]s brings in this %[2]s is not checked",
 	PlanHintBullet:               "  • %s",
+	PlanTrialRun:                 "%[1]sthe cargo update below %[2]s (resolution checked with the cargo of Rust %[3]s)",
+	PlanTrialRaise:               "with %s in Cargo.toml, ",
+	PlanTrialRaiseItem:           "%[1]s raised to %[2]s",
+	PlanTrialKeep:                "without changing Cargo.toml, ",
+	PlanTrialUses:                "brings in a fixed %s",
+	PlanTrialGone:                "drops %s",
+	PlanTrialGoneCratesIO:        "drops %s of crates.io",
+	PlanTrialNotFixedRaised:      "with %[1]s in Cargo.toml, a vulnerable version is still used (tried with the cargo of Rust %[2]s%[3]s)",
+	PlanTrialNotFixedUnlock:      "after unlocking the dependencies, a vulnerable version is still used (tried with the cargo of Rust %[1]s%[2]s)",
+	PlanTrialSep:                 "; ",
+	PlanTrialHolder:              "%[1]s %[2]s still uses %[3]s %[4]s",
+	PlanTrialHolderVia:           "%[2]s %[3]s through %[1]s still uses %[4]s %[5]s",
+	PlanTrialHolderMember:        "the member %[1]s %[2]s uses %[3]s %[4]s directly",
+	PlanTrialNoRelease:           "%s has no newer stable release that is not yanked",
+	PlanTrialNoReleaseFeatures:   "%s has no newer stable release, not yanked, with the features in use",
+	PlanTrialNotRewritable:       "the declarations of %s cannot be rewritten",
+	PlanTrialTogether:            "with all of the raises above at once, a vulnerable version of %[1]s is still used (tried with the cargo of Rust %[2]s)",
 	PlanChainRejected:            "%[1]s %[2]s → %[3]s needs %[4]s updated as well, and that update was not adopted because %[5]s",
 	PlanChainHeld:                "%[1]s %[2]s → %[3]s is held back by %[4]s, and updating %[4]s was not tried because %[5]s",
 	PlanChainWaiting:             "%[1]s %[2]s → %[3]s needs %[4]s updated as well; a version it brings in is less than 72 hours old, so it is tried again after %[5]s",
@@ -1579,6 +1613,23 @@ var jaMessages = messages{
 	PlanHintDropped:              "%s を直接は使っていない",
 	PlanHintVia:                  "%[1]s のどの版でこの %[2]s が入るかは未確認",
 	PlanHintBullet:               "  • %s",
+	PlanTrialRun:                 "%[1]s次の cargo update を実行すると、%[2]s（Rust %[3]s の cargo で依存の解決を確認）",
+	PlanTrialRaise:               "Cargo.toml で %s に上げ、",
+	PlanTrialRaiseItem:           "%[1]s を %[2]s",
+	PlanTrialKeep:                "Cargo.toml を変えずに、",
+	PlanTrialUses:                "修正版の %s を使える",
+	PlanTrialGone:                "%s を使わなくなる",
+	PlanTrialGoneCratesIO:        "crates.io の %s を使わなくなる",
+	PlanTrialNotFixedRaised:      "%[1]s に上げても修正版にならない（Rust %[2]s の cargo で試行%[3]s）",
+	PlanTrialNotFixedUnlock:      "依存の固定を外しても修正版にならない（Rust %[1]s の cargo で試行%[2]s）",
+	PlanTrialSep:                 "。",
+	PlanTrialHolder:              "%[1]s %[2]s が %[3]s %[4]s を使い続ける",
+	PlanTrialHolderVia:           "%[1]s 経由の %[2]s %[3]s が %[4]s %[5]s を使い続ける",
+	PlanTrialHolderMember:        "member の %[1]s %[2]s が %[3]s %[4]s を直接使う",
+	PlanTrialNoRelease:           "%s に取り下げられていない新しい安定版がない",
+	PlanTrialNoReleaseFeatures:   "%s に、使っている features を持つ取り下げられていない新しい安定版がない",
+	PlanTrialNotRewritable:       "%s の宣言を書き換えられない",
+	PlanTrialTogether:            "上の上げ方をすべて同時に当てると、%[1]s は修正版にならない（Rust %[2]s の cargo で試行）",
 	PlanChainRejected:            "%[1]s %[2]s → %[3]s には %[4]s の更新も必要だが、%[5]sため採用しない",
 	PlanChainHeld:                "%[1]s %[2]s → %[3]s は %[4]s に止められていて、%[5]sため %[4]s の更新を試していない",
 	PlanChainWaiting:             "%[1]s %[2]s → %[3]s には %[4]s の更新も必要だが、入る版の公開から72時間経っていないため %[5]s 以降に再試行する",

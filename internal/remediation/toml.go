@@ -29,12 +29,42 @@ func parseStrictTOML(data []byte) (map[string]any, error) {
 	return readTOML(data, true)
 }
 
+// tomlSpanKey names a string value by the identity of the table it is stored
+// in and its key.
+type tomlSpanKey struct {
+	table uintptr
+	key   string
+}
+
+// parseTOMLSpans is parseTOML that also returns, for every string assigned to
+// a key (in a table, a dotted key or an inline table; not inside an array),
+// the byte range of its token in data: from the opening quote to just after
+// the closing quote. The tables are told apart by tableID, which the maps of
+// the result keep.
+func parseTOMLSpans(data []byte) (map[string]any, map[tomlSpanKey][2]int, error) {
+	spans := map[tomlSpanKey][2]int{}
+	doc, err := readTOMLSpans(data, false, spans)
+	if err != nil {
+		return nil, nil, err
+	}
+	return doc, spans, nil
+}
+
 func readTOML(data []byte, strict bool) (map[string]any, error) {
+	return readTOMLSpans(data, strict, nil)
+}
+
+// readTOMLSpans reads a document; spans, when not nil, collects the ranges of
+// the strings assigned to keys.
+func readTOMLSpans(data []byte, strict bool, spans map[tomlSpanKey][2]int) (map[string]any, error) {
 	if !utf8.Valid(data) {
 		return nil, errors.New("toml: not valid UTF-8")
 	}
-	p := &tomlParser{src: string(data), line: 1, headers: map[uintptr]bool{}, dotted: map[uintptr]bool{}, strict: strict}
-	p.src = strings.TrimPrefix(p.src, "\xef\xbb\xbf")
+	p := &tomlParser{src: string(data), line: 1, headers: map[uintptr]bool{}, dotted: map[uintptr]bool{}, strict: strict, spans: spans}
+	if strings.HasPrefix(p.src, "\xef\xbb\xbf") {
+		p.src = p.src[3:]
+		p.offset = 3
+	}
 	if strict {
 		// TOML has no place for a carriage return but before a line feed:
 		// not as a blank, not in a comment, not in any string.
@@ -104,6 +134,12 @@ type tomlParser struct {
 	depth   int // current nesting of arrays and inline tables
 	// strict refuses what parseStrictTOML refuses.
 	strict bool
+	// spans collects the byte ranges of strings assigned to keys when not
+	// nil; offset is the length of the byte order mark cut off the input, and
+	// last is the range of the string value read most recently.
+	spans  map[tomlSpanKey][2]int
+	offset int
+	last   [2]int
 }
 
 // maxTOMLDepth bounds how deeply arrays and inline tables nest, and how many
@@ -317,15 +353,25 @@ func (p *tomlParser) value() (any, error) {
 	if p.eof() {
 		return nil, errors.New("missing value")
 	}
+	// A date is a string value too, but has no quotes to record.
+	p.last = [2]int{-1, -1}
 	switch c := p.peek(); {
 	case p.has(`"""`):
-		return p.multiBasicString()
+		start := p.pos
+		s, err := p.multiBasicString()
+		return p.spanned(start, s, err)
 	case p.has(`'''`):
-		return p.multiLiteralString()
+		start := p.pos
+		s, err := p.multiLiteralString()
+		return p.spanned(start, s, err)
 	case c == '"':
-		return p.basicString()
+		start := p.pos
+		s, err := p.basicString()
+		return p.spanned(start, s, err)
 	case c == '\'':
-		return p.literalString()
+		start := p.pos
+		s, err := p.literalString()
+		return p.spanned(start, s, err)
 	case c == '[':
 		return p.array()
 	case c == '{':
@@ -344,6 +390,15 @@ func (p *tomlParser) value() (any, error) {
 		return nil, errors.New("a date or time is not allowed here")
 	}
 	return v, err
+}
+
+// spanned returns a string value just read from start, noting its range in
+// the input when ranges are being recorded.
+func (p *tomlParser) spanned(start int, s string, err error) (any, error) {
+	if err == nil && p.spans != nil {
+		p.last = [2]int{start + p.offset, p.pos + p.offset}
+	}
+	return s, err
 }
 
 // dateSpace reports whether the space at the cursor sits between the date
@@ -662,6 +717,9 @@ func (p *tomlParser) set(t map[string]any, path []string, v any) error {
 		return fmt.Errorf("key %q is set twice", last)
 	}
 	t[last] = v
+	if _, isString := v.(string); isString && p.spans != nil && p.last[0] >= 0 {
+		p.spans[tomlSpanKey{tableID(t), last}] = p.last
+	}
 	return nil
 }
 

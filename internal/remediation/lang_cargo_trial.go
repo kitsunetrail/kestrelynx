@@ -437,15 +437,20 @@ func (tu *cargoTrialUnit) reported(t *cargoTrialTarget, version string, found ma
 
 // pathTo are the crates of crates.io on the way from the workspace packages
 // to the crate at index i in the original Cargo.lock, i included.
-func (tu *cargoTrialUnit) pathTo(i int) map[int]bool {
-	parents := cargoParents(tu.lock)
+func (tu *cargoTrialUnit) pathTo(i int) map[int]bool { return cargoPathTo(tu.lock, i) }
+
+// cargoPathTo are the crates of crates.io of the lock on the way from the
+// workspace packages to the crate at index i, i included: the crate and every
+// crate that reaches it.
+func cargoPathTo(l *cargoLock, i int) map[int]bool {
+	parents := cargoParents(l)
 	out := map[int]bool{}
 	seen := map[int]bool{i: true}
 	queue := []int{i}
 	for len(queue) > 0 {
 		c := queue[0]
 		queue = queue[1:]
-		if tu.lock.crates[c].registry() {
+		if l.crates[c].registry() {
 			out[c] = true
 		}
 		for _, p := range parents[c] {

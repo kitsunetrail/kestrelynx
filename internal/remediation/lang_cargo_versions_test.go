@@ -321,9 +321,15 @@ func TestCargoUpdate_OneOfTwoVersions(t *testing.T) {
 	if it.Category != CategoryPRCandidate || it.Reason != ReasonUpdateVerified {
 		t.Fatalf("got %s %s (%s)", it.Category, it.Reason, it.Detail)
 	}
-	if len(f.work.jobs) != 1 || len(f.work.jobs[0].Steps) != 1 ||
-		f.work.jobs[0].Steps[0].Packages[0] != (worker.Package{Name: "rustls", From: "0.23.40", Version: "0.23.46"}) {
+	// The other version is first tried by moving the crates on its way; it
+	// stays, so the candidate is updated on its own after that.
+	if len(f.work.jobs) != 2 || len(f.work.jobs[0].Steps) != 1 || f.work.jobs[0].Steps[0].Op != worker.OpCargoUnlock ||
+		len(f.work.jobs[1].Steps) != 1 ||
+		f.work.jobs[1].Steps[0].Packages[0] != (worker.Package{Name: "rustls", From: "0.23.40", Version: "0.23.46"}) {
 		t.Fatalf("jobs = %+v", f.work.jobs)
+	}
+	if d := it.Update.CargoDependents; d == nil || len(d.Runs) != 2 || d.Adopted != 1 || d.Runs[0].Outcome != CargoRunAdoptable {
+		t.Fatalf("dependents = %+v", d)
 	}
 	// The index entry of the name is read once, for the release and the check.
 	if n := f.idx.calls["rustls"]; n != 1 {

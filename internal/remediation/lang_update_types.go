@@ -220,6 +220,9 @@ type LanguageUpdate struct {
 	// Cargo records what a Cargo update did to Cargo.lock besides moving its
 	// targets.
 	Cargo *CargoLockChange `json:"cargo,omitempty"`
+	// CargoDependents records the runs of a Cargo update that moved the
+	// crates on the way of the crates it is for.
+	CargoDependents *CargoDependentsUpdate `json:"cargo_dependents,omitempty"`
 }
 
 // Outcomes of ChainUpdate.

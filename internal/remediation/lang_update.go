@@ -757,6 +757,17 @@ type updateRun struct {
 	cargoLocks     [2]*cargoLock
 	cargoRoles     map[string]string
 	cargoArtifacts []ArtifactFile
+	// depRec records the dependents runs of a Cargo update, depRun is the run
+	// being judged by the source check, depAdopted what the adopted run made
+	// of the crates fixed only in other series (by package index), and
+	// depLeave the held candidates left out, by update key.
+	depRec     *CargoDependentsUpdate
+	depRun     *cargoRunState
+	depAdopted map[int]cargoDepAdopt
+	depLeave   map[string]updateFailureDetail
+	// depSkipScan makes a --precise run leave the scans before and after to
+	// the judgement of the dependents run it stands for.
+	depSkipScan bool
 	// recheck is a lockfile a chain run judges by the chain's rules in place of
 	// making one: the first update's, which its difference check refused.
 	recheck []byte
@@ -773,7 +784,13 @@ type updateRun struct {
 func (r *updateRun) succeed() {
 	it := r.it
 	it.Category, it.Reason = CategoryPRCandidate, ReasonUpdateVerified
-	it.Detail = fmt.Sprintf("%d packages were updated in %s, the result was inspected and the dependency files scanned before and after show the targets gone", len(r.set.idx), it.Manager.LockfileName())
+	n := len(r.set.idx)
+	for i := range r.depAdopted {
+		if !r.inSet(i) {
+			n++
+		}
+	}
+	it.Detail = fmt.Sprintf("%d packages were updated in %s, the result was inspected and the dependency files scanned before and after show the targets gone", n, it.Manager.LockfileName())
 	if len(r.leftOut) > 0 {
 		it.Detail += fmt.Sprintf("; %d package(s) did not reach their target and are left out of the update", len(r.leftOut))
 	}
@@ -803,8 +820,20 @@ func (r *updateRun) succeed() {
 		it.Artifacts = r.gradleArtifacts
 		return
 	case ManagerCargo:
-		// A Cargo update changes Cargo.lock and nothing else.
+		// A Cargo update changes Cargo.lock and nothing else. A crate fixed
+		// only in other series that the update took along joins it.
 		it.Artifacts = r.cargoArtifacts
+		for i, a := range r.depAdopted {
+			p := &it.Packages[i]
+			p.Action, p.Reason, p.Detail = ActionUpdate, ReasonUpdateVerified, ""
+			p.AdoptedVersion, p.Removed, p.Through = a.version, a.removed, a.through
+		}
+		for _, i := range r.set.idx {
+			p := &it.Packages[i]
+			if a, ok := r.depAdopted[i]; ok {
+				p.Removed, p.Through = a.removed, a.through
+			}
+		}
 		return
 	}
 	it.Artifacts = []ArtifactFile{{
@@ -843,4 +872,14 @@ const ReasonUpdateVerified Reason = "update_verified"
 // directories above it ("." is the root of the repository).
 func isSameOrAbove(dir, dir2 string) bool {
 	return dir == "." || dir == dir2 || strings.HasPrefix(dir2, dir+"/")
+}
+
+// inSet says whether the package at index i is one of the update set.
+func (r *updateRun) inSet(i int) bool {
+	for _, j := range r.set.idx {
+		if j == i {
+			return true
+		}
+	}
+	return false
 }

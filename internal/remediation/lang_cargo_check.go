@@ -43,6 +43,9 @@ type cargoCheckInput struct {
 	members []*cargoManifest
 	targets []cargoCheckTarget
 	record  CargoRecord
+	// run, when set, makes the check one of a dependents run (see
+	// cargoRunInput); targets is then empty.
+	run *cargoRunInput
 }
 
 // CargoLockChange is what a checked update did to Cargo.lock.
@@ -97,6 +100,26 @@ func (c *cargoChecker) check(ctx context.Context, in cargoCheckInput) (*CargoLoc
 	return r.run()
 }
 
+// checkRun judges the file a dependents run returned (see cargoRunInput) and
+// returns, with the change, what it found about the crates the run is for.
+func (c *cargoChecker) checkRun(ctx context.Context, in cargoCheckInput) (*CargoLockChange, *cargoRunResult, *updateFailure) {
+	if in.run == nil || len(in.targets) > 0 {
+		return nil, nil, failedFailure(ReasonUpdateInputInvalid, "the check of a dependents run takes the crates of the run alone")
+	}
+	if c.index == nil || c.spend == nil {
+		return nil, nil, failedFailure(ReasonUpdateInputInvalid, "the Cargo.lock check has no crates.io index or lookup budget")
+	}
+	r := &cargoCheckRun{ctx: ctx, c: c, in: in, rels: map[string]map[string]CargoRelease{}, bytes: c.bytes}
+	if r.bytes == nil {
+		r.bytes = &cargoIndexBudget{}
+	}
+	ch, f := r.run()
+	if f != nil {
+		return nil, nil, f
+	}
+	return ch, r.runRes, nil
+}
+
 // cargoCheckRun is one check.
 type cargoCheckRun struct {
 	ctx           context.Context
@@ -114,6 +137,8 @@ type cargoCheckRun struct {
 	obligations [][2]int
 	// lowers are the crates added in a series below one the file had.
 	lowers []int
+	// runRes is what the check of a dependents run found.
+	runRes *cargoRunResult
 }
 
 func cargoKey(c cargoCrate) string { return c.name + "\x00" + c.version + "\x00" + c.source }
@@ -176,6 +201,9 @@ func (r *cargoCheckRun) run() (*CargoLockChange, *updateFailure) {
 		r.checkSeries,
 		r.checkReachable,
 	}
+	if in.run != nil {
+		steps = r.runSteps()
+	}
 	for _, s := range steps {
 		if f := s(); f != nil {
 			return nil, f
@@ -200,6 +228,13 @@ func (r *cargoCheckRun) run() (*CargoLockChange, *updateFailure) {
 	}
 	if f := r.checkRustVersion(moved, ch); f != nil {
 		return nil, f
+	}
+	if in.run != nil {
+		if f := r.finishRun(); f != nil {
+			return nil, f
+		}
+		r.describeRun(moved, ch)
+		return ch, nil
 	}
 	r.describe(moved, ch)
 	return ch, nil
@@ -340,33 +375,43 @@ func (r *cargoCheckRun) checkTargets() *updateFailure {
 // the release the update took may be above the bound, and only the
 // declarations that resolved to this crate count.
 func (r *cargoCheckRun) checkMemberTargets() *updateFailure {
+	for _, t := range r.in.targets {
+		if f := r.memberDeclsAllow(t.name, t.from, t.to); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// memberDeclsAllow judges the version to of the crate name, which the update
+// put in place of from, against the declarations of the packages of the
+// workspace that depended on from (see cargoMemberRequirements).
+func (r *cargoCheckRun) memberDeclsAllow(name, from, to string) *updateFailure {
 	var members []int
 	for i, c := range r.before.crates {
 		if !c.registry() {
 			members = append(members, i)
 		}
 	}
-	for _, t := range r.in.targets {
-		users := cargoUsers(r.before, members, r.before.find(t.name, t.from, cratesIOSource))
-		var reqs []cargoRequirement
-		for _, i := range members {
-			c := r.before.crates[i]
-			m := r.manifests[cargoMemberKey(c.name, c.version)]
-			if _, uses := users[c.name]; !uses || m == nil {
-				continue
+	users := cargoUsers(r.before, members, r.before.find(name, from, cratesIOSource))
+	var reqs []cargoRequirement
+	for _, i := range members {
+		c := r.before.crates[i]
+		m := r.manifests[cargoMemberKey(c.name, c.version)]
+		if _, uses := users[c.name]; !uses || m == nil {
+			continue
+		}
+		for _, d := range m.deps {
+			if d.inherit && (d.key == name || d.pkg == name) {
+				return manualFailure(ReasonCargoManifestUnsupported, "%s: %s %s inherits from the workspace, which was not filled in", m.file, d.table, d.key)
 			}
-			for _, d := range m.deps {
-				if d.inherit && (d.key == t.name || d.pkg == t.name) {
-					return manualFailure(ReasonCargoManifestUnsupported, "%s: %s %s inherits from the workspace, which was not filled in", m.file, d.table, d.key)
-				}
-				if d.pkg == t.name && d.path == "" && d.req != "" {
-					reqs = append(reqs, cargoRequirement{m.file, m.name, d.table, d.key, d.req})
-				}
+			if d.pkg == name && d.path == "" && d.req != "" {
+				reqs = append(reqs, cargoRequirement{m.file, m.name, d.table, d.key, d.req})
 			}
 		}
-		if reason, detail := cargoMemberRequirements(reqs, users, t.name, t.from, t.to); reason != "" {
-			return pkgFailure(t.name+"@"+t.from, reason, "%s", detail)
-		}
+	}
+	if reason, detail := cargoMemberRequirements(reqs, users, name, from, to); reason != "" {
+		return pkgFailure(name+"@"+from, reason, "%s", detail)
 	}
 	return nil
 }
@@ -783,6 +828,10 @@ func (r *cargoCheckRun) release(name, version string) (CargoRelease, *updateFail
 				return CargoRelease{}, manualFailure(ReasonDistributionMismatch, "the crates.io index has no crate %s", name)
 			case err != nil:
 				return CargoRelease{}, lookupFailure(r.ctx, err, "the crates.io index entry of "+name)
+			}
+			if r.c.known != nil {
+				// Another check of the same update reads it from here.
+				r.c.known[name] = list
 			}
 		}
 		vs = map[string]CargoRelease{}

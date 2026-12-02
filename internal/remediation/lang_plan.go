@@ -313,6 +313,10 @@ type LanguagePackage struct {
 	// counts among the inputs the update was made from, so the fingerprint of
 	// the unit does not change when some of its packages are left out.
 	LeftOut bool `json:"left_out,omitempty"`
+	// Removed says, for a Cargo crate, that the update left no version of its
+	// series in Cargo.lock: the crates that used it no longer do. Its
+	// AdoptedVersion is then empty.
+	Removed bool `json:"removed,omitempty"`
 	// Through names the direct dependencies an update moved to bring the
 	// package to its fixed version, when the packages that held it back had to
 	// be updated too.

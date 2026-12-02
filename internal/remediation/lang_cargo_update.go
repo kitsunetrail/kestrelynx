@@ -587,9 +587,6 @@ func (r *updateRun) cargoTargets(ctx context.Context, lock *cargoLock) ([]worker
 		if reason != "" {
 			return nil, nil, pkgFailure(k, reason, "%s", detail)
 		}
-		if strings.Contains(rel.Version, "+") {
-			return nil, nil, pkgFailure(k, ReasonCargoReleaseNotFound, "the release %s of %s has build metadata, which an update to an exact version does not name", rel.Version, n)
-		}
 		if rel.Version == installed {
 			return nil, nil, pkgFailure(k, ReasonCargoReleaseNotFound, "the release chosen for %s %s is the version it is at", n, installed)
 		}
@@ -690,6 +687,55 @@ func (r *updateRun) runCargo(ctx context.Context) *updateFailure {
 		r.cargoRoles[f.path] = f.role
 	}
 
+	job := &cargoJob{files: files, inputs: inputs, origLock: origLock, lock: lock, ws: ws, lockPath: lockPath, mode: mode[lockPath]}
+	// A candidate whose version has build metadata cannot be named to cargo
+	// update in any way; it is left out, and the others go on.
+	// A held candidate whose version has build metadata is left out by the
+	// dependents run, with what holds it back (its way includes itself).
+	deps, fail := r.cargoDependentsOf(ctx, job, targets, r.set.names)
+	if fail != nil {
+		return fail
+	}
+	unnamed := map[string]updateFailureDetail{}
+	for i, t := range targets {
+		if _, held := deps.heldKey(r.set.names[i]); held {
+			continue
+		}
+		if strings.Contains(t.from, "+") {
+			unnamed[r.set.names[i]] = updateFailureDetail{ReasonUpdateInputInvalid, fmt.Sprintf("%s %s has build metadata, which cargo update cannot be given", t.name, t.from)}
+		}
+	}
+	if deps == nil {
+		return r.cargoPreciseOnly(ctx, job, pkgs, targets, unnamed, "update")
+	}
+	fail = r.cargoDependents(ctx, job, pkgs, targets, deps, unnamed)
+	r.upd.CargoDependents = r.depRec
+	return fail
+}
+
+// cargoJob is what every job of a Cargo update starts from: the files it
+// carries (as the repository has them), the original Cargo.lock as read and
+// parsed, the workspace, and where Cargo.lock is.
+type cargoJob struct {
+	files    []cargoFile
+	inputs   map[string][]byte
+	origLock []byte
+	lock     *cargoLock
+	ws       *cargoWorkspaceInfo
+	lockPath string
+	mode     string
+}
+
+// cargoPrecise is the update in which each target is taken by its own cargo
+// update to the exact release chosen for it.
+func (r *updateRun) cargoPrecise(ctx context.Context, job *cargoJob, pkgs []worker.Package, targets []cargoCheckTarget, role string) *updateFailure {
+	for i, p := range pkgs {
+		if strings.Contains(p.Version, "+") {
+			return pkgFailure(r.set.names[i], ReasonCargoReleaseNotFound, "the release %s of %s has build metadata, which an update to an exact version does not name", p.Version, p.Name)
+		}
+	}
+	files, inputs, origLock, lock, ws, lockPath := job.files, job.inputs, job.origLock, job.lock, job.ws, job.lockPath
+	mode := map[string]string{lockPath: job.mode}
 	steps := make([]worker.Step, len(pkgs))
 	for i, p := range pkgs {
 		id := stepUpdate
@@ -698,7 +744,7 @@ func (r *updateRun) runCargo(ctx context.Context) *updateFailure {
 		}
 		steps[i] = worker.Step{ID: id, Op: worker.OpCargoUpdate, Packages: []worker.Package{p}}
 	}
-	out, fail := r.exec(ctx, worker.ManagerCargo, inputs, steps, "update")
+	out, fail := r.exec(ctx, worker.ManagerCargo, inputs, steps, role)
 	if fail != nil {
 		return fail
 	}
@@ -747,8 +793,10 @@ func (r *updateRun) runCargo(ctx context.Context) *updateFailure {
 		}
 		r.adopted[k], r.afterVersions[k] = t.to, []string{t.to}
 	}
-	if fail := r.sourceCheck(ctx, map[string][]byte{"Cargo.lock": origLock}, map[string][]byte{"Cargo.lock": newLock}); fail != nil {
-		return fail
+	if !r.depSkipScan {
+		if fail := r.sourceCheck(ctx, map[string][]byte{"Cargo.lock": origLock}, map[string][]byte{"Cargo.lock": newLock}); fail != nil {
+			return fail
+		}
 	}
 	m := mode[lockPath]
 	if m == "" {

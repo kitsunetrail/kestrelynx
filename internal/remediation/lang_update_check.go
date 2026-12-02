@@ -152,6 +152,8 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 		return out
 	}
 	pkgsBefore, pkgsAfter := analysed(before), analysed(after)
+	var depExcluded map[cargoFindingKey]bool
+	var depFail *updateFailure
 	fb, fa := findings(before), findings(after)
 
 	vuln := func(p srcPair, f scanner.Finding) SourceVuln {
@@ -179,6 +181,11 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 		// them; a finding is told apart by its crate, version and
 		// vulnerability (see cargoSourceVerdict).
 		was, now := cargoFindings(before, typ), cargoFindings(after, typ)
+		// A dependents run judges its crates first: the findings it puts down
+		// to them are not new findings of the run.
+		if r.depRun != nil {
+			depExcluded, depFail = r.cargoRunVerdict(was, now, pkgsBefore)
+		}
 		for k, f := range was {
 			if _, still := now[k]; still {
 				sc.Remaining = append(sc.Remaining, vuln(srcPair{f.Package, f.VulnID}, now[k]))
@@ -187,7 +194,7 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 			}
 		}
 		for k, f := range now {
-			if _, ok := was[k]; !ok {
+			if _, ok := was[k]; !ok && !depExcluded[k] {
 				sc.Introduced = append(sc.Introduced, vuln(srcPair{f.Package, f.VulnID}, f))
 			}
 		}
@@ -209,13 +216,29 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 	sorted(sc.Remaining)
 	sorted(sc.Introduced)
 	sc.Counts = [3]int{len(sc.Resolved), len(sc.Remaining), len(sc.Introduced)}
+	// Whether the update introduces a finding, and whether one of them is
+	// KEV-listed, is told from the whole list, not from the part kept.
+	kev := 0
+	var firstNew SourceVuln
+	for i, v := range sc.Introduced {
+		if i == 0 {
+			firstNew = v
+		}
+		if v.KEV {
+			kev++
+		}
+	}
 	for _, l := range []*[]SourceVuln{&sc.Resolved, &sc.Remaining, &sc.Introduced} {
 		if len(*l) > maxSourceVulns {
 			*l, sc.Truncated = (*l)[:maxSourceVulns], true
 		}
 	}
 
-	if m == ManagerCargo {
+	if m == ManagerCargo && r.depRun != nil {
+		if depFail != nil {
+			return depFail
+		}
+	} else if m == ManagerCargo {
 		if fail := r.cargoSourceVerdict(cargoFindings(before, typ), cargoFindings(after, typ), pkgsBefore, pkgsAfter); fail != nil {
 			return fail
 		}
@@ -252,14 +275,8 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 			}
 		}
 	}
-	if len(sc.Introduced) > 0 {
-		kev := 0
-		for _, v := range sc.Introduced {
-			if v.KEV {
-				kev++
-			}
-		}
-		first := sc.Introduced[0]
+	if sc.Counts[2] > 0 {
+		first := firstNew
 		if kev > 0 {
 			return manualFailure(ReasonSourceIntroducedKEV, "the update introduces %d findings, %d of them KEV-listed, such as %s for %s %s", sc.Counts[2], kev, first.VulnID, first.Package, first.Version)
 		}

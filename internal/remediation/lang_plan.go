@@ -432,6 +432,13 @@ type LanguageItem struct {
 	waitFallback     *LanguageItem
 	chainStopped     *LangWaitRecord
 	priorWait        *LangWaitRecord
+	// depTurn is the turn record of a Cargo unit; depTurnTaken says a unit of
+	// crates fixed only in other series had a job this pass, at depTurnAt,
+	// and depTried are the crates (name@version) put in its dependents runs.
+	depTurn      *CargoTurnRecord
+	depTurnTaken bool
+	depTurnAt    time.Time
+	depTried     []string
 }
 
 // Count returns how many of the item's packages have action a.

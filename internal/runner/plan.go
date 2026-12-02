@@ -479,7 +479,9 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 // is untouched.
 func (r Runner) runLanguageUpdates(ctx context.Context, cfg *LanguageUpdateConfig, plan *remediation.Plan, store remediation.PRStorage, in LanguageUpdateInput) LanguageUpdater {
 	log := r.log()
-	if plan.CountLanguage(remediation.CategoryDependencyUpdateCandidate) == 0 {
+	if plan.CountLanguage(remediation.CategoryDependencyUpdateCandidate) == 0 && !remediation.HasCargoDependentsOnly(plan) {
+		// The turns of the Cargo units are still seen.
+		r.recordLanguageWaits(ctx, plan, store)
 		return nil
 	}
 	// Candidates whose inputs a pull request was already made from are tied to

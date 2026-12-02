@@ -62,13 +62,15 @@ func TestRunCargoTrials(t *testing.T) {
 			return u, nil
 		}}
 		p := trialPlan(remediation.CategoryManual)
-		// The update stage has nothing to run and sets up no stage.
-		if got := (Runner{}).runLanguageUpdates(ctx, cfg, p, nil, in); got != nil {
-			t.Fatalf("the update stage returned %v with no candidate", got)
+		// The crate fixed only in other series is first tried by the update
+		// stage, which sets up the stage the trials then use.
+		got := (Runner{}).runLanguageUpdates(ctx, cfg, p, nil, in)
+		if got != LanguageUpdater(u) || u.ran != 1 {
+			t.Fatalf("the update stage returned %v after %d passes", got, u.ran)
 		}
-		Runner{}.runCargoTrials(ctx, cfg, nil, p, in, 7*time.Minute)
-		if built != 1 || u.trials != 1 || u.ran != 0 {
-			t.Errorf("built %d, trials %d, update passes %d", built, u.trials, u.ran)
+		Runner{}.runCargoTrials(ctx, cfg, got, p, in, 7*time.Minute)
+		if built != 1 || u.trials != 1 {
+			t.Errorf("built %d, trials %d", built, u.trials)
 		}
 	})
 

@@ -59,8 +59,14 @@ func RecordLanguageWaits(ctx context.Context, store PRStorage, plan *Plan, now t
 			need = true
 		}
 	}
-	if len(items) == 0 {
-		return nil
+	// The turns are kept for every Cargo unit of the plan, whether or not the
+	// update stage looked at it, so that the last time a unit was in a plan
+	// is right.
+	turns := cargoTurnItems(plan)
+	for _, it := range turns {
+		if it.depTurnTaken || len(it.depTried) > 0 {
+			need = true
+		}
 	}
 	if store == nil {
 		if need {
@@ -72,8 +78,9 @@ func RecordLanguageWaits(ctx context.Context, store PRStorage, plan *Plan, now t
 		return err
 	}
 	if !need {
-		// Nothing is to be written unless the records already hold waits.
-		if f, found, err := store.Load(); err != nil || !found || len(f.LangWaits) == 0 {
+		// Nothing is to be written unless the records already hold waits or
+		// turns.
+		if f, found, err := store.Load(); err != nil || !found || (len(f.LangWaits) == 0 && len(f.CargoTurns) == 0) {
 			return nil
 		}
 	}
@@ -90,16 +97,111 @@ func RecordLanguageWaits(ctx context.Context, store PRStorage, plan *Plan, now t
 		return err
 	}
 	if !found {
-		if need {
-			return errNoWaitStore
+		// The turns of the Cargo units are written by the pull request stage
+		// with the records it rebuilds when it makes the file (see
+		// recoverAll); only waits are lost here.
+		for _, it := range items {
+			if w := it.waitIntent; w != nil && (w.Kind != "" || w.Stop) {
+				return errNoWaitStore
+			}
 		}
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	file.LangWaits = applyLanguageWaits(file.LangWaits, items, now)
+	waits := applyLanguageWaits(file.LangWaits, items, now)
+	kept := applyCargoTurns(file.CargoTurns, turns, now)
+	// A plan with nothing of these leaves the file as it is unless a record
+	// has expired.
+	if !need && len(items) == 0 && len(turns) == 0 && len(waits) == len(file.LangWaits) && len(kept) == len(file.CargoTurns) {
+		return nil
+	}
+	file.LangWaits, file.CargoTurns = waits, kept
 	return store.Save(file)
+}
+
+// applyCargoTurns returns the turn records after this pass. A Cargo unit
+// that had a job as a unit of crates fixed only in other series gets the time
+// it was given the job; each crate put in a dependents run gets that time (or
+// now) too. Every unit of the plan with a record is seen now, and keeps only
+// the crates it still has; a record of a unit not in a plan for the time
+// records are kept goes away. Nothing is dropped for having waited long: a
+// unit or a crate whose turn has not come keeps its place.
+func applyCargoTurns(recs []CargoTurnRecord, items []*LanguageItem, now time.Time) []CargoTurnRecord {
+	find := func(it *LanguageItem) int {
+		lock := languageLockPath(*it)
+		for j, t := range recs {
+			if strings.EqualFold(t.Repo, it.Source.Repository) && t.BaseBranch == it.Source.BaseBranch && t.LockPath == lock {
+				return j
+			}
+		}
+		return -1
+	}
+	for _, it := range items {
+		if it.Manager != ManagerCargo {
+			continue
+		}
+		i := find(it)
+		if i < 0 {
+			if !it.depTurnTaken && len(it.depTried) == 0 {
+				continue
+			}
+			recs = append(recs, CargoTurnRecord{Repo: it.Source.Repository, BaseBranch: it.Source.BaseBranch, LockPath: languageLockPath(*it)})
+			i = len(recs) - 1
+		}
+		at := now
+		if it.depTurnTaken {
+			if !it.depTurnAt.IsZero() {
+				at = it.depTurnAt
+			}
+			recs[i].LastAt = at
+		}
+		recs[i].LastSeenAt = now
+		for _, k := range it.depTried {
+			name, from, _ := strings.Cut(k, "@")
+			found := false
+			for j := range recs[i].Targets {
+				if recs[i].Targets[j].Name == name && recs[i].Targets[j].From == from {
+					recs[i].Targets[j].LastAt, found = at, true
+				}
+			}
+			if !found {
+				recs[i].Targets = append(recs[i].Targets, CargoTurnTarget{Name: name, From: from, LastAt: at})
+			}
+		}
+		// The crates the unit no longer has are forgotten.
+		has := map[string]bool{}
+		for _, p := range it.Packages {
+			has[p.Name+"@"+p.Installed] = true
+		}
+		kept := recs[i].Targets[:0]
+		for _, x := range recs[i].Targets {
+			if has[x.Name+"@"+x.From] {
+				kept = append(kept, x)
+			}
+		}
+		recs[i].Targets = kept
+	}
+	out := recs[:0:0]
+	for _, t := range recs {
+		if now.Sub(t.LastSeenAt) <= langWaitRetention {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// cargoTurnItems are the language items of the plan, for applyCargoTurns.
+func cargoTurnItems(plan *Plan) []*LanguageItem {
+	var out []*LanguageItem
+	for i := range plan.LanguageItems {
+		it := &plan.LanguageItems[i]
+		if it.Manager == ManagerCargo && languageLockPath(*it) != "" {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 // applyLanguageWaits returns the records after the items' intents.

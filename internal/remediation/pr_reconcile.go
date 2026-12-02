@@ -79,6 +79,7 @@ func (r *prRun) recoverAll() {
 	r.file.PRs = all
 	r.file.Repos = inits
 	r.file.InitializedAt = r.now()
+	r.file.CargoTurns = applyCargoTurns(r.file.CargoTurns, r.initTurns, r.now())
 	r.save()
 }
 

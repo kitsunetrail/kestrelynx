@@ -50,6 +50,16 @@ type CargoDependentsUpdate struct {
 	// result the update proposes (-1 for none).
 	Runs    []CargoDependentsRun `json:"runs"`
 	Adopted int                  `json:"adopted"`
+	// Excluded are the dependents targets not put in a run, with why.
+	Excluded []CargoDependentsExcluded `json:"excluded,omitempty"`
+}
+
+// CargoDependentsExcluded is a dependents target not put in a run.
+type CargoDependentsExcluded struct {
+	Name   string `json:"name"`
+	From   string `json:"from"`
+	Kind   string `json:"kind"`
+	Detail string `json:"detail"`
 }
 
 // CargoHold is a declaration of a crate that does not allow the fix of a
@@ -105,6 +115,27 @@ type cargoDepAdopt struct {
 	version string
 	removed bool
 	through []string
+}
+
+// runDependentsOnly updates a Cargo unit that has no update candidate, only
+// crates fixed only in other series: with the dependents runs alone. When no
+// run is adopted the item stays as planned (manual, its crates with the hints
+// of the trials to come); what the runs did is kept in its update record.
+func (u *LangUpdater) runDependentsOnly(ctx context.Context, it *LanguageItem, n int) {
+	cat, reason, detail := it.Category, it.Reason, it.Detail
+	empty := updateSet{target: map[string]string{}, byName: map[string][]int{}, display: map[string]string{}, direct: map[string]bool{}, targets: map[string]bool{}}
+	res := &updateRun{u: u, it: it, n: n, set: empty, full: empty, upd: &LanguageUpdate{}}
+	fail := res.run(ctx)
+	it.depTried = res.depTried
+	if fail == nil {
+		res.succeed()
+		return
+	}
+	it.Category, it.Reason, it.Detail = cat, reason, detail
+	it.Update, it.SourceCheck = res.upd, res.check
+	if it.Update != nil {
+		it.Update.Notes = uniqueSorted(append(it.Update.Notes, "no run that moved the crates on the way could be adopted: "+clip(fail.detail, 300)))
+	}
 }
 
 // cargoDependentsOf finds the crates of the update a dependents run is for:
@@ -322,7 +353,15 @@ func (r *updateRun) cargoDependents(ctx context.Context, job *cargoJob, pkgs []w
 		p := r.it.Packages[i]
 		dts = append(dts, cargoDepTarget{t: cargoRunTarget{name: p.Name, from: p.Installed, dependents: true}, kind: CargoRunOtherSeries, pkg: i})
 	}
-	sort.SliceStable(dts, func(a, b int) bool { return dts[a].pkg < dts[b].pkg })
+	// The one last in a run longest ago (or never) first, so that a limit
+	// leaves out a different crate in turn.
+	sort.SliceStable(dts, func(a, b int) bool {
+		ta, tb := r.it.depTurn.targetAt(dts[a].t.name, dts[a].t.from), r.it.depTurn.targetAt(dts[b].t.name, dts[b].t.from)
+		if !ta.Equal(tb) {
+			return ta.Before(tb)
+		}
+		return dts[a].pkg < dts[b].pkg
+	})
 
 	// The scan of the original Cargo.lock: each dependents target must be
 	// reported for every one of its vulnerabilities.
@@ -333,18 +372,20 @@ func (r *updateRun) cargoDependents(ctx context.Context, job *cargoJob, pkgs []w
 		// out keep why.
 		return r.cargoHeldFailure(leave, sfail)
 	}
+	exclude := func(d cargoDepTarget, why string) {
+		rec.Excluded = append(rec.Excluded, CargoDependentsExcluded{Name: d.t.name, From: d.t.from, Kind: d.kind, Detail: why})
+		if d.key != "" {
+			leaveHeld(d.key, why)
+		}
+	}
 	var kept []cargoDepTarget
 	for _, d := range dts {
 		switch {
 		case !whole:
-			if d.key != "" {
-				leaveHeld(d.key, "the scan of the original Cargo.lock was not whole, so the crates on its way were not tried")
-			}
+			exclude(d, "the scan of the original Cargo.lock was not whole, so the crates on its way were not tried")
 			continue
 		case !cargoReportsAll(scan, d.t.name, d.t.from, r.it.Packages[d.pkg].CVEs):
-			if d.key != "" {
-				leaveHeld(d.key, "the scan of the original Cargo.lock does not report all its vulnerabilities for it")
-			}
+			exclude(d, "the scan of the original Cargo.lock does not report all its vulnerabilities for it")
 			continue
 		}
 		d.path = sortedInts(cargoPathTo(job.lock, job.lock.find(d.t.name, d.t.from, cratesIOSource)))
@@ -353,9 +394,7 @@ func (r *updateRun) cargoDependents(ctx context.Context, job *cargoJob, pkgs []w
 			meta = meta || strings.Contains(job.lock.crates[i].version, "+")
 		}
 		if meta {
-			if d.key != "" {
-				leaveHeld(d.key, "a crate on its way has build metadata, which cargo update cannot be given")
-			}
+			exclude(d, "a crate on its way has build metadata, which cargo update cannot be given")
 			continue
 		}
 		kept = append(kept, d)
@@ -376,9 +415,7 @@ func (r *updateRun) cargoDependents(ctx context.Context, job *cargoJob, pkgs []w
 			}
 		}
 		if len(names)+len(add) > worker.MaxCargoUnlock {
-			if d.key != "" {
-				leaveHeld(d.key, fmt.Sprintf("the crates on its way and the others of the update are more than the %d one cargo update names", worker.MaxCargoUnlock))
-			}
+			exclude(d, fmt.Sprintf("the crates on its way and the others of the update are more than the %d one cargo update names", worker.MaxCargoUnlock))
 			continue
 		}
 		for k := range add {
@@ -391,6 +428,9 @@ func (r *updateRun) cargoDependents(ctx context.Context, job *cargoJob, pkgs []w
 		return r.cargoPreciseOnly(ctx, job, pkgs, targets, leave, "update")
 	}
 
+	for _, d := range inRun {
+		r.depTried = append(r.depTried, d.t.key())
+	}
 	first := r.cargoDepRunOnce(ctx, job, regular, inRun, nil, "update")
 	rec.Runs = append(rec.Runs, first.rec)
 	var second *cargoRunOut
@@ -563,6 +603,9 @@ func (r *updateRun) cargoHeldFailure(leave map[string]updateFailureDetail, f *up
 // cargoPreciseOnly runs the update of the candidates left with --precise
 // steps, the others left out.
 func (r *updateRun) cargoPreciseOnly(ctx context.Context, job *cargoJob, pkgs []worker.Package, targets []cargoCheckTarget, leave map[string]updateFailureDetail, role string) *updateFailure {
+	if len(r.full.names) == 0 {
+		return manualFailure(ReasonTargetNotUpdated, "no crate of the unit could be put in a run")
+	}
 	if len(leave) == 0 {
 		return r.cargoPrecise(ctx, job, pkgs, targets, role)
 	}

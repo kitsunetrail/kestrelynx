@@ -64,8 +64,10 @@ func languageInputFingerprint(it LanguageItem, cargoCheck int) string {
 	for _, p := range it.Packages {
 		// A package left out of the update was part of what the update was
 		// made from, so it stays in the fingerprint: the unit has the same one
-		// before and after the update stage.
-		if p.Action == ActionUpdate || p.LeftOut {
+		// before and after the update stage. So is a Cargo crate fixed only in
+		// other series that the update may take by moving the crates on its
+		// way, whether it did or not (from the third generation of the checks).
+		if p.Action == ActionUpdate || p.LeftOut || (cargoCheck >= 3 && cargoOtherSeriesTarget(&p)) {
 			pkgs = append(pkgs, pkg{p.Ecosystem, p.matchName(), p.Installed, p.SelectionLowerBound, cargoVulnKeys(p)})
 		}
 	}
@@ -239,19 +241,30 @@ func BindProposedLanguageUpdatesAt(plan *Plan, store PRStorage, now time.Time) (
 		}
 		return false
 	}
-	var first, later []int
+	var first, later, deps []int
 	for i := range plan.LanguageItems {
 		it := &plan.LanguageItems[i]
-		if it.Category != CategoryDependencyUpdateCandidate {
+		depsOnly := cargoDependentsOnly(it)
+		if it.Category != CategoryDependencyUpdateCandidate && !depsOnly {
 			continue
 		}
 		fingerprint := LanguageInputFingerprint(*it)
 		it.inputFingerprint = fingerprint
+		if it.Manager == ManagerCargo {
+			// When each crate was last tried orders them under the limit of a
+			// dependents run, in any Cargo unit.
+			it.depTurn = file.cargoTurnOf(*it)
+		}
 		if rec := file.proposalFor(*it, fingerprint, 0); rec != nil {
 			it.Category, it.Reason = CategoryPRCandidate, ReasonUpdateAlreadyProposed
 			it.Detail = fmt.Sprintf("the inputs are those of pull request #%d, so the update was not run again", rec.Number)
 			it.waitIntent = &langWaitIntent{Clear: true}
+			cargoRestoreFromRecord(it, rec)
 			bound++
+			continue
+		}
+		if depsOnly {
+			deps = append(deps, i)
 			continue
 		}
 		for _, w := range file.LangWaits {
@@ -277,7 +290,63 @@ func BindProposedLanguageUpdatesAt(plan *Plan, store PRStorage, now time.Time) (
 			first = append(first, i)
 		}
 	}
-	return append(first, later...), bound
+	// The units of crates fixed only in other series come last, the one whose
+	// turn came longest ago (or never) first.
+	sort.SliceStable(deps, func(a, b int) bool {
+		return plan.LanguageItems[deps[a]].depTurn.lastAt().Before(plan.LanguageItems[deps[b]].depTurn.lastAt())
+	})
+	return append(append(first, later...), deps...), bound
+}
+
+// cargoDependentsOnly says whether an item is a Cargo unit with no update
+// candidate whose crates fixed only in other series a dependents run may
+// take: the update stage runs it after the units of update candidates.
+func cargoDependentsOnly(it *LanguageItem) bool {
+	if it.Manager != ManagerCargo || it.Cargo == nil || it.Category != CategoryManual {
+		return false
+	}
+	found := false
+	for i := range it.Packages {
+		p := &it.Packages[i]
+		if p.Action == ActionUpdate {
+			return false
+		}
+		found = found || cargoOtherSeriesTarget(p)
+	}
+	return found
+}
+
+// HasCargoDependentsOnly reports whether the plan has a unit cargoDependentsOnly
+// is true of.
+func HasCargoDependentsOnly(plan *Plan) bool {
+	for i := range plan.LanguageItems {
+		if cargoDependentsOnly(&plan.LanguageItems[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// cargoRestoreFromRecord gives the crates fixed only in other series that the
+// record of the pull request an item is tied to took what the record says of
+// them: they are part of the pull request, not crates for a person.
+func cargoRestoreFromRecord(it *LanguageItem, rec *PRRecord) {
+	if it.Manager != ManagerCargo || rec.Lang == nil {
+		return
+	}
+	for i := range it.Packages {
+		p := &it.Packages[i]
+		if !cargoOtherSeriesTarget(p) {
+			continue
+		}
+		for _, e := range rec.Lang.Packages {
+			if e.Ecosystem == p.Ecosystem && e.Name == p.matchName() && e.From == p.Installed {
+				p.Action, p.Reason, p.Detail = ActionUpdate, ReasonUpdateAlreadyProposed, ""
+				p.AdoptedVersion, p.Removed, p.Through = e.Adopted, e.Removed, e.Through
+				break
+			}
+		}
+	}
 }
 
 // RunLanguageUpdates binds the candidates to the pull requests already made

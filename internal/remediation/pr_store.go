@@ -52,6 +52,68 @@ type PRStoreFile struct {
 	// not know the field drops it on its next save, which only means the
 	// waits are found out again.
 	LangWaits []LangWaitRecord `json:"lang_waits,omitempty"`
+	// CargoTurns are when the Cargo units of crates fixed only in other series
+	// last had a job of the update stage, which orders them (see
+	// CargoTurnRecord).
+	CargoTurns []CargoTurnRecord `json:"cargo_turns,omitempty"`
+}
+
+// CargoTurnRecord is when a Cargo unit (repository, base branch and
+// Cargo.lock) whose crates fixed only in other series only a dependents run
+// may take last had a job, and when each of those crates was last in a run.
+// It only orders the units and the crates; nothing found then is used again.
+type CargoTurnRecord struct {
+	Repo       string `json:"repo"`
+	BaseBranch string `json:"base_branch"`
+	LockPath   string `json:"lock_path"`
+	// LastAt is when the unit last had a job as a unit of crates fixed only
+	// in other series alone; zero when it had none (only its crates were
+	// tried, in an update of its candidates).
+	LastAt  time.Time         `json:"last_at,omitzero"`
+	Targets []CargoTurnTarget `json:"targets,omitempty"`
+	// LastSeenAt is the last time the unit was in the plan; the record goes
+	// away when it has not been for the time records are kept.
+	LastSeenAt time.Time `json:"last_seen_at"`
+}
+
+// CargoTurnTarget is when a crate (name and version) was last in a run.
+type CargoTurnTarget struct {
+	Name   string    `json:"name"`
+	From   string    `json:"from"`
+	LastAt time.Time `json:"last_at"`
+}
+
+// lastAt is when the unit last had a job; zero for none (and a nil record).
+func (t *CargoTurnRecord) lastAt() time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return t.LastAt
+}
+
+// targetAt is when the crate was last in a run; zero for never.
+func (t *CargoTurnRecord) targetAt(name, from string) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	for _, x := range t.Targets {
+		if x.Name == name && x.From == from {
+			return x.LastAt
+		}
+	}
+	return time.Time{}
+}
+
+// cargoTurnOf is the turn record of the item's unit, nil for none.
+func (f PRStoreFile) cargoTurnOf(it LanguageItem) *CargoTurnRecord {
+	lock := languageLockPath(it)
+	for i := range f.CargoTurns {
+		t := f.CargoTurns[i]
+		if strings.EqualFold(t.Repo, it.Source.Repository) && t.BaseBranch == it.Source.BaseBranch && t.LockPath == lock {
+			return &t
+		}
+	}
+	return nil
 }
 
 // chainStoppedKind is the kind of a LangWaitRecord that says the chain update

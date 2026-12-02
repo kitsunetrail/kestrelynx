@@ -182,8 +182,11 @@ type stopInfo struct {
 }
 
 type prRun struct {
-	s   *PRStage
-	ctx context.Context
+	// initTurns are the Cargo units of the plan, whose turns a record file
+	// made in this pass starts with.
+	initTurns []*LanguageItem
+	s         *PRStage
+	ctx       context.Context
 
 	file  PRStoreFile
 	repos []*repoState
@@ -490,6 +493,9 @@ func (s *PRStage) Run(ctx context.Context, in PRStageInput) PRStageResult {
 
 	r.loadRepos()
 	if !found {
+		// The turns of the Cargo units of this pass, which the update stage had
+		// no file to keep, go in with the records rebuilt (see recoverAll).
+		r.initTurns = cargoTurnItems(&in.Plan)
 		r.recoverAll()
 	} else {
 		r.initAddedRepos()

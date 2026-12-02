@@ -24,6 +24,9 @@ type LangKeyEntry struct {
 	// Through names the direct dependencies the package was brought to its
 	// version through (a chain update), none otherwise.
 	Through []string `json:"through,omitempty"`
+	// Removed says, for a Cargo crate, that the update left no version of its
+	// series in Cargo.lock; Adopted is then empty.
+	Removed bool `json:"removed,omitempty"`
 }
 
 // LangChainMove is a direct dependency a chain update moved: the package that

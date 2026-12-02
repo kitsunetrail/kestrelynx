@@ -171,6 +171,18 @@ func (u *LangUpdater) Run(ctx context.Context, plan *Plan) LangUpdateUsage {
 	var use LangUpdateUsage
 	for i := range plan.LanguageItems {
 		it := &plan.LanguageItems[i]
+		if cargoDependentsOnly(it) {
+			// A unit of crates fixed only in other series stays as planned
+			// when no job is left for it.
+			if ctx.Err() == nil && use.Jobs < u.cfg.MaxJobs {
+				use.Jobs++
+				it.depTurnTaken, it.depTurnAt = true, u.now()
+				u.updateItem(ctx, it, i)
+			} else {
+				u.packageHints(ctx, it)
+			}
+			continue
+		}
 		if it.Category != CategoryDependencyUpdateCandidate {
 			u.packageHints(ctx, it)
 			continue
@@ -567,12 +579,17 @@ func (u *LangUpdater) updateItem(ctx context.Context, it *LanguageItem, n int) {
 
 // runItem runs the update of an item and records its outcome.
 func (u *LangUpdater) runItem(ctx context.Context, it *LanguageItem, n int) {
+	if cargoDependentsOnly(it) {
+		u.runDependentsOnly(ctx, it, n)
+		return
+	}
 	set, fail := newUpdateSet(it)
 	if fail != nil {
 		fail.apply(it, set.idx)
 		return
 	}
 	res := &updateRun{u: u, it: it, n: n, set: set, full: set, upd: &LanguageUpdate{}}
+	defer func() { it.depTried = res.depTried }()
 	run := u.chainRunners[it.Manager]
 	if run != nil {
 		res.shared = newItemShared()
@@ -765,6 +782,9 @@ type updateRun struct {
 	depRun     *cargoRunState
 	depAdopted map[int]cargoDepAdopt
 	depLeave   map[string]updateFailureDetail
+	// depTried are the dependents targets put in a dependents run, as
+	// name@version.
+	depTried []string
 	// depSkipScan makes a --precise run leave the scans before and after to
 	// the judgement of the dependents run it stands for.
 	depSkipScan bool

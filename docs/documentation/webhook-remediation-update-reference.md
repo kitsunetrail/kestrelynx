@@ -31,6 +31,7 @@ The fields in `language_items[].update` are listed below.
 | `maven` | object | [Maven update records](#language-maven-update). | omitted |
 | `gradle` | object | [Gradle update records](#language-gradle-update). | omitted |
 | `cargo` | object | [Rust update records](#language-cargo-update). | omitted |
+| `cargo_dependents` | object | [Rust update records for runs that include dependents](#language-cargo-dependents). | omitted |
 
 The following fields have additional notes.
 
@@ -105,6 +106,7 @@ The values of `op` are listed below.
 | `go.get` | Update of target modules by Go. |
 | `gradle.update_locks` | Lockfile update for target packages by Gradle. |
 | `cargo.update` | Update of one crate to its target version with Cargo. |
+| `cargo.unlock` | One `cargo update` that unlocks one or more crates specified with `-p name@version`. |
 
 Do not treat `id` as a unique key within the array, because a stage may run again.
 See [Update methods by package manager](remediation-package-logic.md#manager-update-methods) for the scope of each operation.
@@ -677,7 +679,7 @@ See [Version declarations and edits](remediation-gradle-logic.md#gradle-version-
 
 | Field | Type | Meaning | When there is no value |
 | --- | --- | --- | --- |
-| `targets` | array of objects | Name (`name`), old version (`from`), and new version (`to`) of each target crate. | — |
+| `targets` | array of objects | Name (`name`), old version (`from`), and resulting version (`to`, omitted if removed from the dependencies) of each target crate. | — |
 | `others` | array of objects | `name`, `from`, and `to` for collateral crate changes, omitting `from` for additions and `to` for removals. | omitted |
 | `lock_version_from` | integer | Format number of `Cargo.lock` before the update. | — |
 | `lock_version_to` | integer | Format number of `Cargo.lock` after the update. | — |
@@ -686,3 +688,38 @@ See [Version declarations and edits](remediation-gradle-logic.md#gradle-version-
 | `no_rust_version` | integer | Number of entries in `moved` without a readable Rust version requirement. | omitted when zero |
 
 For acceptance conditions, see [Rust update validation](remediation-cargo-logic.md#cargo-update-validation).
+
+## Rust update records for runs that include dependents {#language-cargo-dependents}
+
+`language_items[].update.cargo_dependents` identifies the targets of an [update that includes dependents](remediation-cargo-logic.md#cargo-dependents-update) and the run that was adopted.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `held` | array of objects | [Candidates held back by dependents and the requirements that exclude the target version](webhook-remediation-language-reference.md#language-cargo-holds). | omitted |
+| `excluded` | array of objects | `name`, `from`, type (`kind`), and explanation (`detail`) for each target excluded before execution. | omitted |
+| `runs` | array of objects | Record of each run in execution order. | `null` |
+| `adopted` | integer | Index of the adopted run in `runs`, starting at `0`. | `-1` if none was adopted |
+
+Each element of `runs[]` records the following details.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `unlock` | array of strings | Unlocked `name@original-version` specifications. | `null` |
+| `targets` | array of objects | Targets updated or assessed in this run. | `null` |
+| `outcome` | string | `adoptable` means the run can be adopted, `nothing_fixed` means no fixes, `problem` means a target had a problem, and `failed` means the run failed. | — |
+| `precise` | boolean | `true` for a run that retried ordinary candidates with `--precise`. | omitted |
+| `reason` | string | Reason code for a failed run. | omitted |
+| `detail` | string | Further explanation of the failure. | omitted |
+
+`runs[].targets[]` records each target’s result and any problems found during validation.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `name` | string | Crate name. | — |
+| `from` | string | Original version. | — |
+| `kind` | string | `update_candidate` is an ordinary candidate, `held` is a candidate held back by a dependent’s requirement, and `other_series` is a target with a fix in another series. | — |
+| `judged` | boolean | `true` if the target’s path was excluded from the package specifications and only its result was assessed. | omitted |
+| `successor` | string | Version that replaced the original version in the same series. | omitted |
+| `outcome` | string | `updated` means updated to a version, `removed` means removed from the dependencies, `not_fixed` means still at the original version, `moved_to_vulnerable` means moved to a vulnerable version, and `removed_unbacked` means removal without supporting evidence. | omitted |
+| `path_problem` | boolean | `true` if a vulnerable version that remains is reachable through dependencies from a changed crate. | omitted |
+| `unseen_before` | boolean | `true` for a target assessed only for its result when the original scan lacked one or more target findings and the target does not count as fixed. | omitted |

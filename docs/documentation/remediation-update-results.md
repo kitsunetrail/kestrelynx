@@ -85,6 +85,7 @@ Dependent update results and actions to take are as follows.
 | Display | Meaning | What to do |
 | --- | --- | --- |
 | `(with …)` | Dependent packages were also updated to bring the target to a fixed version | Review the dependent changes in the PR and merge it |
+| `… is no longer used (with …)` | Updating the dependent packages removed the dependency on the original version of the target | Review the dependent changes in the PR and merge it |
 | `the dependent … limits the version of …` or `did not reach the fixed version this time` | Updating dependent packages did not reach a fixed version | Follow [When dependent packages are the cause](remediation-fix-hints.md#fix-hints-dependents) |
 | `that update was not adopted because …` | The dependent update was not adopted because of failed checks or another reason | Follow [When dependent packages are the cause](remediation-fix-hints.md#fix-hints-dependents) |
 | `updating … was not tried` | The dependent update was skipped because it exceeded the supported scope or limits | — |

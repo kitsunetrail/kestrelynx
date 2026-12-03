@@ -136,7 +136,7 @@ Representative dependency and configuration files passed to each manager are lis
 | uv | `pyproject.toml`, `uv.lock` |
 | Go | `go.mod`, `go.sum` |
 | Gradle | `gradle.lockfile`, `build.gradle` or `build.gradle.kts`, `settings.gradle` or `settings.gradle.kts`, and `gradle.properties`, among others |
-| Rust | `Cargo.lock`, the root and member `Cargo.toml` files, and empty files at the build target paths |
+| Rust | `Cargo.lock`, the `Cargo.toml` files for the root and each package in the workspace, and empty files at the build target paths |
 
 See [Gradle dependency files](remediation-dependency-formats.md#gradle-inputs) for the input list and conditions, including catalog and wrapper configuration.
 
@@ -179,7 +179,7 @@ The operations executed during an update differ by manager.
 | npm, pnpm, pip, uv | Update dependencies with package scripts and source builds disabled |
 | Go | Update dependencies with the official image's `go` command |
 | Gradle | Execute the project's build scripts and permitted plugin code, updating the lockfile with `dependencies --update-locks` |
-| Rust | Update each target dependency in turn with Cargo from the official image ([Rust execution settings](remediation-cargo-logic.md#cargo-worker-settings)) |
+| Rust | `cargo.update` specifies a target version, and `cargo.unlock` unlocks the specified crates in a single `cargo update` for [updates that include dependents](remediation-cargo-logic.md#cargo-dependents-update) and [trials for hints](remediation-cargo-logic.md#cargo-other-series-trials) |
 
 Executed build scripts must stay within the scope described in [Build script syntax](remediation-dependency-formats.md#gradle-build-forms).
 

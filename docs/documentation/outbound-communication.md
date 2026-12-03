@@ -270,7 +270,7 @@ KestreLynx retrieves the following information to check versions and dependencie
 | Go | `sum.golang.org` | Hashes of module zip files and `go.mod` | Verify update results and complete `go.sum` |
 | Maven | `repo.maven.apache.org` | Published version lists and parent, BOM, and dependency POMs | Check version sources, dependency requirements, and resolution results before and after updates |
 | Gradle | `repo.maven.apache.org` | Published version lists and POMs | Check published versions, BOM properties, and identifiers of added or changed packages |
-| Rust | `index.crates.io` | Published versions, yank status, checksums, dependency requirements, and required Rust versions | Select target versions and verify update results |
+| Rust | `index.crates.io` | Published versions, yank status, checksums, dependency requirements, required Rust versions, and features provided by each crate | Select target versions, check dependents’ requirements and update results, and run [trials for hints](remediation-cargo-logic.md#cargo-other-series-trials) |
 
 The following details explain retrieval conditions and how the information is used.
 

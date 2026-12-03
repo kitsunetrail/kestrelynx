@@ -31,6 +31,7 @@ title: Webhookの修正計画の更新の記録のフィールド
 | `maven` | object | [Mavenの更新の記録](#language-maven-update) | 省略 |
 | `gradle` | object | [Gradleの更新の記録](#language-gradle-update) | 省略 |
 | `cargo` | object | [Rustの更新の記録](#language-cargo-update) | 省略 |
+| `cargo_dependents` | object | [Rustの依存元も更新した回の記録](#language-cargo-dependents) | 省略 |
 
 次のフィールドには補足があります。
 
@@ -105,6 +106,7 @@ title: Webhookの修正計画の更新の記録のフィールド
 | `go.get` | Goによる対象モジュールの更新 |
 | `gradle.update_locks` | Gradleによる対象パッケージのlockfile更新 |
 | `cargo.update` | Cargoによる1つのcrateの目標版への更新 |
+| `cargo.unlock` | 複数指定できる`-p 名前@版`の固定を外す1回の`cargo update` |
 
 同じ段階を再実行する場合があるため、`id`を配列内で一意なキーとして扱わないでください。
 各操作の範囲は[マネージャー別の更新処理](remediation-package-logic.md#manager-update-methods)を参照してください。
@@ -677,7 +679,7 @@ lockfileからパッケージがなくなる更新は採用しないため、生
 
 | フィールド名 | 型 | 意味 | 値がないとき |
 | --- | --- | --- | --- |
-| `targets` | objectの配列 | 更新対象のcrateの名前（`name`）、旧版（`from`）、新版（`to`） | — |
+| `targets` | objectの配列 | 更新対象のcrateの名前（`name`）、旧版（`from`）、結果の版（`to`、依存から外れた場合は省略） | — |
 | `others` | objectの配列 | 付随して変わったcrateの`name`・`from`・`to`（追加では`from`、削除では`to`を省略） | 省略 |
 | `lock_version_from` | integer | 更新前の`Cargo.lock`の形式番号 | — |
 | `lock_version_to` | integer | 更新後の`Cargo.lock`の形式番号 | — |
@@ -686,3 +688,38 @@ lockfileからパッケージがなくなる更新は採用しないため、生
 | `no_rust_version` | integer | `moved`のうちRustの要求を読み取れなかった件数 | 0件なら省略 |
 
 採用条件は[Rustの更新結果の検査](remediation-cargo-logic.md#cargo-update-validation)を参照してください。
+
+## Rustの依存元も更新した回の記録 {#language-cargo-dependents}
+
+`language_items[].update.cargo_dependents`は、[依存元もあわせて更新する](remediation-cargo-logic.md#cargo-dependents-update)対象と、どの回を採用したかを示します。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `held` | objectの配列 | [依存元の要求が目標版を許さない候補と、その依存元の指定](webhook-remediation-language-reference.md#language-cargo-holds) | 省略 |
+| `excluded` | objectの配列 | 実行前に外した対象の`name`・`from`・種類`kind`・理由の説明`detail` | 省略 |
+| `runs` | objectの配列 | 実行順の各回の記録 | `null` |
+| `adopted` | integer | 採用した回の`runs`内の位置（先頭は`0`） | 採用なしは`-1` |
+
+`runs[]`の各要素は次の内容を記録します。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `unlock` | stringの配列 | 固定を外した`名前@元の版` | `null` |
+| `targets` | objectの配列 | その回で更新または判定した対象 | `null` |
+| `outcome` | string | `adoptable`は採用可能、`nothing_fixed`は修正なし、`problem`は対象に問題あり、`failed`は失敗 | — |
+| `precise` | boolean | 通常の候補を`--precise`で更新し直した回は`true` | 省略 |
+| `reason` | string | 回が失敗した理由コード | 省略 |
+| `detail` | string | 失敗理由の補足 | 省略 |
+
+`runs[].targets[]`は次の値で、対象ごとの結果と検査で見つかった問題を示します。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `name` | string | crateの名前 | — |
+| `from` | string | 元の版 | — |
+| `kind` | string | `update_candidate`は通常の候補、`held`は依存元の要求で更新が止まった候補、`other_series`はほかの系に修正版がある対象 | — |
+| `judged` | boolean | その対象の経路を指定から外し、結果だけを判定した場合は`true` | 省略 |
+| `successor` | string | 同じ系で元の版に代わった版 | 省略 |
+| `outcome` | string | `updated`は版へ更新、`removed`は依存から外れた、`not_fixed`は元の版のまま、`moved_to_vulnerable`は脆弱な版へ移動、`removed_unbacked`は裏付けのない消失 | 省略 |
+| `path_problem` | boolean | 変わったcrateから残る脆弱な版へ依存をたどれる場合は`true` | 省略 |
+| `unseen_before` | boolean | 判定だけを行った対象で、更新前の検査で対象の所見がそろわず、修正に数えない場合は`true` | 省略 |

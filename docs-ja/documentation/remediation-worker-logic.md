@@ -136,7 +136,7 @@ Kubernetesでは削除せず、ノードのコンテナランタイムの管理�
 | uv | `pyproject.toml`・`uv.lock` |
 | Go | `go.mod`・`go.sum` |
 | Gradle | `gradle.lockfile`・`build.gradle`または`build.gradle.kts`・`settings.gradle`または`settings.gradle.kts`・`gradle.properties`など |
-| Rust | `Cargo.lock`・ルートと各メンバーの`Cargo.toml`・ビルド対象のパスに置く空のファイル |
+| Rust | `Cargo.lock`・ルートとワークスペース内の各パッケージの`Cargo.toml`・ビルド対象のパスに置く空のファイル |
 
 catalogやwrapperの設定を含む入力一覧と条件は[Gradleの依存ファイル](remediation-dependency-formats.md#gradle-inputs)を参照してください。
 
@@ -179,7 +179,7 @@ root filesystem（コンテナのルートファイルシステム）とプロ�
 | npm・pnpm・pip・uv | パッケージのスクリプトとソースのビルドを無効にして依存を更新する |
 | Go | 公式イメージの`go`コマンドで依存を更新する |
 | Gradle | プロジェクトのビルドスクリプトと許可したプラグインのコードを実行し、`dependencies --update-locks`でlockfileを更新する |
-| Rust | 公式イメージのCargoで対象の依存を順に更新する（[Rustの実行設定](remediation-cargo-logic.md#cargo-worker-settings)） |
+| Rust | `cargo.update`は目標版を指定し、`cargo.unlock`は[依存元の更新](remediation-cargo-logic.md#cargo-dependents-update)と[案内の試行](remediation-cargo-logic.md#cargo-other-series-trials)で指定したcrateの固定を1回の`cargo update`で外す |
 
 実行するビルドスクリプトは、[ビルドスクリプトの書き方](remediation-dependency-formats.md#gradle-build-forms)で示す範囲に限ります。
 

@@ -235,6 +235,7 @@ PRを識別するときは、`repo`と`number`を組み合わせます。
 | `location` | string | 修正対象が属する編集位置または依存ファイル内の位置 | — |
 | `vuln_id` | string | 解消する脆弱性のID | — |
 | `package` | string | 修正対象のパッケージ名 | — |
+| `version` | string | Rustの所見の稼働版（同じcrateの同じ脆弱性でも版ごとに区別） | 省略 |
 | `ecosystem` | string | 修正対象の[パッケージの種類](webhook-reference.md#package-fields) | 省略 |
 
 次のフィールドには補足があります。
@@ -382,9 +383,10 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 | `ecosystem` | string | 更新する[パッケージの種類](webhook-reference.md#package-fields) | — |
 | `relation` | string | プロジェクトから見た依存関係の区分 | 省略 |
 | `from` | string | 更新対象のパッケージの稼働版 | — |
-| `to` | string | PRで採用した更新先の版 | — |
+| `to` | string | PRで採用した更新先の版 | `removed`なら`""` |
 | `major` | boolean | `from`から`to`への変更がメジャー版の変更に当たるかどうか | `false`なら省略 |
-| `through` | stringの配列 | このパッケージを更新するためにあわせて更新した直接依存の名前 | 省略 |
+| `through` | stringの配列 | 対象とあわせて更新した依存元 | 省略 |
+| `removed` | boolean | Rustの対象が依存から外れた場合は`true` | 省略 |
 
 `relation`の値は次のとおりです。
 
@@ -402,7 +404,9 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
     - `0.x`ではマイナー版の変更も`true`
     - 版を読み取れず比較できない場合も省略するため、省略だけで変更の安全性を判断しない
 - `through`
-    - 更新前後の版は、同じ名前の`pull_requests[].language.chain[]`で確認する
+    - Rustでは更新した直接依存を`tempfile@3.3.0`のように示し、`@`の前後を`pull_requests[].language.chain[]`の`name`と`from`に照合して更新後の版を確認する
+    - npm・pnpm・uvでは更新した直接依存を`chain[]`の`name`に照合する
+    - これらの直接依存が動かなかった場合はプロジェクトに最も近い更新済みの依存元が入り、対応する`chain[]`の要素がないことがある
 
 ### 依存ファイルの版指定の変更 {#pr-language-edit-fields}
 
@@ -471,7 +475,9 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 
 ### PRの更新から除外したパッケージ {#pr-language-remaining-fields}
 
-`pull_requests[].language.remaining[]`の1要素は、更新を予定していたパッケージのうち、PRの更新から除外した1つを表します。
+`pull_requests[].language.remaining[]`の1要素は、PRで修正しないパッケージ1つを表します。
+Rustでは、`cargo_fix_in_other_series`で手動対応のまま残ったcrateのうち、`Cargo.lock`でプロジェクト内のどのパッケージもその稼働版を直接使っておらず、案内に対象脆弱性に共通する修正版か脆弱性ごとの修正版があるものも含みます。
+
 フィールドは次のとおりです。
 
 | フィールド名 | 型 | 意味 | 値がないとき |
@@ -483,15 +489,18 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 | `target` | string | 予定していた更新先の下限の版 | `""` |
 | `reason` | string | 更新から除外した[理由コード](remediation-reason-codes.md#reason-codes) | — |
 | `detail` | string | 除外理由を補足する説明文 | 省略 |
+| `planned` | boolean | 上記の条件でRustの計画時の手動対応を引き継いだ場合は`true` | 省略 |
+| `cargo_holds` | objectの配列 | 修正版への更新を止めた[依存元の版と要求](webhook-remediation-language-reference.md#language-cargo-holds) | 省略 |
 | `maven_bom` | object | 更新先の下限に届く[BOMの情報](#pr-language-bom-fields) | 省略 |
 
 作成済みのPRに対応付けた回は、`pull_requests[].language.remaining[]`から除外情報を補います。
-補完先は、名前とパッケージの種類が一致する`language_items[].packages[]`の要素です。
+補完先は、名前とパッケージの種類が一致する`language_items[].packages[]`の要素で、Rustでは稼働版も照合します。
 
 `global_node_modules`を理由とするパッケージは、この補完の対象外です。
 `language_items[].update_executed`と`language_items[].post_update_check_executed`が`false`でも補完します。
 
-補完先のフィールドと入る値は次のとおりです。
+Rustで`planned`が`true`なら、計画の手動対応と`fix_hint`を保ち、`left_out`を付けず、不足する`detail`だけを補います。
+それ以外の補完先と値は次のとおりです。
 
 | フィールド | 入る値 |
 | --- | --- |
@@ -500,6 +509,7 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 | `language_items[].packages[].reason` | 除外理由 |
 | `language_items[].packages[].detail` | 補足がある場合にその説明文 |
 | `language_items[].packages[].maven_bom` | 該当するBOM情報がある場合にその情報 |
+| `language_items[].packages[].cargo_holds` | 該当する依存元の指定がある場合にその一覧 |
 
 部分的な更新の読み方は、[部分PR](remediation-update-results.md#partial-pull-requests)を参照してください。
 

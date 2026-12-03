@@ -162,11 +162,18 @@ Maven・Gradleの版の出所、更新先、lockfileの検査結果を示しま�
 
 ### Rust {#update-cargo-reasons}
 
+Rustの計画・更新で手動対応になる条件を示します。
+
 | コード | 意味 | 詳しい説明 |
 | --- | --- | --- |
-| `cargo_fix_in_other_series` | 勧告の修正版が稼働版と互換でない系列にしかない | [Rustの案内](remediation-fix-hints.md#fix-hints-cargo) |
-| `cargo_release_not_found` | 現在の系列で更新に使えるcrates.ioの公開版を選べない | [crateの目標版](remediation-cargo-logic.md#cargo-target-versions) |
+| `cargo_fix_in_other_series` | 対象脆弱性のいずれかで、稼働版より新しい修正版がほかの系にしか記載されていない | [Rustの案内](remediation-fix-hints.md#fix-hints-cargo) |
+| `cargo_fix_held_by_dependents` | 依存元の要求が目標版を許さず、依存元もあわせて更新する対象から候補を外した | [依存元もあわせて更新する](remediation-cargo-logic.md#cargo-dependents-update) |
+| `multiple_versions` | 対象が`--precise`の指定版に移り、同名のcrates.ioの版で下記の条件に合わないものが残るか加わる | [crateの目標版](remediation-cargo-logic.md#cargo-target-versions) |
+| `multiple_versions` | 同名の対象がすべて、目標版を許さない直接の依存元の要求が見つからなかった更新候補で、`cargo.unlock`がどの候補の後継でもない同名のcrates.ioの版を追加する | [crateの目標版](remediation-cargo-logic.md#cargo-target-versions) |
+| `cargo_release_not_found` | crates.ioの索引に稼働版と同じ系で条件を満たす版がないか、`--precise`で指定する更新先の版に`+`で始まるビルド情報がある | [crateの目標版](remediation-cargo-logic.md#cargo-target-versions) |
 | `cargo_rust_version_too_new` | 新しく入ったcrateの版が、プロジェクトの宣言より新しいRustを要求する | [作業用のRust](remediation-cargo-logic.md#cargo-runtime-selection) |
+
+- `--precise`で許すのは、同名の対象に指定した更新先の版と、更新前の`Cargo.lock`にあり同名のどの対象の旧版でもない版
 
 ### 更新の実行 {#update-execution-reasons}
 

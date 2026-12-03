@@ -191,12 +191,32 @@ For acceptance conditions, see [Gradle update validation](remediation-gradle-log
 
 ### Rust pull requests {#cargo-pull-requests}
 
-Rust pull requests propose updates to `Cargo.lock`.
+Rust pull requests update only `Cargo.lock` and show the affected crate versions in “Change”. Along with the path, the title gives version information for a single target or the first crate name and the number of additional targets for multiple targets.
+The following examples show titles and body text for a single target.
+
+| Title | Line in “Change” |
+| --- | --- |
+| `Update rand 0.8.5 to 0.8.6 in rustrand/Cargo.lock` | `rand`: `0.8.5` to `0.8.6` (direct dependency) |
+| `Update protobuf 3.7.1 to 3.7.2 in rustpb/Cargo.lock` | `protobuf` `3.7.1` → `3.7.2` (with `protobuf-codegen` `3.7.1` → `3.7.2`) |
+| `Stop using remove_dir_all 0.5.3 in rusttf/Cargo.lock` | `remove_dir_all` `0.5.3` is no longer used (with `tempfile` `3.3.0` → `3.27.0`) |
+
+The body of a Rust pull request includes each of the following lists when it has matching crates.
+
+| List heading | PR body section | What it lists |
+| --- | --- | --- |
+| “Packages updated along with the fix” | Change | Direct dependencies updated for the fix (`protobuf-codegen` in PR #49) |
+| “Other versions of these crates that this pull request does not update” | Change | Other versions of a target crate that the PR leaves unchanged and the reason for each |
+| “Crates fixed only in other series that this pull request does not count among its fixes” | Change | Crates outside the PR’s scope with fixes only in other series, and the reason for each |
+| “Other crates whose version changed, or that were added or removed” | Verification | Version changes, additions, and removals for crates outside the update targets |
+
+“Remaining” lists crate names, versions, and vulnerabilities found in both the original and updated `Cargo.lock`, whether or not they were reported in the running image.
+
 The “Verification” section lists the following details.
 
-- The Rust version, official image, and exit code of the `cargo.update` operation for each target
+- The PR lists the Rust version, official image, and exit code of `cargo.update` or `cargo.unlock`.
 - Empty files supplied as build targets so that only `cargo update` ran, without building
-- Confirmation that all `Cargo.toml` files and workspace members stayed the same and every target reached its selected version
+- It confirms that all `Cargo.toml` files and packages in the workspace stayed the same and that every target reached its target version when target versions were specified.
+- For a run that also updated dependents, it lists the adopted versions, versions no longer used, and targets that stayed at their original versions.
 - Publication, checksum, and yank checks against the crates.io index for each newly introduced version
 - The old and new `Cargo.lock` format numbers if the format changed
 - The highest readable `rust-version` for newly introduced versions and the count of versions without a readable requirement, if any

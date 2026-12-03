@@ -72,8 +72,8 @@ func TestPlanSlack_CargoFixInAnotherSeries(t *testing.T) {
 	li.Packages = []remediation.LanguagePackage{{Name: "tokio", Ecosystem: "cargo", Installed: "1.18.0", Action: remediation.ActionManual, Reason: remediation.ReasonCargoFixInOtherSeries,
 		FixHint: &remediation.FixHint{Fix: &remediation.FixRelease{Version: "2.0.1"}}}}
 	for lang, want := range map[Language]string{
-		LanguageJA: "勧告では、tokio 1.18.0 は 1 系の新しい版に上げても直らない（修正版は 2.0.1）",
-		LanguageEN: "per the advisories, newer versions in the 1 series do not fix tokio 1.18.0 (fixed version: 2.0.1)",
+		LanguageJA: "脆弱性情報では、tokio 1.18.0 は 1 系の新しい版に上げても直らない（修正版は 2.0.1）",
+		LanguageEN: "per the vulnerability data, newer versions in the 1 series do not fix tokio 1.18.0 (fixed version: 2.0.1)",
 	} {
 		if got := slackPlanText(r, languagePlanOf(li), lang); !strings.Contains(got, want) {
 			t.Errorf("%s: missing %q in\n%s", lang, want, got)
@@ -110,8 +110,8 @@ func TestPlanSlack_CargoFixOfEachAdvisory(t *testing.T) {
 	li.Packages = []remediation.LanguagePackage{{Name: "ml-dsa", Ecosystem: "cargo", Installed: "0.0.4", Action: remediation.ActionManual, Reason: remediation.ReasonCargoFixInOtherSeries,
 		FixHint: &remediation.FixHint{Advisories: []remediation.AdvisoryFix{{VulnID: "CVE-2026-22705", Version: "0.1.0-rc.3"}, {VulnID: "CVE-2026-24850", Version: "0.1.0-rc.4"}, {VulnID: "GHSA-h37v-hp6w-2pp8", Version: "0.1.0-rc.5"}}}}}
 	for lang, want := range map[Language]string{
-		LanguageJA: "勧告では、ml-dsa 0.0.4 は 0.0.4 系の新しい版に上げても直らない（勧告ごとの修正版は CVE-2026-22705 0.1.0-rc.3",
-		LanguageEN: "per the advisories, newer versions in the 0.0.4 series do not fix ml-dsa 0.0.4 (fixed version of each advisory: CVE-2026-22705 0.1.0-rc.3",
+		LanguageJA: "脆弱性情報では、ml-dsa 0.0.4 は 0.0.4 系の新しい版に上げても直らない（脆弱性ごとの修正版は CVE-2026-22705 0.1.0-rc.3",
+		LanguageEN: "per the vulnerability data, newer versions in the 0.0.4 series do not fix ml-dsa 0.0.4 (fixed version of each vulnerability: CVE-2026-22705 0.1.0-rc.3",
 	} {
 		if got := slackPlanText(r, languagePlanOf(li), lang); !strings.Contains(got, want) || !strings.Contains(got, "CVE-2026-24850 0.1.0-rc.4") || !strings.Contains(got, "GHSA-h37v-hp6w-2pp8 0.1.0-rc.5") {
 			t.Errorf("%s: missing %q in\n%s", lang, want, got)

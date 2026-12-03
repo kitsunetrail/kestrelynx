@@ -66,8 +66,11 @@ For recording version sources, see [Maven version sources and edits](remediation
 
 ### Rust
 
-For `cargo_fix_in_other_series`, KestreLynx compares the fixed versions listed by the advisories for the running image during planning to determine whether one version fixes them all.
-It makes no additional queries to crates.io for the hint. See [Target crate versions](remediation-cargo-logic.md#cargo-target-versions).
+For `cargo_fix_in_other_series`, KestreLynx compares the fixed versions reported for each target vulnerability affecting the running version of that crate to determine during planning whether it can show a common fix.
+If the [vulnerability data identifies a common fix or a fix for each vulnerability](remediation-cargo-logic.md#cargo-target-versions) and `Cargo.lock` shows that no package in the project directly uses the running version of the target crate, KestreLynx tries raising the versions of the direct dependencies that bring it in.
+
+The trial selects direct dependency releases with the required features from the crates.io index, resolves dependencies again in a work container, and checks every version of the target name with Trivy.
+When the trial yields a result, the notification shows it on the line below the fixed-version hint. Otherwise, it shows only the fixed-version hint. See [Trial procedure and limits](remediation-cargo-logic.md#cargo-other-series-trials).
 
 ## Releases and requirements checked for npm, pnpm, uv, and pip {#fix-hints-dependent-lookup}
 
@@ -237,6 +240,8 @@ In the table, an item is one plan entry grouping dependency files by language wi
 | pip | Published releases and `requires_dist` from PyPI | 3 per item | Newest release per dependent | — | 30 seconds total per item |
 | Go hints for another major version | `go.mod` and `go.sum` from GitHub, and `@latest` and `go.mod` from the Go module proxy | 3 per item | Newest release per dependent | 200 proxy `go.mod` reads per item | 30 seconds total per item |
 | Maven and Gradle | Version lists, poms, parent poms, and imported BOMs from Maven Central | 3 dependent pairs per item | Up to 2 per dependent or deciding pom | 12 reads per target package | 30 seconds total per item |
+
+Rust trials have separate [limits on index lookups and trial runs](remediation-cargo-logic.md#cargo-other-series-trials).
 
 One pair consists of the target package name together with the dependent's name and current version.
 Checking two releases of that dependent counts as one pair.

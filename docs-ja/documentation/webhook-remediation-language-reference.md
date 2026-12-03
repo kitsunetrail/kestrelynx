@@ -175,7 +175,7 @@ title: Webhookの修正計画の言語パッケージのフィールド
 | `commit_sha` | string | 取得元として記録したコミットのSHA | 省略 |
 | `files` | objectの配列 | [取得したファイル](#language-source-file-fields)の一覧 | 省略 |
 | `absent` | stringの配列 | 入力の確認時に探したものの、存在しなかったファイルのリポジトリ内パス | 省略 |
-| `trees` | objectの配列 | Rustのメンバーを`*`で集めたディレクトリのパス（`path`）と計画時のGitツリーのSHA（`sha`） | 省略 |
+| `trees` | objectの配列 | Rustワークスペース内のパッケージを`*`で集めたディレクトリのパス（`path`）と計画時のGitツリーのSHA（`sha`） | 省略 |
 | `origin` | string | 取得元の設定の由来 | `""` |
 | `confidence` | string | 稼働イメージと取得元の対応付けの根拠 | `""` |
 
@@ -305,13 +305,15 @@ Webhookを受け取るプログラムでは、種類・名前・版が同じ要�
 | `ecosystem` | string | 稼働イメージのスキャンで報告されたパッケージの種類 | — |
 | `installed` | string | 稼働イメージで検出したパッケージの版 | — |
 | `selection_lower_bound` | string | 更新候補の選定を始める修正版の下限 | 省略 |
-| `adopted_version` | string | 更新後の依存ファイルにある対象パッケージの最も低い版 | 省略 |
+| `adopted_version` | string | 更新後の依存ファイルにある対象パッケージの最も低い版（Rustは対象の稼働版に対応する採用版） | 省略 |
 | `relation` | string | プロジェクトから見た依存関係の区分 | 判定できなければ省略 |
 | `action` | string | パッケージごとの[処理値](remediation-reason-codes.md#action-values) | 省略 |
 | `reason` | string | パッケージの処理の[理由コード](remediation-reason-codes.md#reason-codes) | 省略 |
 | `detail` | string | 処理や理由を補足する説明文 | 省略 |
 | `left_out` | boolean | 計画した更新から除外された場合に`true`になる | 省略 |
-| `through` | stringの配列 | 修正版に上げるために、あわせて更新した依存元の名前 | 省略 |
+| `through` | stringの配列 | あわせて更新した依存元（Rustでは対象への経路で動いた直接依存の`名前@更新前の版`） | 省略 |
+| `removed` | boolean | Rustの対象の系が依存から外れた場合に`true`になり、`adopted_version`を省略する | 省略 |
+| `cargo_holds` | objectの配列 | [修正版への更新を止めた依存元の指定](#language-cargo-holds) | 省略 |
 | `maven_bom` | object | 目標版に届く[BOMの案内](#language-maven-bom) | 該当する案内がなければ省略 |
 | `fix_hint` | object | [修正版に上げられないときの案内](#language-fix-hint) | 該当する案内がなければ省略 |
 | `occurrence_count` | integer | 一覧を省略する前の依存ファイル内の出現箇所の件数 | `0` |
@@ -370,14 +372,14 @@ Slackのパッケージ更新候補で、`→`の右に出る版とフィール�
 | `dependency_update_candidate` | 更新目標 | `packages[].selection_lower_bound` |
 | `pr_candidate` | 採用版 | `packages[].adopted_version` |
 
-PRがある場合の「更新」は、PRに記録された採用版を表示します。
+PRがある場合の「更新」は、PRに記録された採用版を表示します。Rustで`removed`が`true`なら「使わなくなる」と表示します。
 
 `mkdirp`の更新で`minimist`を修正版に上げる例では、`minimist`の`through`は`["mkdirp"]`です。
-直接依存の版が変わらない場合は、途中で更新した依存元のうち、プロジェクトに最も近いものを載せます。
+Rust以外で直接依存の版が変わらない場合は、途中で更新した依存元のうち、プロジェクトに最も近いものを載せます。
 
 次のフィールドには補足があります。
 
-- `through`
+- Rust以外の`through`
     - 再解決全体で求めた共通の一覧を、更新を妨げられていた各パッケージに設定する
     - 個々のパッケージの依存経路に絞らないため、ほかの対象の依存元も含む場合がある
 
@@ -513,6 +515,20 @@ Rustの検出元にはTrivyの`rustbinary`または`cargo`が入り、パッケ�
 }
 ```
 
+### 修正版への更新を止めた依存元の指定 {#language-cargo-holds}
+
+`language_items[].packages[].cargo_holds[]`のフィールドは次のとおりです。
+`cargo_holds[]`は、`cargo_fix_held_by_dependents`で外した候補の修正版を許さない依存元の指定を示し、現在はRustの項目だけに出ます。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `name` | string | 対象のcrate名 | — |
+| `from` | string | 対象の稼働版 | — |
+| `fix` | string | 依存元の指定が許さない目標版 | — |
+| `parent` | string | 直接の依存元のcrate名 | — |
+| `parent_version` | string | 依存元の更新前の版 | — |
+| `req` | string | 依存元の要求（例は`=3.7.1`） | — |
+
 ### BOMの案内 {#language-maven-bom}
 
 `language_items[].packages[].maven_bom`のフィールドは次のとおりです。
@@ -547,8 +563,9 @@ Rustの検出元にはTrivyの`rustbinary`または`cargo`が入り、パッケ�
 | `held_by` | objectの配列 | 対象の更新を妨げる、または対象を要求する[依存元](#language-fix-holder-fields)の一覧 | 省略 |
 | `releases` | objectの配列 | 依存元や版を決めるPOMの[公開版の情報](#language-fix-hint-releases) | 省略 |
 | `go_line` | object | 更新に必要な[Goの版と、その版を要求するモジュール](#language-go-line-fields) | 省略 |
-| `fix` | object | [別のメジャー版や互換でない系列の修正版](#language-fix-release-fields)の情報 | 省略 |
-| `advisories` | objectの配列 | Rustで共通の修正版を選べない場合の勧告ごとの識別子（`vuln_id`）と修正版（`version`） | 省略 |
+| `fix` | object | [別のメジャー版やほかの系の修正版](#language-fix-release-fields)の情報 | 省略 |
+| `cargo_trial` | object | [直接依存の版を上げた試行の結果](#language-cargo-trial) | 省略 |
+| `advisories` | objectの配列 | Rustで共通の修正版を選べない場合の脆弱性ごとの識別子（`vuln_id`）と修正版（`version`） | 省略 |
 | `direct` | boolean | プロジェクト自身による対象パッケージの直接の要求を確認した場合に`true`になる | 省略 |
 | `decided_by` | object | 対象の版を決める[プロジェクト外のPOM](#language-fix-decider-fields) | 省略 |
 | `configuration` | string | Gradleで対象が目標版より低い版に残った構成名 | 省略 |
@@ -565,7 +582,7 @@ Rustの検出元にはTrivyの`rustbinary`または`cargo`が入り、パッケ�
 | `gradle_version_source_unsupported` | プロジェクトのファイルで版を決めている箇所を、自動では書き換えられない |
 | `maven_release_not_found` | 更新に使える版がMaven Centralにない |
 | `maven_fix_in_other_major` | 修正版が別のメジャー版にしかない |
-| `cargo_fix_in_other_series` | 稼働版と互換でない系列にしか修正版がない |
+| `cargo_fix_in_other_series` | 対象脆弱性のいずれかで、稼働版より新しい修正版がほかの系にしか記載されていない |
 | `target_not_updated` | 更新しても目標の版に上がらなかった |
 
 `target_not_updated`に`fix_hint`を付けるのは、MavenとGradleの場合だけです。
@@ -581,6 +598,34 @@ Rustの検出元にはTrivyの`rustbinary`または`cargo`が入り、パッケ�
     - Gradleの`target_not_updated`では、`held_by`に載せる依存元がなく、対象の構成が対象を直接宣言する場合に`true`になる
 - `configuration`
     - Gradleの`target_not_updated`で付与し、依存元も直接宣言も確認できなければ省略する
+
+#### 直接依存の版を上げた試行の結果 {#language-cargo-trial}
+
+`language_items[].packages[].fix_hint.cargo_trial`は、[試行](remediation-cargo-logic.md#cargo-other-series-trials)で判定できた上げ方と結果を示します。
+現在はRustの項目だけに出ます。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `outcome` | string | 同名のcrates.ioの版が残らなければ`gone`、残った版で対象脆弱性が検出されれば`not_fixed`、どの版でも検出されなければ`fixed` | — |
+| `rust_version` | string | 依存を解決したRustの版 | — |
+| `raised` | objectの配列 | 上げた直接依存の`name`・元の版`from`・cargoが選んだ版`to` | 省略 |
+| `rewritten` | objectの配列 | 要求を書き換えた`Cargo.toml`の`file`・表`table`・キー`key`・元の要求`from`・試した要求`to` | 省略 |
+| `unlock` | stringの配列 | `cargo update -p`に指定した`名前@元の版` | — |
+| `not_raised` | objectの配列 | 上げられなかった直接依存の`name`・`version`・`reason` | 省略 |
+| `holders` | objectの配列 | 残った脆弱なcrateの`name`・`version`と、その版を使う`parent`・`parent_version` | 省略 |
+| `workspace_package_remains` | boolean | `gone`で対象と同名のパッケージがワークスペースに残る場合は`true` | 省略 |
+| `not_fixed_together` | boolean | 同じ単位の案内を同時に試すとこの対象に所見が残った場合は`true` | 省略 |
+
+`holders[].parent`は脆弱な版を直接使うcrateで、[ワークスペースに属するパッケージ（メンバー）](remediation-cargo-logic.md#cargo-package-selection)なら`member: true`を示します。
+`parent`がメンバーでもどのメンバーの直接依存でもない場合だけ、`via`はメンバーから`parent`までの経路上でそのメンバーが直接使うcrateを`名前@版`の配列で示します。
+
+`not_raised[].reason`の値は次のとおりです。
+
+| 値 | 意味 |
+| --- | --- |
+| `no_newer_release` | 取り下げられていない新しい正式版がない |
+| `no_newer_release_with_features` | 新しい正式版のうち、取り下げられず要求された機能を備えた版がない |
+| `declaration_not_rewritable` | 対応する宣言を特定できないか、要求を書き換えられない |
 
 #### 対象を要求する依存元 {#language-fix-holder-fields}
 
@@ -624,7 +669,7 @@ Maven・Gradleの`held_by`は最大5件で、pip・Goにはこの5件の制限�
 - `to`
     - 更新対象の版であり、必要なGoの版を宣言したモジュールの`version`とは異なる場合がある
 
-#### 別のメジャー版や互換でない系列の修正版 {#language-fix-release-fields}
+#### 別のメジャー版やほかの系の修正版 {#language-fix-release-fields}
 
 `language_items[].packages[].fix_hint.fix`のフィールドは次のとおりです。
 
@@ -639,7 +684,7 @@ Maven・Gradleの`held_by`は最大5件で、pip・Goにはこの5件の制限�
 | Goの`fix_in_other_major_version` | 脆弱性情報が示す、別のメジャー版の修正版 |
 | Maven・Gradleの`maven_fix_in_other_major` | 脆弱性情報が示す、稼働版と異なるメジャー版の正式な修正版 |
 | Maven・Gradleの`maven_release_not_found` | Maven Centralの公開版のうち、目標版以上で、稼働版と異なるメジャー版の正式な修正版 |
-| Rustの`cargo_fix_in_other_series` | 勧告が示す、稼働版と互換でない系列の修正版 |
+| Rustの`cargo_fix_in_other_series` | 脆弱性情報に載っている版から選んだ[ほかの系の修正版](remediation-cargo-logic.md#cargo-target-versions) |
 
 Maven・Gradleの`maven_release_not_found`では、稼働版と同じ系統の版を使います。
 `maven_fix_in_other_major`では、稼働版と同じ系統、または系統の指定がない版を使います。

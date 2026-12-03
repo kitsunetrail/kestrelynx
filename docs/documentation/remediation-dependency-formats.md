@@ -427,7 +427,7 @@ See [Gradle package selection](remediation-gradle-logic.md#gradle-package-select
 ## Rust dependency files {#cargo-inputs}
 
 Set `dependencies.directory` to the root of a standalone package or workspace.
-The root must contain `Cargo.toml` and `Cargo.lock`, and each package in the workspace (member) must have a `Cargo.toml`.
+The root must contain `Cargo.toml` and `Cargo.lock`, and each package in the workspace (member) must have a `Cargo.toml`. The following forms are supported.
 
 | Input | Supported form |
 | --- | --- |
@@ -436,6 +436,8 @@ The root must contain `Cargo.toml` and `Cargo.lock`, and each package in the wor
 | `workspace.exclude` and `workspace.default-members` | Literal paths to exclude or use as default members |
 | Path dependencies | Packages within the workspace that are not excluded become implicit members |
 | Inheritance | Members can inherit dependency declarations with `workspace = true` and the version and `rust-version` from `[workspace.package]` |
+| `autobins`, `autoexamples`, `autotests`, `autobenches`, and `autolib` in `[package]` | Omitted or boolean (explicit build targets are still handled when `false` disables automatic discovery) |
+| Build targets | `[lib]`, `[[bin]]`, `[[example]]`, `[[test]]`, and `[[bench]]` can specify a path, and targets specifying only a name use Cargo’s default location |
 | `patch` in `Cargo.toml` | `patch = {}` and an empty `[patch.crates-io]` are treated as if `patch` were absent |
 | `.cargo/config.toml` or `.cargo/config` in the root or any ancestor | Only the settings listed below |
 
@@ -467,7 +469,11 @@ The following inputs require manual handling.
 | An ancestor’s `Cargo.toml` contains `[workspace]`, or `package.workspace` specifies a different root | `workspace_unsupported` |
 | A path dependency points outside the workspace or to an excluded path, or a package without a workspace has a path dependency | `workspace_unsupported` |
 | A member and a crates.io crate have the same name and version | `dependency_file_unusable` |
-| `Cargo.lock` contains multiple versions with the same name, source, and compatible series | `unparsable_source` |
+| One of the automatic discovery settings above in `[package]` has a non-boolean value such as the string `"false"` | `cargo_manifest_unsupported` |
+| A build target table has the wrong form, or an explicit `path` is empty or is not a string | `cargo_manifest_unsupported` |
+| An explicit build target path points outside the workspace | `workspace_unsupported` |
+| The commit lacks the file named by a build target’s explicit `path`, or that file or an intervening directory is a symbolic link | `dependency_files_not_found` for a missing file, `dependency_file_unusable` for a link |
+| `Cargo.lock` contains multiple versions with the same name and source in the [same series](remediation-cargo-logic.md#cargo-target-versions) | `unparsable_source` |
 | A member pattern is unsupported, such as `**`, or there are more than 64 member packages | `workspace_unsupported` |
 | A manifest uses legacy syntax such as `[dev_dependencies]` or `[build_dependencies]`, or a dependency declaration cannot be read | `cargo_manifest_unsupported` |
 

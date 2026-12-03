@@ -286,7 +286,7 @@ These codes describe whether dependency declaration files, such as `package.json
 | `gradle_build_unsupported` | Dependency declarations or execution settings cannot be read because the build uses multiple projects or unsupported statements or arguments, such as `apply from` or dynamic versions | [Build script forms](remediation-dependency-formats.md#gradle-build-forms) |
 | `gradle_locking_unenforced` | The build is not configured to enforce the lockfile exactly, with lockMode `STRICT` and all configurations locked | [Gradle dependency files](remediation-dependency-formats.md#gradle-inputs) |
 | `gradle_plugin_unsupported` | The build uses a plugin or version that is not allowed | [Allowed plugins](remediation-dependency-formats.md#gradle-plugins) |
-| `rust_binary_not_from_source` | The binary’s package list cannot be matched, or an embedded crate cannot be reached from the matching member | [Rust candidate selection](remediation-cargo-logic.md#cargo-package-selection) |
+| `rust_binary_not_from_source` | The binary’s package list cannot be matched, or an embedded crate cannot be reached from the package matching the binary’s root | [Rust candidate selection](remediation-cargo-logic.md#cargo-package-selection) |
 | `cargo_manifest_unsupported` | `Cargo.toml` uses unsupported syntax | [Rust dependency files](remediation-dependency-formats.md#cargo-inputs) |
 | `workspace_unsupported` | The project has an unsupported npm, pnpm, uv, or Rust workspace layout, or Go `go.work` or `vendor` | [npm dependency files](remediation-dependency-formats.md#npm-inputs) · [pnpm dependency files](remediation-dependency-formats.md#pnpm-inputs) · [uv dependency files](remediation-dependency-formats.md#uv-inputs) · [Go dependency files](remediation-dependency-formats.md#go-inputs) · [Rust dependency files](remediation-dependency-formats.md#cargo-inputs) |
 | `workspace_settings_unsupported` | The workspace settings file contains unsupported settings | — |
@@ -309,7 +309,7 @@ These codes describe matching installed versions against dependency files and ch
 | `forced_by_override` | An override pins the package version | — |
 | `marker_not_evaluated` | The dependency's environment marker has not been evaluated | — |
 | `invalid_marker` | The dependency's environment marker is invalid | — |
-| `multiple_versions` | Multiple versions or occurrences of the same package cannot be handled as one update | — |
+| `multiple_versions` | Multiple versions or occurrences of the same package cannot be handled as one update | [Rust updates that introduce another version of the same name](remediation-update-reason-codes.md#update-cargo-reasons) |
 | `unparsable_version` | The package version cannot be parsed | — |
 
 Packages in global `node_modules` are displayed differently by notification destination.

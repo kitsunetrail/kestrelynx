@@ -1,0 +1,10 @@
+[package]
+name = "pb"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+protobuf = "3.4"
+
+[build-dependencies]
+protobuf-codegen = "3.4"

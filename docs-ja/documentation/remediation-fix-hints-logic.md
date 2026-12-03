@@ -66,8 +66,11 @@ pomはMavenの依存や設定を記述するファイルで、プロジェクト
 
 ### Rust
 
-`cargo_fix_in_other_series`では、稼働イメージの勧告が挙げる修正版を比較し、共通の版を案内できるかを計画時に判定します。
-案内のためにcrates.ioの公開版を追加で問い合わせることはありません（[crateの目標版](remediation-cargo-logic.md#cargo-target-versions)）。
+`cargo_fix_in_other_series`では、そのcrateの稼働版について対象脆弱性ごとに報告された修正版を比較し、共通の修正版を案内できるかを計画時に判定します。
+[対象脆弱性に共通する修正版か脆弱性ごとの修正版](remediation-cargo-logic.md#cargo-target-versions)が分かり、`Cargo.lock`でプロジェクト内のどのパッケージも対象crateの稼働版を直接使っていない場合、そのcrateを持ち込む直接依存の版を上げる方法を試します。
+
+試行ではcrates.ioの索引から要求する機能を備えた直接依存の版を選び、作業用コンテナで依存を解決し直し、Trivyで対象名の全版を調べます。
+結果を判定できれば、通知では修正版の案内の次の行に結果を示し、判定できなければ修正版の案内だけを示します（[試行の手順と上限](remediation-cargo-logic.md#cargo-other-series-trials)）。
 
 ## npm・pnpm・uv・pipで確認する公開版と判定 {#fix-hints-dependent-lookup}
 
@@ -237,6 +240,8 @@ Maven・Gradleの`maven_release_not_found`では、対象パッケージ自身�
 | pip | PyPIの公開版と`requires_dist` | 1項目あたり3件 | 依存元ごとに最新1版 | — | 1項目あたり合計30秒 |
 | Goの別メジャー版の案内 | GitHubの`go.mod`・`go.sum`とGoモジュールプロキシの`@latest`・`go.mod` | 1項目あたり3件 | 依存元ごとに最新1版 | プロキシの`go.mod`を1項目あたり200件 | 1項目あたり合計30秒 |
 | Maven・Gradle | Maven Centralの版の一覧とpom・親pom・取り込むBOM | 依存元について1項目あたり3件 | 依存元または版を決めるpomごとに最大2版 | 対象パッケージあたり12件 | 1項目あたり合計30秒 |
+
+Rustの試行は別枠で、[索引の照会と試行回数の上限](remediation-cargo-logic.md#cargo-other-series-trials)を使います。
 
 対象パッケージの名前と、依存元の名前・現在の版で1組と数えます。
 依存元の公開版を2つ確認しても、組み合わせは1件です。

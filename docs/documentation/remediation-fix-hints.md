@@ -55,7 +55,7 @@ Use the wording in your “Needs a decision” line and the package manager you 
 | `has its fixes only in another major version (…)` | Maven and Gradle | [Fixes available only in another major version](#fix-hints-maven-other-major) |
 | `the version is decided by the parent pom …`, `the version is decided by the BOM …`, or `the version is decided by the BOM of Spring Boot …` | Maven and Gradle | [When a parent pom or BOM decides the version](#fix-hints-version-source) |
 | `the dependent … uses …` or `… declares … directly` | Maven and Gradle | [Dependent package blockers](#fix-hints-held-by) |
-| `tokio 1.18.0 has its fixes only in a series not compatible with it (2.0.1)` | Rust | [Rust](#fix-hints-cargo) |
+| `per the vulnerability data, newer versions in the 1 series do not fix tokio 1.18.0 (fixed version: 2.0.1)` | Rust | [Rust](#fix-hints-cargo) |
 | `the cause could not be determined` | All | [Packages left out of a PR](remediation-update-results.md#partial-pull-requests) |
 
 ## npm, pnpm, uv, and pip {#fix-hints-dependents}
@@ -331,18 +331,41 @@ You decide whether to move to the other major version.
 
 ## Rust {#fix-hints-cargo}
 
-When fixed versions exist only in series incompatible with the running version, an automatic `Cargo.lock` update cannot apply the fix.
-In this example, the hint identifies `2.0.1` as a candidate that fixes all target vulnerabilities.
+This hint applies when at least one target vulnerability has newer fixes only in [other series](remediation-cargo-logic.md#cargo-target-versions).
+For example, with a dependency requirement of `0.21`, `cargo update` can raise `0.21.12` only within `0.21.x`, so moving to a version in another series such as `0.23.46` requires changing the requirement in `Cargo.toml`.
+
+If KestreLynx can select a common fix from the vulnerability data, the “Needs a decision” line in Slack and email shows that version.
+If KestreLynx cannot select a common fix but can select a fix in another series for each target vulnerability, the line lists up to three vulnerabilities with their fixed versions and gives the count of any others.
 
 ```text
-tokio 1.18.0 has its fixes only in a series not compatible with it (2.0.1)
+Needs a decision: per the vulnerability data, newer versions in the 1 series do not fix tokio 1.18.0 (fixed version: 2.0.1)
+Needs a decision: per the vulnerability data, newer versions in the 0.0.4 series do not fix ml-dsa 0.0.4 (fixed version of each vulnerability: CVE-2026-22705 0.1.0-rc.3, CVE-2026-24850 0.1.0-rc.4, GHSA-h37v-hp6w-2pp8 0.1.0-rc.5)
 ```
 
-When KestreLynx cannot select a common fixed version, the hint pairs each advisory with its fix.
+If `Cargo.lock` shows that no package in the project directly uses the running version of the target crate, KestreLynx tries raising the direct dependencies that bring it in.
 
 ```text
-ml-dsa 0.0.4 has its fixes only in series not compatible with it, and no one release is known to fix every advisory (CVE-2026-22705 0.1.0-rc.3, CVE-2026-24850 0.1.0-rc.4, GHSA-h37v-hp6w-2pp8 0.1.0-rc.5)
+Needs a decision: per the vulnerability data, newer versions in the 0.21 series do not fix rustls 0.21.12 (fixed version: 0.23.46)
+  • with graphql_client raised to 0.16.1, reqwest raised to 0.12.28 in Cargo.toml, the cargo update below brings in a fixed rustls (resolution checked with the cargo of Rust 1.100.0)
+    cargo update -p graphql_client@0.11.0 -p reqwest@0.11.27 -p rustls@0.21.12
 ```
+
+If the trial brings in a fixed version or drops the target crate from the dependencies, the line after the hint shows the command to run.
+Long commands continue on the next line after a trailing `\`.
+
+| Display | Meaning |
+| --- | --- |
+| `brings in a fixed …` | After resolution with the command shown, no remaining crates.io version of the same name had a target finding |
+| `drops …` | The target crate dropped out of the dependencies |
+| `drops … of crates.io` | The crates.io crate dropped out, and a package of the same name remained in the workspace |
+| `with … in Cargo.toml, a vulnerable version is still used` or `after unlocking the dependencies, a vulnerable version is still used` | A crates.io version of the same name still had a target finding after the trial |
+| `with all of the raises above at once, a vulnerable version of … is still used (tried with the cargo of Rust …)` | A target finding cleared in the individual trial but appeared in a same-name crates.io version in the combined trial (the version shown is the original running version) |
+| `(protobuf-codegen 3.7.1 requires protobuf =3.7.1)` | The candidate was left out because the dependent’s requirement excludes the fix |
+
+KestreLynx omits the trial result line if a limit on attempts or time prevents completion, or if dependency resolution or scanning leaves the result unknown.
+Only the [webhook trial result](webhook-remediation-language-reference.md#language-cargo-trial) records the old and new requirements and the outcome code (`fixed`, `gone`, or `not_fixed`).
+
+See [Trials for crates with fixes only in other series](remediation-cargo-logic.md#cargo-other-series-trials) for when trial results appear in the remediation plan lines.
 
 ## What the hints do not check {#fix-hints-scope}
 

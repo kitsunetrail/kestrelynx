@@ -270,7 +270,7 @@ KestreLynxは、更新に必要な版や依存関係、更新結果を確認す�
 | Go | `sum.golang.org` | モジュールのzipと`go.mod`のハッシュ | 更新結果を照合し、`go.sum`を補完 |
 | Maven | `repo.maven.apache.org` | 公開版一覧、親・BOM・依存のPOM | 版の出所、依存の要求、更新前後の解決結果を確認 |
 | Gradle | `repo.maven.apache.org` | 公開版一覧とPOM | 公開版、BOMのプロパティ、追加・変更したパッケージの識別情報を確認 |
-| Rust | `index.crates.io` | 公開版、取り下げの有無、チェックサム、依存の要求、必要なRustの版 | 目標版の選定と更新結果の照合 |
+| Rust | `index.crates.io` | 公開版、取り下げの有無、チェックサム、依存の要求、必要なRustの版、crateが提供する機能 | 目標版の選定、依存元の要求と更新結果の照合、[案内の試行](remediation-cargo-logic.md#cargo-other-series-trials) |
 
 取得条件と、取得した情報の用途には次の補足があります。
 

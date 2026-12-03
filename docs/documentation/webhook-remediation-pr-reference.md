@@ -235,6 +235,7 @@ Its fields are as follows.
 | `location` | string | Edit location or location within a dependency file to which the fix target belongs | — |
 | `vuln_id` | string | ID of the vulnerability resolved | — |
 | `package` | string | Name of the package to fix | — |
+| `version` | string | Running version for a Rust finding, distinguishing versions even for the same vulnerability on the same crate | omitted |
 | `ecosystem` | string | Type of the package to fix, as described in [Packages](webhook-reference.md#package-fields) | omitted |
 
 The following fields have additional notes.
@@ -382,9 +383,10 @@ Its fields are as follows.
 | `ecosystem` | string | Type of the package to update, as described in [Packages](webhook-reference.md#package-fields) | — |
 | `relation` | string | Dependency relationship classification from the project's perspective | omitted |
 | `from` | string | Running version of the package to update | — |
-| `to` | string | Update version adopted by the PR | — |
+| `to` | string | Update version adopted by the PR | `""` if `removed` is true |
 | `major` | boolean | Whether the change from `from` to `to` is a major version change | omitted when `false` |
-| `through` | array of strings | Names of direct dependencies updated along with this package to enable its update | omitted |
+| `through` | array of strings | Dependents updated along with the target | omitted |
+| `removed` | boolean | `true` if the Rust target was removed from the dependencies | omitted |
 
 `relation` uses the following values.
 
@@ -402,7 +404,9 @@ The following fields have additional notes.
     - Also `true` for minor version changes in `0.x`
     - Also omitted when versions cannot be parsed and compared, so do not judge the safety of a change from omission alone
 - `through`
-    - Check the entry with the same name in `pull_requests[].language.chain[]` for the versions before and after the update
+    - For Rust, match the name and original version of each updated direct dependency, such as `tempfile@3.3.0`, to `name` and `from` in `pull_requests[].language.chain[]` to find the updated version.
+    - For npm, pnpm, and uv, match updated direct dependencies by `name` in `chain[]`.
+    - If none of those direct dependencies moved, `through` can name the updated dependent closest to the project, which may have no matching `chain[]` entry.
 
 ### Version specification changes in dependency files {#pr-language-edit-fields}
 
@@ -471,7 +475,9 @@ See [Re-resolution check conditions](remediation-reresolution-logic.md#dependent
 
 ### Packages excluded from the PR update {#pr-language-remaining-fields}
 
-Each element of `pull_requests[].language.remaining[]` represents one package planned for update but excluded from the PR update.
+Each element of `pull_requests[].language.remaining[]` represents one package the PR does not fix.
+For Rust, this also includes crates that still require manual handling under `cargo_fix_in_other_series` if `Cargo.lock` shows that no package in the project directly uses the running version of the crate and the hint gives a common fix for the target vulnerabilities or a fix for each vulnerability.
+
 Its fields are as follows.
 
 | Field | Type | Meaning | When there is no value |
@@ -483,15 +489,18 @@ Its fields are as follows.
 | `target` | string | Planned lower bound for the update version | `""` |
 | `reason` | string | Reason for exclusion from the update from [Reason codes](remediation-reason-codes.md#reason-codes) | — |
 | `detail` | string | Explanatory text supplementing the exclusion reason | omitted |
+| `planned` | boolean | `true` for a Rust crate carried over from the plan under the conditions above | omitted |
+| `cargo_holds` | array of objects | [Dependent versions and requirements](webhook-remediation-language-reference.md#language-cargo-holds) that blocked the update to a fixed version | omitted |
 | `maven_bom` | object | [BOM information for excluded packages](#pr-language-bom-fields) identifying a version that reaches the update lower bound | omitted |
 
 In a cycle matched to an existing PR, exclusion information is supplemented from `pull_requests[].language.remaining[]`.
-The destination is the element of `language_items[].packages[]` with the same name and package type.
+The destination is the element of `language_items[].packages[]` with the same name and package type, and for Rust the running version must also match.
 
 Packages with the reason `global_node_modules` are excluded from this supplementation.
 Supplementation occurs even when `language_items[].update_executed` and `language_items[].post_update_check_executed` are `false`.
 
-The destination fields and their values are as follows.
+For Rust, if `planned` is `true`, the plan retains manual handling and the `fix_hint`, leaves `left_out` unset, and fills in only a missing `detail`.
+In other cases, the destination fields and their values are as follows.
 
 | Field | Value supplied |
 | --- | --- |
@@ -500,6 +509,7 @@ The destination fields and their values are as follows.
 | `language_items[].packages[].reason` | Exclusion reason |
 | `language_items[].packages[].detail` | Explanatory text, when available |
 | `language_items[].packages[].maven_bom` | Applicable BOM information, when available |
+| `language_items[].packages[].cargo_holds` | List of applicable requirements from dependents, when available |
 
 See [Partial PRs](remediation-update-results.md#partial-pull-requests) for interpreting partial updates.
 

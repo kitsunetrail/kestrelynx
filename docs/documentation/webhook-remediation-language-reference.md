@@ -175,7 +175,7 @@ The fields in `language_items[].source` are listed below.
 | `commit_sha` | string | Commit SHA recorded as the source | omitted |
 | `files` | array of objects | List of [Retrieved files](#language-source-file-fields) | omitted |
 | `absent` | array of strings | Repository paths of files that were looked for when checking inputs but did not exist | omitted |
-| `trees` | array of objects | Path (`path`) and Git tree SHA at planning time (`sha`) for each directory where `*` matched Rust workspace members | omitted |
+| `trees` | array of objects | Path (`path`) and Git tree SHA at planning time (`sha`) for each directory where `*` matched packages in the Rust workspace | omitted |
 | `origin` | string | Origin of the source configuration | `""` |
 | `confidence` | string | Basis for mapping the running image to the source | `""` |
 
@@ -305,13 +305,15 @@ The fields in each element of `language_items[].packages[]` are listed below.
 | `ecosystem` | string | Package type reported by the running image scan | — |
 | `installed` | string | Package version detected in the running image | — |
 | `selection_lower_bound` | string | Fixed-version lower bound from which update candidate selection starts | omitted |
-| `adopted_version` | string | Lowest target package version in the updated dependency files | omitted |
+| `adopted_version` | string | Lowest target package version in the updated dependency files (for Rust, the adopted version corresponding to the target’s running version) | omitted |
 | `relation` | string | Dependency relationship from the project's perspective | omitted when undetermined |
 | `action` | string | Per-package action from [Package action values](remediation-reason-codes.md#action-values) | omitted |
 | `reason` | string | Code for the package action, as defined in [Reason codes](remediation-reason-codes.md#reason-codes) | omitted |
 | `detail` | string | Additional explanation of the action or reason | omitted |
 | `left_out` | boolean | `true` when excluded from the planned update | omitted |
-| `through` | array of strings | Names of dependent packages updated along with the target to reach a fixed version | omitted |
+| `through` | array of strings | Dependents updated along with the target (for Rust, `name@original-version` of each direct dependency that changed on a path to the target) | omitted |
+| `removed` | boolean | `true` if the Rust target’s series was removed from the dependencies, in which case `adopted_version` is omitted | omitted |
+| `cargo_holds` | array of objects | [Requirements from dependent crates that blocked the update to a fixed version](#language-cargo-holds) | omitted |
 | `maven_bom` | object | [BOM guidance](#language-maven-bom) for reaching the target version | omitted when no applicable guidance is available |
 | `fix_hint` | object | [Hints when a package cannot reach its fix](#language-fix-hint) | omitted when no applicable hints are available |
 | `occurrence_count` | integer | Number of occurrences in dependency files before list truncation | `0` |
@@ -370,14 +372,14 @@ For package update candidates in Slack, the version to the right of `→` maps t
 | `dependency_update_candidate` | Update target version | `packages[].selection_lower_bound` |
 | `pr_candidate` | Adopted version | `packages[].adopted_version` |
 
-When a PR exists, “Update” shows the adopted versions recorded in the PR.
+When a PR exists, “Update” shows the adopted versions recorded in the PR. For Rust, it shows “is no longer used” if `removed` is `true`.
 
 In the example where updating `mkdirp` brings `minimist` to a fixed version, `through` for `minimist` is `["mkdirp"]`.
-If direct dependency versions stay unchanged, it lists the updated intermediate dependent package closest to the project.
+Outside Rust, if direct dependency versions stay unchanged, it lists the updated intermediate dependent package closest to the project.
 
 The following fields have additional notes.
 
-- `through`
+- `through` outside Rust
     - The common list determined for the entire re-resolution is assigned to each package whose update was blocked
     - It is not restricted to each package's dependency paths and may include dependents of other targets
 
@@ -513,6 +515,20 @@ The following example extracts occurrences, vulnerabilities, and finding origins
 }
 ```
 
+### Requirements from dependent crates that blocked the update to a fixed version {#language-cargo-holds}
+
+The fields in `language_items[].packages[].cargo_holds[]` are listed below.
+`cargo_holds[]` lists the dependents’ requirements that exclude the fixed version of a candidate left out with `cargo_fix_held_by_dependents` and currently appears only in Rust items.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `name` | string | Target crate name | — |
+| `from` | string | Target’s running version | — |
+| `fix` | string | Target version excluded by the dependent’s requirement | — |
+| `parent` | string | Name of the direct dependent crate | — |
+| `parent_version` | string | Dependent’s version before the update | — |
+| `req` | string | Dependent’s requirement, for example `=3.7.1` | — |
+
 ### BOM guidance {#language-maven-bom}
 
 The fields in `language_items[].packages[].maven_bom` are listed below.
@@ -547,8 +563,9 @@ The fields in `language_items[].packages[].fix_hint` are listed below.
 | `held_by` | array of objects | [Dependents requiring the target](#language-fix-holder-fields) that block its update or require it | omitted |
 | `releases` | array of objects | [Published release information for dependents](#language-fix-hint-releases) or POMs deciding the version | omitted |
 | `go_line` | object | [Go version required for the update](#language-go-line-fields) and the module requiring it | omitted |
-| `fix` | object | Information about a [fixed release in another major version or an incompatible series](#language-fix-release-fields) | omitted |
-| `advisories` | array of objects | Each advisory’s ID (`vuln_id`) and fixed version (`version`) when no common fixed version can be selected for Rust | omitted |
+| `fix` | object | Information about a [fixed release in another major version or another series](#language-fix-release-fields) | omitted |
+| `cargo_trial` | object | [Results of trials that upgraded direct dependencies](#language-cargo-trial) | omitted |
+| `advisories` | array of objects | Each vulnerability’s ID (`vuln_id`) and fixed version (`version`) when no common fixed version can be selected for Rust | omitted |
 | `direct` | boolean | `true` when the project's own direct requirement for the target package was confirmed | omitted |
 | `decided_by` | object | External [POM deciding the target version](#language-fix-decider-fields) | omitted |
 | `configuration` | string | Gradle configuration where the target remained below its target version | omitted |
@@ -565,7 +582,7 @@ The `reason` values eligible for `fix_hint` are listed below.
 | `gradle_version_source_unsupported` | The place in the project's files that determines the version cannot be rewritten automatically |
 | `maven_release_not_found` | Maven Central has no release the update can use |
 | `maven_fix_in_other_major` | The fix is only in another major version |
-| `cargo_fix_in_other_series` | Fixes are available only in a series incompatible with the running version |
+| `cargo_fix_in_other_series` | For at least one target vulnerability, the listed fixes newer than the running version are all in other series |
 | `target_not_updated` | The package did not reach the target version after the update |
 
 `target_not_updated` is eligible for `fix_hint` only for Maven and Gradle.
@@ -581,6 +598,34 @@ The following fields have additional notes.
     - For Gradle `target_not_updated`, `true` when there are no dependents to list in `held_by` and the target configuration declares the target directly
 - `configuration`
     - Included for Gradle `target_not_updated`, and omitted when neither a dependent nor a direct declaration can be confirmed
+
+#### Results of trials that upgraded direct dependencies {#language-cargo-trial}
+
+`language_items[].packages[].fix_hint.cargo_trial` shows the changes tried and the result when the [trial](remediation-cargo-logic.md#cargo-other-series-trials) reached a conclusion.
+It currently appears only in Rust items.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `outcome` | string | `gone` if no crates.io version of the same name remains, `not_fixed` if Trivy detects a target vulnerability in any remaining version, or `fixed` if it detects none in the remaining versions | — |
+| `rust_version` | string | Rust version used to resolve the dependencies | — |
+| `raised` | array of objects | `name`, original version (`from`), and version selected by Cargo (`to`) of each direct dependency raised | omitted |
+| `rewritten` | array of objects | `Cargo.toml` file (`file`), table (`table`), key (`key`), original requirement (`from`), and requirement tried (`to`) for each rewrite | omitted |
+| `unlock` | array of strings | `name@original-version` specifications passed to `cargo update -p` | — |
+| `not_raised` | array of objects | `name`, `version`, and `reason` for each direct dependency that could not be raised | omitted |
+| `holders` | array of objects | `name` and `version` of each remaining vulnerable crate and the `parent` and `parent_version` that use it | omitted |
+| `workspace_package_remains` | boolean | `true` for `gone` when a package with the target’s name remains in the workspace | omitted |
+| `not_fixed_together` | boolean | `true` if trying the hints for the same unit together left a finding for this target | omitted |
+
+`holders[].parent` names the crate that directly depends on the vulnerable version, and its entry shows `member: true` if that crate is a [package in the workspace (a member)](remediation-cargo-logic.md#cargo-package-selection).
+`via` lists each member’s direct dependencies on paths to `parent` as `name@version` strings only when `parent` is neither a member nor a direct dependency of any member.
+
+The values of `not_raised[].reason` are listed below.
+
+| Value | Meaning |
+| --- | --- |
+| `no_newer_release` | There is no newer non-yanked stable release |
+| `no_newer_release_with_features` | No newer non-yanked stable release provides all required features |
+| `declaration_not_rewritable` | The corresponding declaration cannot be identified or its requirement cannot be rewritten |
 
 #### Dependents requiring the target {#language-fix-holder-fields}
 
@@ -624,7 +669,7 @@ The following fields have additional notes.
 - `to`
     - The update target version, which may differ from the `version` of the module declaring the required Go version
 
-#### Fixed release in another major version or an incompatible series {#language-fix-release-fields}
+#### Fixed release in another major version or another series {#language-fix-release-fields}
 
 The fields in `language_items[].packages[].fix_hint.fix` are listed below.
 
@@ -639,7 +684,7 @@ The interpretation of `version` depends on the package's `reason`.
 | `fix_in_other_major_version` for Go | Fixed version in another major version reported by vulnerability information |
 | `maven_fix_in_other_major` for Maven and Gradle | Stable fixed release in a different major version from the running version, reported by vulnerability information |
 | `maven_release_not_found` for Maven and Gradle | Stable fixed release published on Maven Central at or above the target version and in a different major version from the running version |
-| `cargo_fix_in_other_series` for Rust | Advisory-listed fixed version in a series incompatible with the running version |
+| `cargo_fix_in_other_series` for Rust | [Fixed version in another series](remediation-cargo-logic.md#cargo-target-versions) selected from the versions listed in the vulnerability data |
 
 For Maven and Gradle `maven_release_not_found`, the version must have the same variant as the running version.
 For `maven_fix_in_other_major`, the version may have the same variant as the running version or no variant.

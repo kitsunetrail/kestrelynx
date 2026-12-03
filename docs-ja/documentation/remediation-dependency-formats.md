@@ -427,7 +427,7 @@ Gradleの更新には作業用コンテナ・Podを使い、ビルドスクリ�
 ## Rustの依存ファイル {#cargo-inputs}
 
 `dependencies.directory`には、単独のパッケージまたはワークスペースのルートを指定します。
-ルートの`Cargo.toml`と`Cargo.lock`、ワークスペースに属する各パッケージ（メンバー）の`Cargo.toml`が必要です。
+ルートの`Cargo.toml`と`Cargo.lock`、ワークスペースに属する各パッケージ（メンバー）の`Cargo.toml`が必要です。受け付ける書き方は次のとおりです。
 
 | 入力 | 対応する書き方 |
 | --- | --- |
@@ -436,6 +436,8 @@ Gradleの更新には作業用コンテナ・Podを使い、ビルドスクリ�
 | `workspace.exclude`・`workspace.default-members` | 除外するパス、または既定のメンバーのパスの直書き |
 | パス依存 | ワークスペース内で除外されていないパッケージを暗黙のメンバーとして含める |
 | 継承 | メンバーの`workspace = true`による依存宣言と、`[workspace.package]`からの版・`rust-version`の継承 |
+| `[package]`の`autobins`・`autoexamples`・`autotests`・`autobenches`・`autolib` | 省略または真偽値（`false`で自動検出を切っても、明示したビルド対象を扱う） |
+| ビルド対象 | `[lib]`・`[[bin]]`・`[[example]]`・`[[test]]`・`[[bench]]`はパスを明示でき、名前だけの対象はCargoの規定の場所を使う |
 | `Cargo.toml`の`patch` | `patch = {}`と中身が空の`[patch.crates-io]`は`patch`の指定がないものとして扱う |
 | ルートまたはその祖先にある`.cargo/config.toml`・`.cargo/config` | 次の一覧にある設定だけ |
 
@@ -467,7 +469,11 @@ Gradleの更新には作業用コンテナ・Podを使い、ビルドスクリ�
 | 祖先の`Cargo.toml`に`[workspace]`があるか、`package.workspace`で別のルートを指定する | `workspace_unsupported` |
 | ワークスペース外や除外先へのパス依存、または`[workspace]`のないパッケージのパス依存がある | `workspace_unsupported` |
 | メンバーとcrates.ioのcrateに同じ名前・版がある | `dependency_file_unusable` |
-| `Cargo.lock`に同じ名前・取得元・互換系列の版が複数ある | `unparsable_source` |
+| `[package]`の上記の自動検出設定に文字列の`"false"`など真偽値以外を指定する | `cargo_manifest_unsupported` |
+| ビルド対象の表の形式が合わないか、明示した`path`が空または文字列以外である | `cargo_manifest_unsupported` |
+| ビルド対象の明示したパスがワークスペースの外を指す | `workspace_unsupported` |
+| ビルド対象の`path`に明示したファイルがコミットにないか、そのファイルまたは途中のディレクトリがシンボリックリンクである | 欠落は`dependency_files_not_found`、リンクは`dependency_file_unusable` |
+| `Cargo.lock`に同じ名前・取得元で[同じ系](remediation-cargo-logic.md#cargo-target-versions)の版が複数ある | `unparsable_source` |
 | メンバーの指定に`**`など未対応のパターンがあるか、メンバーが64パッケージを超える | `workspace_unsupported` |
 | `[dev_dependencies]`・`[build_dependencies]`など古い表記や、読み取れない依存宣言がある | `cargo_manifest_unsupported` |
 

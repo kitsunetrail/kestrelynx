@@ -162,11 +162,18 @@ These codes describe Maven and Gradle version sources, update targets, and lockf
 
 ### Rust {#update-cargo-reasons}
 
+The following conditions require manual handling during Rust planning or updating.
+
 | Code | Meaning | Details |
 | --- | --- | --- |
-| `cargo_fix_in_other_series` | An advisory lists fixes only in a series incompatible with the running version | [Rust hints](remediation-fix-hints.md#fix-hints-cargo) |
-| `cargo_release_not_found` | No published crates.io release can be selected for the update in the current series | [Target crate versions](remediation-cargo-logic.md#cargo-target-versions) |
+| `cargo_fix_in_other_series` | For at least one target vulnerability, the listed fixes newer than the running version are all in other series | [Rust hints](remediation-fix-hints.md#fix-hints-cargo) |
+| `cargo_fix_held_by_dependents` | A dependent’s requirement excludes the target version, and the candidate was left out of the update that includes dependents | [Updates that include dependents](remediation-cargo-logic.md#cargo-dependents-update) |
+| `multiple_versions` | A `--precise` update moves a target to its specified version and retains or adds a same-name crates.io version outside the cases below | [Target crate versions](remediation-cargo-logic.md#cargo-target-versions) |
+| `multiple_versions` | All targets of that name are update candidates for which KestreLynx found no requirement from a direct dependent blocking the target version, and `cargo.unlock` adds a same-name crates.io version that replaces none of them | [Target crate versions](remediation-cargo-logic.md#cargo-target-versions) |
+| `cargo_release_not_found` | The crates.io index has no qualifying release in the running version’s series, or the release chosen for `--precise` has build metadata beginning with `+` | [Target crate versions](remediation-cargo-logic.md#cargo-target-versions) |
 | `cargo_rust_version_too_new` | A newly introduced crate version requires a newer Rust version than the project declares | [Rust runtime selection](remediation-cargo-logic.md#cargo-runtime-selection) |
+
+- For each crate name, `--precise` allows the specified destination versions and any version already in `Cargo.lock` that was not an old version of any target of that name.
 
 ### Update execution {#update-execution-reasons}
 

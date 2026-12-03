@@ -102,7 +102,7 @@ KestreLynx makes the following checks when reading sources and creating PRs.
 - Resolve the configured branch to a commit and read sources from that commit
 - If the base branch has advanced before PR creation, recheck the files used for the update and the relevant configuration files
 - For language package and Dockerfile updates, defer PR creation if a change is detected in a file checked during planning
-- For Rust, defer the PR until the next cycle if the root or a member’s `Cargo.toml`, `Cargo.lock`, or the contents of a directory whose members were matched with `*` change on the base branch after planning
+- For Rust, defer the PR until the next cycle if the root or a [workspace member’s](remediation-cargo-logic.md#cargo-package-selection) `Cargo.toml`, `Cargo.lock`, or the contents of a directory whose members were matched with `*` change on the base branch after planning
 - For tag updates in Compose files, Kubernetes manifests, Kustomize, and Helm values, use manual handling if the image reference in the file does not match the running image reference
 
 For a deferred update, no commit or branch is created for its PR either.

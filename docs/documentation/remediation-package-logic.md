@@ -48,7 +48,7 @@ The lower bound combines the version selected for each vulnerability, separately
 | Each vulnerability | Select the lowest reported fixed version newer than the installed version |
 | Each installed version of the same package | Use the highest version selected across its vulnerabilities as the update target |
 
-For Rust, the lower bound is selected within the [series compatible with the running version](remediation-cargo-logic.md#cargo-target-versions).
+For Rust, the lower bound is selected within the [running version’s series](remediation-cargo-logic.md#cargo-target-versions).
 
 The following example has vulnerabilities A and B in one package installed at `1.2.0`.
 Compare the lowest fixed version selected for each vulnerability with the resulting update target.
@@ -143,7 +143,7 @@ Links on manager names lead to the complete process, while links in the checks c
 | [Go](remediation-go-logic.md) | Update all targets in one `go get <module>@<version> ...` invocation without running `go mod tidy` | Check the `go.mod` diff, `go.sum`, dependency requirements, and scans before and after the update ([Go update validation](remediation-go-logic.md#go-update-validation)) |
 | Maven | Have KestreLynx rewrite versions, properties, and dependency management declarations in `pom.xml` | [Resolve and scan dependencies with Trivy before and after the update](remediation-maven-logic.md#maven-scan-validation) |
 | Gradle | Have KestreLynx rewrite version declarations and run `dependencies --update-locks` in a work container | Validate returned files and the lockfile, and scan the lockfile with Trivy before and after the update ([Gradle update validation](remediation-gradle-logic.md#gradle-update-validation)) |
-| Rust | Update `Cargo.lock` with `cargo update --precise` for each target | [Check the scope of dependency changes, checksums, and findings before and after the update](remediation-cargo-logic.md#cargo-update-validation) |
+| Rust | Update only `Cargo.lock`, specifying target versions or unlocking dependents along with the targets | [Check the scope of dependency changes, checksums, and findings before and after the update](remediation-cargo-logic.md#cargo-update-validation) |
 
 The npm pre-update check compares a lockfile regenerated from the original inputs with the original lockfile.
 It compares record locations, package names, versions, download locations, hashes, and link flags.
@@ -162,7 +162,7 @@ The stage at which packages can be excluded and whether the remaining update is 
 | Go | Do not split the update to exclude some targets | [Go update validation](remediation-go-logic.md#go-update-validation) |
 | Maven | Exclude targets before rewriting and allow only one rerun based on post-update dependency checks | [Maven exclusion conditions](remediation-maven-logic.md#maven-update-exclusions) |
 | Gradle | Exclude targets before rewriting and do not rerun for targets missed after the update | [Gradle exclusion conditions](remediation-gradle-logic.md#gradle-update-exclusions) |
-| Rust | Do not split targets into smaller groups and retry after running the update | [Rust update validation](remediation-cargo-logic.md#cargo-update-validation) |
+| Rust | When a run also updates dependents, exclude some targets according to the result and retry at most once | [Updates that include dependents](remediation-cargo-logic.md#cargo-dependents-update) |
 
 For npm, pnpm, and uv, when [Re-resolution through dependent packages](remediation-reresolution-logic.md#dependent-reresolution) is applicable, its result is checked before deciding on a partial PR from the ordinary update.
 The following diagram shows partial PR selection for an initial update result with targets that missed their lower bounds.

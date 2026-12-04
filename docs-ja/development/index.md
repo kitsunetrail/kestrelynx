@@ -8,6 +8,21 @@
 
 <div class="kl-log__item" markdown>
 
+2026年11月29日
+{ .kl-log__date }
+
+[Rust の依存元もあわせた修正の開発](rust-dependents-remediation.md)
+{ .kl-log__title }
+
+元の要求で直れば `Cargo.lock` の更新を PR にし、`Cargo.toml` の要求変更が必要なら試行で確かめた変更を通知でのみ案内する
+
+**状態** 実装済み、検証用のリポジトリで PR と通知を確認
+{ .kl-log__status }
+
+</div>
+
+<div class="kl-log__item" markdown>
+
 2026年11月25日
 { .kl-log__date }
 

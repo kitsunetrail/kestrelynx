@@ -9,6 +9,21 @@ For instructions on currently available features, see [Documentation](../documen
 
 <div class="kl-log__item" markdown>
 
+November 29, 2026
+{ .kl-log__date }
+
+[Rust remediation with updates to dependent crates](rust-dependents-remediation.md)
+{ .kl-log__title }
+
+Open a PR updating `Cargo.lock` when the original requirements allow a fix, and report any trial-verified changes needed in `Cargo.toml` only in notifications
+
+**Status** Implemented (PRs and a notification verified with a validation repository)
+{ .kl-log__status }
+
+</div>
+
+<div class="kl-log__item" markdown>
+
 November 25, 2026
 { .kl-log__date }
 

@@ -186,10 +186,9 @@ notify:
 ```
 
 ```sh
-# 2. Start the agent (change TZ to your timezone)
+# 2. Start the agent
 docker run -d --name kestrelynx \
   --restart unless-stopped \
-  -e TZ=UTC \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
   -v kestrelynx-state:/var/lib/kestrelynx \
@@ -200,7 +199,7 @@ docker logs -f kestrelynx
 ```
 
 - **Scan schedule**: if you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes
-- **Timezone**: the container's `TZ`
+- **Timezone**: set `schedule.timezone` in `config.yml` (if omitted, the container's timezone applies, which defaults to UTC)
 - **Persistent storage**: `kestrelynx-state` volume
 - **Stored data**: diff history, first-seen dates, and intel cache
 - **Recreation and updates**: reuse of the existing volume
@@ -238,7 +237,6 @@ docker compose logs -f
 ```
 
 - **Configuration files**: [docker-compose.yml](docker-compose.yml) downloaded to the working directory and `config.yml` in the same directory
-- **Default `TZ`**: `UTC` (`Asia/Tokyo` for Japan time)
 
 ### Docker socket access
 
@@ -267,7 +265,7 @@ docker compose logs -f
 2. Create the namespace, create the `kestrelynx-config` Secret from `config.yml`, and apply the manifest.
 
     To change the PVC, follow [Run inside the cluster](docs/documentation/getting-started.md#kubernetes-steps) to download [deploy/kubernetes.yaml](deploy/kubernetes.yaml), edit it, and use the file in place of the URL in the commands below.
-    To change the Deployment's `TZ`, see [Scan schedule and timezone](docs/documentation/getting-started.md#schedule).
+    Set the timezone with `schedule.timezone` in `config.yml`. For an example, see [Scan schedule and timezone](docs/documentation/getting-started.md#schedule).
 
     ```sh
     kubectl create namespace kestrelynx

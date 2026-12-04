@@ -6,6 +6,12 @@ schedule:
   # Time of day to run once daily, in local time (HH:MM).
   # Empty or left out, the default, runs 24h after the previous scan ended.
   daily_at: "09:00"
+  # The time zone local time is in, by its name in the IANA database, such as
+  # Asia/Tokyo: daily_at and notify.full_report_day are read in it and the
+  # times in the log are written in it. Left out, the default, it is the zone
+  # the TZ environment variable names; without TZ, the one of the container's
+  # /etc/localtime; and with neither, as in the published image, UTC.
+  # timezone: "Asia/Tokyo"
   # Run one scan immediately on startup.
   run_on_start: true
 

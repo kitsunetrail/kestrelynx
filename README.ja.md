@@ -186,10 +186,9 @@ notify:
 ```
 
 ```sh
-# 2. 起動（TZは利用するタイムゾーンに合わせて変更）
+# 2. 起動
 docker run -d --name kestrelynx \
   --restart unless-stopped \
-  -e TZ=Asia/Tokyo \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
   -v kestrelynx-state:/var/lib/kestrelynx \
@@ -200,7 +199,7 @@ docker logs -f kestrelynx
 ```
 
 - **実行タイミング**：`schedule.daily_at`を省略すると、起動時に1回スキャンし、以後は前回のスキャン終了から24時間後に実行
-- **タイムゾーン**：コンテナの`TZ`
+- **タイムゾーン**：`config.yml`の`schedule.timezone`で指定（省略時はコンテナのタイムゾーンで、既定はUTC）
 - **永続化先**：`kestrelynx-state`ボリューム
 - **保存内容**：差分通知の履歴・初回検出日・脅威情報キャッシュ
 - **再作成・更新時**：既存ボリュームの引き継ぎ
@@ -238,7 +237,6 @@ docker compose logs -f
 ```
 
 - **使用ファイル**：作業用ディレクトリに取得した[docker-compose.yml](docker-compose.yml)と`config.yml`
-- **`TZ`の既定値**：`UTC`（日本時間は`Asia/Tokyo`）
 
 ### Dockerソケットへのアクセス
 
@@ -267,7 +265,7 @@ docker compose logs -f
 2. 名前空間を作成し、`config.yml`からSecret `kestrelynx-config`を作成してマニフェストを適用する
 
     PVCを変更する場合は、[クラスタ内で実行](docs-ja/documentation/getting-started.md#kubernetes-steps)に従って[deploy/kubernetes.yaml](deploy/kubernetes.yaml)を取得し、編集したファイルを次のコマンドのURLの代わりに指定してください。
-    Deploymentの`TZ`を変更する場合は、[実行時刻とタイムゾーン](docs-ja/documentation/getting-started.md#schedule)を参照してください。
+    タイムゾーンは`config.yml`の`schedule.timezone`で指定します。設定例は[実行時刻とタイムゾーン](docs-ja/documentation/getting-started.md#schedule)を参照してください。
 
     ```sh
     kubectl create namespace kestrelynx

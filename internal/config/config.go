@@ -67,6 +67,35 @@ type EnvironmentConfig struct {
 type ScheduleConfig struct {
 	DailyAt    string // "HH:MM" local time; empty means run every 24h from start
 	RunOnStart bool   // run one scan immediately on startup
+	// Timezone names the zone local time is in, as Asia/Tokyo does: the one
+	// DailyAt and the day of the weekly report are read in and the times in
+	// the log are written in. Empty leaves it to the process, which goes by
+	// the TZ environment variable, without it by /etc/localtime, and by UTC
+	// when there is neither.
+	Timezone string
+}
+
+// Location returns the zone Timezone names, or nil when it is empty and the
+// zone of the process stands.
+func (s ScheduleConfig) Location() *time.Location {
+	if s.Timezone == "" {
+		return nil
+	}
+	loc, err := loadTimezone(s.Timezone)
+	if err != nil {
+		return nil
+	}
+	return loc
+}
+
+// loadTimezone reads a zone by its name in the IANA database. "Local" is
+// refused: it would name whatever zone the process happens to run in, which is
+// what leaving the setting out already means.
+func loadTimezone(name string) (*time.Location, error) {
+	if name == "Local" {
+		return nil, errors.New("Local is not a zone name")
+	}
+	return time.LoadLocation(name)
 }
 
 // DailyTime parses DailyAt into hour and minute. ok is false when DailyAt is
@@ -547,6 +576,7 @@ type rawConfig struct {
 	Schedule struct {
 		DailyAt    string `yaml:"daily_at"`
 		RunOnStart *bool  `yaml:"run_on_start"`
+		Timezone   string `yaml:"timezone"`
 	} `yaml:"schedule"`
 	Scan struct {
 		Severity    []string `yaml:"severity"`
@@ -889,6 +919,7 @@ func ParseIn(data []byte, env Environment) (Config, error) {
 		Unused:     unused,
 		Schedule: ScheduleConfig{
 			DailyAt:    raw.Schedule.DailyAt,
+			Timezone:   raw.Schedule.Timezone,
 			RunOnStart: boolOr(raw.Schedule.RunOnStart, true),
 		},
 		Scan: ScanConfig{
@@ -1199,6 +1230,11 @@ func validate(c *Config) error {
 	// value is an error.
 	if _, _, ok := c.Schedule.DailyTime(); !ok && c.Schedule.DailyAt != "" {
 		return fmt.Errorf("config: schedule.daily_at %q is not a valid HH:MM time", c.Schedule.DailyAt)
+	}
+	if tz := c.Schedule.Timezone; tz != "" {
+		if _, err := loadTimezone(tz); err != nil {
+			return fmt.Errorf("config: schedule.timezone %q is not a time zone name such as Asia/Tokyo or UTC", tz)
+		}
 	}
 	m := strings.ToLower(c.Notify.Mode)
 	if m != "diff" && m != "full" {

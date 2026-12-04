@@ -42,7 +42,6 @@ Configure a notification destination in a working directory and start KestreLynx
     ```bash
     docker run -d --name kestrelynx \
       --restart unless-stopped \
-      -e TZ=UTC \
       -v /var/run/docker.sock:/var/run/docker.sock:ro \
       -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
       -v kestrelynx-state:/var/lib/kestrelynx \
@@ -281,7 +280,6 @@ Language-package updates using work Pods have not been verified in this setup. F
     ```bash
     docker run -d --name kestrelynx \
       --restart unless-stopped \
-      -e TZ=UTC \
       -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
       -v "$PWD/token:/etc/kestrelynx/token:ro" \
       -v "$PWD/ca.crt:/etc/kestrelynx/ca.crt:ro" \
@@ -345,26 +343,16 @@ See the [remediation overview](remediation.md#overview) for an overview of the f
 
 If you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes.
 
-To scan at a fixed time each day, set `schedule.daily_at` in `config.yml`. Use the following setting to scan at 09:00 every day.
+To scan at a fixed time each day, set `schedule.daily_at` and `schedule.timezone` in `config.yml`. Use the following settings to scan every day at 09:00 Japan Standard Time.
 
 ```yaml
 schedule:
   daily_at: "09:00"
+  timezone: Asia/Tokyo
 ```
 
-`schedule.daily_at` is interpreted in the timezone specified by `TZ`, which defaults to UTC. Where you change `TZ` depends on how you run KestreLynx.
-
-- When running with Docker or outside a Kubernetes cluster, change `-e TZ=UTC` in the `docker run` command in the corresponding instructions.
-- When running with Docker Compose, change `TZ=UTC` in `docker-compose.yml`.
-- When running inside a Kubernetes cluster, use the following command to change the Deployment's `TZ` environment variable.
-
-    ```bash
-    kubectl set env -n kestrelynx deployment/kestrelynx TZ=Asia/Tokyo
-    ```
-
-    - Reapplying the manifest resets `TZ` to `UTC`, so run this command again if you reapply the manifest.
-
-For example, specify `TZ=Asia/Tokyo` to use Japan Standard Time.
+If you omit `schedule.timezone`, KestreLynx interprets `schedule.daily_at` in the [container's timezone](configuration.md#schedule), which is UTC when you follow the setup instructions on this page.
+Follow [Update the configuration](#update-config) to apply the changes.
 
 ## Reference pages
 

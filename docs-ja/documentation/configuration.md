@@ -66,8 +66,13 @@ Trivyが使う環境変数と`token_hosts`の制限の例外、および送付�
 
 | 設定項目 | 既定値 | 説明 |
 | --- | --- | --- |
-| `schedule.daily_at` | 空 | `HH:MM`形式のローカル時刻です。タイムゾーンはコンテナの`TZ`環境変数で指定します。空の場合は起動時点から24時間ごとに実行します。 |
+| `schedule.daily_at` | 空 | 毎日のスキャン時刻を`HH:MM`形式で指定し、空の場合は前のスキャンが終わってから24時間後に次のスキャンを実行します。 |
+| `schedule.timezone` | 空 | `schedule.daily_at`の時刻、`notify.full_report_day`の曜日、ログの時刻に使うIANAのタイムゾーン名（例：`Asia/Tokyo`、`UTC`）です。 |
 | `schedule.run_on_start` | `true` | KestreLynxの起動直後に1回スキャンします。 |
+
+- `schedule.timezone`を指定すると、環境変数`TZ`より優先される
+- `schedule.timezone`を省略した場合は環境変数`TZ`のタイムゾーンを使い、`TZ`が未設定ならコンテナの`/etc/localtime`のタイムゾーンを、どちらもなければUTCを使う
+- `Tokyo`、`+09:00`、`Local`など、タイムゾーン名として使えない値を指定すると、起動時に設定エラーになる
 
 ## スキャン {#scan}
 

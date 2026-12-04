@@ -94,9 +94,6 @@ spec:
         - name: kestrelynx
           image: ghcr.io/kitsunetrail/kestrelynx:latest
           args: ["--config", "/etc/kestrelynx/config.yml"]
-          env:
-            - name: TZ
-              value: "UTC"
           volumeMounts:
             - name: config
               mountPath: /etc/kestrelynx

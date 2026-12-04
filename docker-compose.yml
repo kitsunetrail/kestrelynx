@@ -17,10 +17,6 @@ services:
     image: ghcr.io/kitsunetrail/kestrelynx:latest
     container_name: kestrelynx
     restart: unless-stopped
-    environment:
-      # The schedule.daily_at time in config.yml is interpreted in this timezone.
-      # Set it to your local zone, e.g. Asia/Tokyo, America/New_York.
-      - TZ=UTC
     volumes:
       # By default KestreLynx only reads from the Docker API: /containers/json
       # to list running containers, plus /containers/{id}/json when

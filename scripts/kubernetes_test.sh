@@ -73,7 +73,9 @@ cmd_secret_update='kubectl create secret generic kestrelynx-config \
   --from-file=config.yml=config.yml \
   --dry-run=client -o yaml | kubectl apply -f -'
 cmd_restart='kubectl rollout restart -n kestrelynx deployment/kestrelynx'
-cmd_tz='kubectl set env -n kestrelynx deployment/kestrelynx TZ=Asia/Tokyo'
+page_schedule='schedule:
+  daily_at: "09:00"
+  timezone: Asia/Tokyo'
 # Running outside the cluster.
 cmd_out_account="kubectl apply \\
   -f $raw/deploy/kubernetes/serviceaccount.yaml \\
@@ -103,7 +105,6 @@ kubernetes:
   ca_file: /etc/kestrelynx/ca.crt'
 cmd_out_run='docker run -d --name kestrelynx \
   --restart unless-stopped \
-  -e TZ=UTC \
   -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
   -v "$PWD/token:/etc/kestrelynx/token:ro" \
   -v "$PWD/ca.crt:/etc/kestrelynx/ca.crt:ro" \
@@ -321,7 +322,7 @@ check_steps '{#kubernetes-outside}' '{#update-config}' $pages \
   "$cmd_dir" "$cmd_namespace
 $cmd_out_account" "$cmd_out_token" "$cmd_out_files" "$(fenced "$out_config")" "$cmd_out_server" "$cmd_out_run"
 # shellcheck disable=SC2086
-check_docs $pages "$cmd_tz"
+check_docs $pages "$(fenced "$page_schedule")"
 check_docs README.md README.ja.md "$cmd_namespace
 $cmd_secret
 $cmd_apply
@@ -520,23 +521,14 @@ grep -q 'msg="running inside a Kubernetes cluster without a Docker socket; scann
 check_cycle "no login: the private image fails and the public one is scanned" failed noplan
 grep -q 'msg="running workload" workload=pod/kx-app/private-app/app ' "$work/kestrelynx.log" ||
   fail "the log did not name the key of the Pod to scan"
+grep -q 'msg="kestrelynx started" .*utc_offset=+00:00 ' "$work/kestrelynx.log" ||
+  fail "without schedule.timezone the program does not run in UTC"
 
 # The step for a cluster that needs another volume claim: the file is
 # downloaded, and applied by the command the page gives for it.
 run "$cmd_download"
 cmp -s "$dir/kubernetes.yaml" "$served/deploy/kubernetes.yaml" || fail "the downloaded manifest is not the one served"
 run "$cmd_apply_file"
-
-# The page's command for another time zone: the Pod is made again and runs in it.
-run "$cmd_tz"
-kubectl rollout status -n kestrelynx deployment/kestrelynx --timeout=300s
-tz_pod="$(kubectl get pods -n kestrelynx -l app=kestrelynx -o jsonpath='{.items[*].metadata.name}')"
-case "$tz_pod" in
-  "" | *" "*) fail "expected one Pod after changing the time zone, got: $tz_pod" ;;
-esac
-tz="$(kubectl exec -n kestrelynx "$tz_pod" -- printenv TZ)"
-[ "$tz" = Asia/Tokyo ] || fail "the Pod runs with TZ=$tz after the page's command for Asia/Tokyo"
-echo "ok: the time zone is changed by the page's command"
 
 # A file whose keys are indented, as one copied out of a ConfigMap is, would
 # lose every key after the first one at the left margin, so such a file must
@@ -557,10 +549,15 @@ echo "ok: a config with indented keys is refused"
 
 # The steps of "Authenticate to private registries": the login goes into
 # config.yml and the settings are applied by the commands the page gives for it.
-write_config "$password"
+# The schedule of the page's example goes in with it: the program then runs
+# in that zone and by that time of day, with nothing changed in the manifest.
+write_config "$password" "$page_schedule"
 run "$cmd_secret_update"
 run "$cmd_restart"
 check_cycle "the right login: the private image is scanned" ok noplan
+grep -q '^time=[^ ]*+09:00 .*msg="kestrelynx started" daily_at=09:00 utc_offset=+09:00 ' "$work/kestrelynx.log" ||
+  fail "with the page's schedule the program does not run by 09:00 in Asia/Tokyo"
+echo "ok: the page's schedule sets the time of day and the zone the program runs in"
 
 write_config "not-$password"
 run "$cmd_secret_update"

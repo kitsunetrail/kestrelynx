@@ -70,6 +70,7 @@ func main() {
 		log.Error("load config", "err", err)
 		os.Exit(1)
 	}
+	useTimezone(cfg.Schedule)
 	if cfg.Kubernetes.Detected {
 		log.Info("running inside a Kubernetes cluster without a Docker socket; scanning the cluster (kubernetes.enabled is not set)")
 	}
@@ -222,6 +223,7 @@ func main() {
 
 	log.Info("kestrelynx started",
 		"daily_at", cfg.Schedule.DailyAt,
+		"utc_offset", time.Now().Format("-07:00"),
 		"run_on_start", cfg.Schedule.RunOnStart,
 		"severity", cfg.Scan.Severity,
 		"cve_record_severity", cfg.Scan.CVERecordSeverity.Enabled,
@@ -626,6 +628,18 @@ func buildPlanConfig(cfg config.Config) *runner.PlanConfig {
 // A socket elsewhere on the host is mounted at this path. Tests point it away
 // from the real daemon.
 var dockerSocket = "/var/run/docker.sock"
+
+// useTimezone makes the zone the configuration names the local one of the
+// process. Everything that goes by local time follows: the time of day of the
+// daily scan, the day of the weekly report and the times in the log. Without
+// the setting the zone the process started in stays: the one the TZ
+// environment variable names, without it the one of /etc/localtime, and UTC
+// when there is neither.
+func useTimezone(s config.ScheduleConfig) {
+	if loc := s.Location(); loc != nil {
+		time.Local = loc
+	}
+}
 
 // scansClusterByDefault reports whether a config file that leaves
 // kubernetes.enabled out is to scan a Kubernetes cluster: the process runs in

@@ -1561,3 +1561,33 @@ func TestLoad_PassesTheEnvironmentOn(t *testing.T) {
 		t.Errorf("enabled = %v, detected = %v, want both true", c.Kubernetes.Enabled, c.Kubernetes.Detected)
 	}
 }
+
+func TestParse_ScheduleTimezone(t *testing.T) {
+	c, err := Parse([]byte(minimal))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Schedule.Timezone != "" || c.Schedule.Location() != nil {
+		t.Errorf("left out: timezone = %q, location = %v, want none", c.Schedule.Timezone, c.Schedule.Location())
+	}
+
+	for _, name := range []string{"Asia/Tokyo", "America/New_York", "UTC"} {
+		c, err := Parse([]byte(minimal + "\nschedule:\n  timezone: " + name + "\n"))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if loc := c.Schedule.Location(); loc == nil || loc.String() != name {
+			t.Errorf("%s: location = %v", name, loc)
+		}
+	}
+
+	// Neither a name the database does not have nor "Local", which names no
+	// zone of its own, is taken.
+	for _, name := range []string{"Tokyo", "Asia/Nowhere", "Local", "+09:00", "../etc/passwd"} {
+		_, err := Parse([]byte(minimal + "\nschedule:\n  timezone: \"" + name + "\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "schedule.timezone") {
+			t.Errorf("%s: %v, want it refused as schedule.timezone", name, err)
+		}
+	}
+}

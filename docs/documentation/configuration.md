@@ -66,8 +66,13 @@ See [Credential destinations](outbound-communication.md#credential-destinations)
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `schedule.daily_at` | empty | Local time in `HH:MM`. Use the container's `TZ` environment variable to select the timezone. When empty, run every 24 hours from startup. |
+| `schedule.daily_at` | empty | Set the daily scan time in `HH:MM` format, or leave it empty to start each scan 24 hours after the previous scan finishes. |
+| `schedule.timezone` | empty | The IANA timezone name (such as `Asia/Tokyo` or `UTC`) used for the time in `schedule.daily_at`, the weekday in `notify.full_report_day`, and log timestamps. |
 | `schedule.run_on_start` | `true` | Run one scan immediately when KestreLynx starts. |
+
+- If set, `schedule.timezone` takes precedence over the `TZ` environment variable.
+- If you omit `schedule.timezone`, KestreLynx uses the timezone from `TZ` if set, the timezone from the container's `/etc/localtime` if `TZ` is unset, or UTC if neither is present.
+- Values such as `Tokyo`, `+09:00`, and `Local` are invalid timezone names and cause a configuration error at startup.
 
 ## Scanning {#scan}
 

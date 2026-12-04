@@ -42,7 +42,6 @@ KestreLynxはDockerホストごとに1つのコンテナとして、またはKub
     ```bash
     docker run -d --name kestrelynx \
       --restart unless-stopped \
-      -e TZ=UTC \
       -v /var/run/docker.sock:/var/run/docker.sock:ro \
       -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
       -v kestrelynx-state:/var/lib/kestrelynx \
@@ -281,7 +280,6 @@ Podの`imagePullSecrets`は再利用しません。
     ```bash
     docker run -d --name kestrelynx \
       --restart unless-stopped \
-      -e TZ=UTC \
       -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
       -v "$PWD/token:/etc/kestrelynx/token:ro" \
       -v "$PWD/ca.crt:/etc/kestrelynx/ca.crt:ro" \
@@ -345,26 +343,16 @@ Docker・Kubernetes向けの機能の概要は[修正計画の案内](remediatio
 
 `schedule.daily_at`を指定しない場合は、起動時に1回スキャンし、その後は前のスキャンが終わってから24時間後に次のスキャンを実行します。
 
-毎日決まった時刻にスキャンするには、`config.yml`に`schedule.daily_at`を設定します。毎日9時に実行する場合は、次のように指定します。
+毎日決まった時刻にスキャンするには、`config.yml`に`schedule.daily_at`と`schedule.timezone`を設定します。日本時間の毎日9時に実行する場合は、次のように指定します。
 
 ```yaml
 schedule:
   daily_at: "09:00"
+  timezone: Asia/Tokyo
 ```
 
-`schedule.daily_at`は`TZ`で指定したタイムゾーンとして解釈され、既定はUTCです。`TZ`を変更する場所は実行方法によって異なります。
-
-- Dockerで実行する場合、またはKubernetesクラスタの外から実行する場合は、各手順の`docker run`の`-e TZ=UTC`を変更する
-- Docker Composeで実行する場合は、`docker-compose.yml`の`TZ=UTC`を変更する
-- Kubernetesクラスタ内で実行する場合は、次のコマンドでDeploymentの`TZ`環境変数を変更する
-
-    ```bash
-    kubectl set env -n kestrelynx deployment/kestrelynx TZ=Asia/Tokyo
-    ```
-
-    - マニフェストを適用し直すと`TZ`は`UTC`に戻るため、その場合はこのコマンドをもう一度実行する
-
-例えば、日本時間を使う場合は`TZ=Asia/Tokyo`を指定します。
+`schedule.timezone`を省略した場合は、`schedule.daily_at`の時刻を[コンテナのタイムゾーン](configuration.md#schedule)で解釈し、このページの手順で起動した場合はUTCを使います。
+[設定の変更](#update-config)の手順で変更を反映してください。
 
 ## 参考ページ
 

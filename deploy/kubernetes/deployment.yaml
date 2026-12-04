@@ -36,9 +36,21 @@ spec:
             - name: state
               mountPath: /var/lib/kestrelynx
       volumes:
+        # config.yml comes from the Secret kestrelynx-config, which the setup
+        # steps create from a config.yml file. An install made when the
+        # settings were kept in a ConfigMap of the same name keeps working: the
+        # ConfigMap is read while there is no Secret, and the Secret wins once
+        # both exist. With neither, the program stops at start and its log says
+        # that config.yml is missing.
         - name: config
-          configMap:
-            name: kestrelynx-config
+          projected:
+            sources:
+              - configMap:
+                  name: kestrelynx-config
+                  optional: true
+              - secret:
+                  name: kestrelynx-config
+                  optional: true
         - name: state
           persistentVolumeClaim:
             claimName: kestrelynx-state

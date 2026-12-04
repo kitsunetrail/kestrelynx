@@ -13,9 +13,14 @@
 # kubeconfig is not touched. Run it from the repository root.
 #
 # What differs from what a reader does, and why:
+#   - the files the page's commands name on GitHub are served from this checkout,
+#     so the test is of the manifests here and not of the ones on the main branch;
 #   - the image is built here, with the test registry's certificate added to it;
 #   - the configuration scans one namespace, so the cluster's own images do not
-#     lengthen the run, and sends every report to a webhook the test can read.
+#     lengthen the run, and sends every report to a webhook the test can read;
+#   - after the page's steps it puts a ConfigMap next to the Secret and then
+#     takes the Secret away, which is what an install made when the settings
+#     were kept in a ConfigMap looks like to the supplied Deployment.
 set -euo pipefail
 
 id="$$"
@@ -38,16 +43,27 @@ cycle_limit=1200
 
 work="$(mktemp -d)"
 chmod 700 "$work"
-repo="$work/repo"
+# The directory the page has the reader make and work in.
+dir="$work/kestrelynx"
+# What stands in for the main branch on GitHub: the files below this directory
+# are served at the paths they have there.
+served="$work/served"
+raw='https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main'
 export KUBECONFIG="$work/kubeconfig"
 
 # The commands the page gives, kept word for word. check_docs fails when the page
 # no longer has them, so the page and this test cannot drift apart unnoticed.
+cmd_dir='mkdir kestrelynx
+cd kestrelynx'
 cmd_namespace='kubectl create namespace kestrelynx'
-cmd_apply='kubectl apply -f deploy/kubernetes/'
+manifest_url="$raw/deploy/kubernetes.yaml"
+cmd_download="curl -fsSLO $manifest_url"
+cmd_apply="kubectl apply -f $manifest_url"
+cmd_apply_file='kubectl apply -f kubernetes.yaml'
 cmd_rollout='kubectl rollout status -n kestrelynx deployment/kestrelynx'
 cmd_logs='kubectl logs -n kestrelynx deployment/kestrelynx -f'
-cmd_config="sed '1,/config.yml: |/d; s/^    //' deploy/kubernetes/configmap.yaml > config.yml"
+page_config='notify:
+  slack_webhook_url: "https://hooks.slack.com/services/..."'
 cmd_secret='kubectl create secret generic kestrelynx-config \
   --namespace kestrelynx \
   --from-file=config.yml=config.yml \
@@ -57,13 +73,12 @@ cmd_secret_update='kubectl create secret generic kestrelynx-config \
   --from-file=config.yml=config.yml \
   --dry-run=client -o yaml | kubectl apply -f -'
 cmd_restart='kubectl rollout restart -n kestrelynx deployment/kestrelynx'
-secret_volume='- name: config
-  secret:
-    secretName: kestrelynx-config'
+cmd_tz='kubectl set env -n kestrelynx deployment/kestrelynx TZ=Asia/Tokyo'
 # Running outside the cluster.
-cmd_out_account='kubectl apply -f deploy/kubernetes/serviceaccount.yaml \
-  -f deploy/kubernetes/clusterrole.yaml \
-  -f deploy/kubernetes/clusterrolebinding.yaml'
+cmd_out_account="kubectl apply \\
+  -f $raw/deploy/kubernetes/serviceaccount.yaml \\
+  -f $raw/deploy/kubernetes/clusterrole.yaml \\
+  -f $raw/deploy/kubernetes/clusterrolebinding.yaml"
 cmd_out_token="kubectl apply -f - <<'EOF'
 apiVersion: v1
 kind: Secret
@@ -79,7 +94,9 @@ cmd_out_files="kubectl get secret -n kestrelynx kestrelynx-token -o jsonpath='{.
 kubectl get secret -n kestrelynx kestrelynx-token -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
 chmod 600 token"
 cmd_out_server="kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'"
-out_config='kubernetes:
+out_config='notify:
+  slack_webhook_url: "https://hooks.slack.com/services/..."
+kubernetes:
   enabled: true
   api_server: "https://kubernetes.example.com:6443"
   token_file: /etc/kestrelynx/token
@@ -115,6 +132,9 @@ cleanup() {
   docker rm -fv "$outside_name" "$outside_hook" "$registry_name" >/dev/null 2>&1 || true
   docker volume rm "$outside_name" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
+  if [ -n "${served_pid:-}" ]; then
+    kill "$served_pid" >/dev/null 2>&1 || true
+  fi
   docker rmi -f "$image" "$image-base" >/dev/null 2>&1 || true
   if [ -n "${host_registry:-}" ]; then
     docker rmi -f "$host_registry/kx/app:1.2.3" >/dev/null 2>&1 || true
@@ -130,6 +150,18 @@ fail() {
 }
 
 check_docs() { # each file must hold each block, however far the block is indented
+  check_blocks "" "" "$@"
+}
+
+check_steps() { # between the lines holding the two anchors, each file must hold the blocks in this order
+  check_blocks "$@"
+}
+
+fenced() { # a config.yml of the page as the whole of its code block, so that a line added to it shows
+  printf '```yaml\n%s\n```\n' "$1"
+}
+
+check_blocks() {
   python3 - "$@" <<'EOF'
 import sys
 
@@ -145,16 +177,36 @@ def dedent(block):
     n = min((len(line) - len(line.lstrip(" ")) for line in block if line), default=0)
     return [line[n:] for line in block]
 
+def section(doc, path, first, last):
+    # The lines from the one holding first up to the one holding last. With
+    # both empty it is the whole file.
+    if not first:
+        return doc
+    start = [i for i, line in enumerate(doc) if first in line]
+    end = [i for i, line in enumerate(doc) if last in line]
+    if len(start) != 1 or len(end) != 1 or end[0] <= start[0]:
+        sys.exit(f"{path}: no section from {first} to {last}")
+    return doc[start[0] : end[0]]
+
 missing = False
-docs, blocks = sys.argv[1:3], sys.argv[3:]
+first, last = sys.argv[1:3]
+docs, blocks = sys.argv[3:5], sys.argv[5:]
 for path in docs:
     with open(path, encoding="utf-8") as f:
-        doc = lines(f.read())
+        doc = section(lines(f.read()), path, first, last)
+    at = 0
     for block in blocks:
         want = dedent(lines(block.strip("\n")))
-        if not any(dedent(doc[i : i + len(want)]) == want for i in range(len(doc) - len(want) + 1)):
-            print(f"{path} no longer has:\n{block}", file=sys.stderr)
+        found = [i for i in range(at, len(doc) - len(want) + 1) if dedent(doc[i : i + len(want)]) == want]
+        if not found:
+            where = f" between {first} and {last}, after the blocks before it" if first else ""
+            print(f"{path} no longer has{where}:\n{block}", file=sys.stderr)
             missing = True
+            continue
+        if first:
+            # Inside a section the blocks are steps, so each has to come after
+            # the one before it.
+            at = found[0] + len(want)
 sys.exit(1 if missing else 0)
 EOF
 }
@@ -183,9 +235,9 @@ sys.stdout.write(text.replace(old, new))
 ' "$@"
 }
 
-run() { # a command from the page, in the copy of the repository
+run() { # a command from the page, in the reader's directory; a file it names on GitHub comes from this checkout
   echo "+ $1"
-  (cd "$repo" && bash -euo pipefail -c "$1")
+  (cd "$dir" && bash -euo pipefail -c "${1//"$raw"/$served_url}")
 }
 
 wait_for_cycle() { # the scan cycle of the current Pod has ended
@@ -252,13 +304,27 @@ elif "remediation" in report:
 ' "$1" "$2" "$3" "$private_ref"
 }
 
-check_docs docs/documentation/getting-started.md docs-ja/documentation/getting-started.md \
-  "$cmd_namespace" "$cmd_apply
+scripts/kubernetes_manifest.sh --check
+
+pages="docs/documentation/getting-started.md docs-ja/documentation/getting-started.md"
+# shellcheck disable=SC2086
+check_steps '{#kubernetes-steps}' '{#kubernetes-private-registry}' $pages \
+  "$cmd_dir" "$(fenced "$page_config")" "$cmd_namespace" "$cmd_secret" "$cmd_download" "$cmd_apply_file" "$cmd_apply
 $cmd_rollout
-$cmd_logs" "$cmd_config" "$cmd_secret" "$cmd_secret_update" "$cmd_restart" "$secret_volume" \
-  "$cmd_namespace
-$cmd_out_account" "$cmd_out_token" "$cmd_out_files" "$cmd_out_server" "$out_config" "$cmd_out_run"
-check_docs README.md README.ja.md "$cmd_apply
+$cmd_logs"
+# shellcheck disable=SC2086
+check_steps '{#kubernetes-update-config}' '{#remediation}' $pages \
+  "$cmd_secret_update
+$cmd_restart"
+# shellcheck disable=SC2086
+check_steps '{#kubernetes-outside}' '{#update-config}' $pages \
+  "$cmd_dir" "$cmd_namespace
+$cmd_out_account" "$cmd_out_token" "$cmd_out_files" "$(fenced "$out_config")" "$cmd_out_server" "$cmd_out_run"
+# shellcheck disable=SC2086
+check_docs $pages "$cmd_tz"
+check_docs README.md README.ja.md "$cmd_namespace
+$cmd_secret
+$cmd_apply
 $cmd_rollout
 $cmd_logs"
 
@@ -394,49 +460,89 @@ spec:
 EOF
 kubectl wait --for=condition=Ready -n kx-app pod/private-app pod/webhook --timeout=300s
 
-mkdir "$repo"
-cp -R deploy "$repo/deploy"
-manifests="$repo/deploy/kubernetes"
+mkdir "$served"
+cp -R deploy "$served/deploy"
+# The image built here instead of the published one.
+edit "$served/deploy/kubernetes.yaml" 'image: ghcr.io/kitsunetrail/kestrelynx:latest' "image: $image"
+python3 -u -m http.server --bind 127.0.0.1 --directory "$served" 0 >"$work/served.log" 2>&1 &
+served_pid=$!
+served_url=""
+for _ in $(seq 1 50); do
+  port="$(sed -n 's/^Serving HTTP on 127\.0\.0\.1 port \([0-9]*\) .*/\1/p' "$work/served.log")"
+  if [ -n "$port" ]; then
+    served_url="http://127.0.0.1:$port"
+    break
+  fi
+  sleep 0.2
+done
+[ -n "$served_url" ] || fail "the files of this checkout are not being served"
 
-# The steps of "Start KestreLynx".
-edit "$manifests/deployment.yaml" 'image: ghcr.io/kitsunetrail/kestrelynx:latest' "image: $image"
-edit "$manifests/configmap.yaml" 'slack_webhook_url: ""' 'generic_webhook_url: "http://webhook.kx-app:8080/"'
-edit "$manifests/configmap.yaml" 'namespaces: []' 'namespaces: [kx-app]'
-edit "$manifests/configmap.yaml" 'mode: "diff"' 'mode: "full"'
-edit "$manifests/configmap.yaml" 'notify_on_clean: false' 'notify_on_clean: true'
+echo "+ $cmd_dir"
+(cd "$work" && bash -euo pipefail -c "$cmd_dir")
+[ -d "$dir" ] || fail "the page's first step did not make the directory to work in"
+
+# The page's config.yml, with what the test needs instead of a Slack address: a
+# webhook it can read and a report for every scan, and with one namespace to
+# scan.
+base_config="$(replace "$page_config" '  slack_webhook_url: "https://hooks.slack.com/services/..."' '  generic_webhook_url: "http://webhook.kx-app:8080/"
+  mode: "full"
+  notify_on_clean: true')"
+base_config="$base_config
+kubernetes:
+  namespaces: [kx-app]"
+
+write_config() { # the password to log in with or nothing for no login, then any extra top-level YAML
+  printf '%s\n' "$base_config" >"$dir/config.yml"
+  chmod 600 "$dir/config.yml"
+  if [ -n "$1" ]; then
+    printf '\nregistries:\n  - host: %s\n    username: %s\n    password: "%s"\n' "$registry" "$user" "$1" >>"$dir/config.yml"
+  fi
+  if [ -n "${2:-}" ]; then
+    printf '%s\n' "$2" >>"$dir/config.yml"
+  fi
+}
+
+# The steps of "Run inside the cluster". The config.yml does not say that it
+# is for Kubernetes: the program finds that out from running in a Pod.
+write_config ""
 run "$cmd_namespace"
+run "$cmd_secret"
 run "$cmd_apply"
 run "timeout 300 $cmd_rollout"
 # The log follows until it is stopped, so the time limit ending it is the good case.
 echo "+ $cmd_logs"
 follow=0
-(cd "$repo" && timeout 30 bash -c "$cmd_logs") >"$work/follow.log" 2>&1 || follow=$?
+(cd "$dir" && timeout 30 bash -c "$cmd_logs") >"$work/follow.log" 2>&1 || follow=$?
 [ "$follow" = 124 ] || fail "following the log ended by itself with status $follow"
 grep -q 'msg="kestrelynx started"' "$work/follow.log" || fail "following the log did not show the start"
+grep -q 'msg="running inside a Kubernetes cluster without a Docker socket; scanning the cluster' "$work/follow.log" ||
+  fail "the log does not say that the cluster is scanned without kubernetes.enabled"
 check_cycle "no login: the private image fails and the public one is scanned" failed noplan
+grep -q 'msg="running workload" workload=pod/kx-app/private-app/app ' "$work/kestrelynx.log" ||
+  fail "the log did not name the key of the Pod to scan"
 
-# The steps of "Authenticate to private registries". Step 1 takes what is under
-# config.yml: in the ConfigMap, which has already been edited above.
-run "$cmd_config"
-chmod 600 "$repo/config.yml"
-cp "$repo/config.yml" "$work/config-no-login.yml"
+# The step for a cluster that needs another volume claim: the file is
+# downloaded, and applied by the command the page gives for it.
+run "$cmd_download"
+cmp -s "$dir/kubernetes.yaml" "$served/deploy/kubernetes.yaml" || fail "the downloaded manifest is not the one served"
+run "$cmd_apply_file"
 
-write_config() { # the password to log in with, then any extra top-level YAML
-  cp "$work/config-no-login.yml" "$repo/config.yml"
-  cat >>"$repo/config.yml" <<EOF
+# The page's command for another time zone: the Pod is made again and runs in it.
+run "$cmd_tz"
+kubectl rollout status -n kestrelynx deployment/kestrelynx --timeout=300s
+tz_pod="$(kubectl get pods -n kestrelynx -l app=kestrelynx -o jsonpath='{.items[*].metadata.name}')"
+case "$tz_pod" in
+  "" | *" "*) fail "expected one Pod after changing the time zone, got: $tz_pod" ;;
+esac
+tz="$(kubectl exec -n kestrelynx "$tz_pod" -- printenv TZ)"
+[ "$tz" = Asia/Tokyo ] || fail "the Pod runs with TZ=$tz after the page's command for Asia/Tokyo"
+echo "ok: the time zone is changed by the page's command"
 
-registries:
-  - host: $registry
-    username: $user
-    password: "$1"
-${2:-}
-EOF
-}
-
-# A login added to a config that kept the ConfigMap's indentation would not be
-# read, so such a file must stop the program from starting.
+# A file whose keys are indented, as one copied out of a ConfigMap is, would
+# lose every key after the first one at the left margin, so such a file must
+# stop the program from starting.
 {
-  sed '1,/config.yml: |/d' "$manifests/configmap.yaml"
+  sed 's/^/    /' "$dir/config.yml"
   printf '\nregistries:\n  - host: %s\n    username: %s\n    password: "%s"\n' "$registry" "$user" "$password"
 } >"$work/indented.yml"
 chmod 644 "$work/indented.yml"
@@ -447,17 +553,15 @@ grep -q 'after its first YAML document' "$work/indented.log" || {
   cat "$work/indented.log" >&2
   fail "the program did not refuse the indented config for the expected reason"
 }
-echo "ok: a config that kept the ConfigMap's indentation is refused"
+echo "ok: a config with indented keys is refused"
 
+# The steps of "Authenticate to private registries": the login goes into
+# config.yml and the settings are applied by the commands the page gives for it.
 write_config "$password"
-run "$cmd_secret"
-edit "$manifests/deployment.yaml" '- name: config
-          configMap:
-            name: kestrelynx-config' "$(sed 's/^/        /' <<<"$secret_volume" | sed '1s/^ *//')"
-run "$cmd_apply"
+run "$cmd_secret_update"
+run "$cmd_restart"
 check_cycle "the right login: the private image is scanned" ok noplan
 
-# Changing the settings afterwards, by the commands the page gives for it.
 write_config "not-$password"
 run "$cmd_secret_update"
 run "$cmd_restart"
@@ -470,6 +574,67 @@ run "$cmd_secret_update"
 run "$cmd_restart"
 check_cycle "the right login with the fix plan on: the private image is scanned" ok plan
 
+# An install made when the settings were kept in a ConfigMap of the same name:
+# the Secret is read while both exist, and the ConfigMap once it is alone.
+pod_uids() {
+  kubectl get pods -n kestrelynx -l app=kestrelynx -o jsonpath='{.items[*].metadata.uid}'
+}
+new_pod=""
+restart() { # by the page's command; afterwards new_pod names the one Pod, which is another than before
+  local before after
+  before="$(pod_uids)"
+  [ -n "$before" ] || fail "there is no Pod to restart"
+  run "$cmd_restart"
+  kubectl rollout status -n kestrelynx deployment/kestrelynx --timeout=300s
+  after="$(pod_uids)"
+  case "$after" in
+    "" | *" "* | "$before") fail "the restart did not leave one new Pod (before: $before, after: $after)" ;;
+  esac
+  new_pod="$(kubectl get pods -n kestrelynx -l app=kestrelynx -o jsonpath='{.items[0].metadata.name}')"
+  [ -n "$new_pod" ] || fail "could not name the new Pod"
+}
+file_hash() { # sets hash
+  local out
+  out="$(sha256sum "$1")"
+  hash="${out%% *}"
+  [ "${#hash}" = 64 ] || fail "could not hash $1"
+}
+mounted_hash() { # sets mounted to the hash of the config.yml the new Pod reads
+  local out
+  out="$(kubectl exec -n kestrelynx "$new_pod" -- sha256sum /etc/kestrelynx/config.yml)"
+  mounted="${out%% *}"
+  [ "${#mounted}" = 64 ] || fail "could not hash the config.yml of $new_pod"
+}
+cp "$dir/config.yml" "$work/config-secret.yml"
+write_config "$password"
+cp "$dir/config.yml" "$work/config-configmap.yml"
+file_hash "$work/config-secret.yml"
+secret_hash="$hash"
+file_hash "$work/config-configmap.yml"
+configmap_hash="$hash"
+[ "$secret_hash" != "$configmap_hash" ] || fail "the two settings to tell apart are the same"
+
+kubectl create configmap kestrelynx-config -n kestrelynx --from-file=config.yml="$work/config-configmap.yml"
+restart
+mounted_hash
+[ "$mounted" = "$secret_hash" ] || fail "with a Secret and a ConfigMap, the Pod does not read the Secret"
+echo "ok: the Secret is read while a ConfigMap is there too"
+
+kubectl delete secret -n kestrelynx kestrelynx-config
+restart
+mounted_hash
+[ "$mounted" = "$configmap_hash" ] || fail "with only a ConfigMap, the Pod does not read it"
+started=0
+for _ in $(seq 1 30); do
+  if kubectl logs -n kestrelynx "$new_pod" | grep -q 'msg="kestrelynx started"'; then
+    started=1
+    break
+  fi
+  sleep 1
+done
+[ "$started" = 1 ] || fail "KestreLynx did not start from a ConfigMap"
+echo "ok: an install that has only a ConfigMap starts"
+
 # The steps of "Run outside the cluster": KestreLynx runs as a plain container
 # that reaches the API server over the network, with the address, a token of the
 # supplied ServiceAccount and the cluster's CA given in the configuration. The
@@ -477,7 +642,7 @@ check_cycle "the right login with the fix plan on: the private image is scanned"
 echo "--- running outside the cluster"
 # What the steps inside the cluster created goes first, so the scans below have
 # only what these steps create, and a step missing from the page shows.
-(cd "$repo" && kubectl delete -f deploy/kubernetes/ --wait=true >/dev/null)
+kubectl delete -f "$served/deploy/kubernetes.yaml" --wait=true >/dev/null
 for kind in serviceaccount/kestrelynx clusterrole/kestrelynx clusterrolebinding/kestrelynx; do
   if kubectl get -n kestrelynx "$kind" >/dev/null 2>&1; then
     fail "$kind is still there after removing the in-cluster install"
@@ -486,9 +651,9 @@ done
 run "$cmd_out_account"
 run "$cmd_out_token"
 run "$cmd_out_files"
-[ -s "$repo/token" ] || fail "the token was not saved"
-grep -q 'BEGIN CERTIFICATE' "$repo/ca.crt" || fail "the cluster CA was not saved"
-[ "$(stat -c %a "$repo/token")" = 600 ] || fail "the token can be read by others"
+[ -s "$dir/token" ] || fail "the token was not saved"
+grep -q 'BEGIN CERTIFICATE' "$dir/ca.crt" || fail "the cluster CA was not saved"
+[ "$(stat -c %a "$dir/token")" = 600 ] || fail "the token can be read by others"
 server="$(run "$cmd_out_server" | tail -n 1)"
 case "$server" in
   https://*) ;;
@@ -518,16 +683,16 @@ outside_reports=0
 check_outside() { # step name, API server URL, TLS server name, ok or refused
   local step="$1" url="$2" server_name="$3" want="$4" log="$work/outside.log" hooks="$work/outside-hooks.log"
   echo "--- checking: $step"
-  # The page's kubernetes block with this cluster's address, and what the test
-  # needs besides: a webhook it can read, one namespace, the login and the plan.
-  local kube="${out_config/https:\/\/kubernetes.example.com:6443/$url}"
-  [ "$kube" != "$out_config" ] || fail "the page's kubernetes block has no api_server to replace"
-  cat >"$repo/config.yml" <<EOF
-notify:
-  generic_webhook_url: "http://$outside_hook:8080/"
-  mode: "full"
-  notify_on_clean: true
-$kube
+  # The page's config.yml with this cluster's address and, instead of a Slack
+  # address, a webhook the test can read that gets a report for every scan; then
+  # what the test needs besides: one namespace, the login and the plan.
+  local config
+  config="$(replace "$out_config" 'https://kubernetes.example.com:6443' "$url")"
+  config="$(replace "$config" '  slack_webhook_url: "https://hooks.slack.com/services/..."' "  generic_webhook_url: \"http://$outside_hook:8080/\"
+  mode: \"full\"
+  notify_on_clean: true")"
+  cat >"$dir/config.yml" <<EOF
+$config
   tls_server_name: "$server_name"
   namespaces: [kx-app]
 registries:
@@ -537,7 +702,7 @@ registries:
 remediation:
   enabled: true
 EOF
-  chmod 600 "$repo/config.yml"
+  chmod 600 "$dir/config.yml"
 
   # The page's docker run, as another container on the cluster's network that
   # resolves the extra name to the API server, with the image built here.

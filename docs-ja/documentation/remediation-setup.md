@@ -52,12 +52,9 @@ remediation:
 
 | KestreLynxの起動方法 | 編集するファイル／設定の場所 | 反映方法 |
 | --- | --- | --- |
-| Compose | 配置ディレクトリの`config.yml` | コンテナの再作成 |
-| docker run | `/etc/kestrelynx/config.yml`へマウントしているホスト上の`config.yml` | コンテナの再作成 |
-| Kubernetesクラスタ内 | `deploy/kubernetes/configmap.yaml`の`data.config.yml` | ConfigMapの適用とPodの再起動 |
-
-設定をSecretで管理している場合は、Secretの作成に使った`config.yml`を編集します。
-反映には[クラスタ内での非公開レジストリの認証](getting-started.md#kubernetes-private-registry)にあるSecretの更新手順を使ってください。
+| Compose | 配置ディレクトリの`config.yml` | [コンテナの再起動](getting-started.md#compose-update-config) |
+| docker run | `/etc/kestrelynx/config.yml`へマウントしているホスト上の`config.yml` | [コンテナの再起動](getting-started.md#docker-update-config) |
+| Kubernetesクラスタ内 | [クラスタ内で実行](getting-started.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml` | [Secret `kestrelynx-config`の更新とPodの再起動](getting-started.md#kubernetes-update-config) |
 
 以下の設定例は、編集対象の既存の`config.yml`へ統合してください。
 同じファイルに`remediation`セクションを重複して追加しないでください。
@@ -80,11 +77,20 @@ remediation:
 
 1. 対象のGitHubリポジトリと、ソースの取得元・PRの宛先にするブランチを決める
 2. tokenが必要な場合は、対象リポジトリに限定したfine-grained tokenを用意する
-3. 編集対象の`config.yml`に、既定の`remediation.github.token`か、所有者ごとの`remediation.github.tokens`を設定する
+3. tokenが必要な場合は、対象リポジトリの所有者数に応じて`config.yml`にtokenを設定する
 4. tokenを含む設定ファイルは所有者だけが読めるようにし、リポジトリへのコミット対象から外す
 
-対象リポジトリの所有者が複数ある場合は、所有者ごとにtokenを用意してください。
-fine-grained tokenが権限を持てるのは、1つの所有者（ユーザーまたは組織）のリポジトリだけです。
+対象リポジトリの所有者（ユーザーまたは組織）が1つなら、`config.yml`の`remediation.github.token`にtokenを1つ設定します。
+例の`example-token`を、対象リポジトリに権限を持つtokenへ置き換えてください。
+
+```yaml
+remediation:
+  github:
+    token: example-token
+```
+
+対象リポジトリの所有者が複数ある場合だけ、`remediation.github.tokens`に所有者ごとのtokenを設定します。
+fine-grained tokenが権限を持てるのは、1つの所有者のリポジトリだけです。
 
 `example-org/application`と`example-user/deployment`を使う場合は、`config.yml`の`remediation.github.tokens`へ次の設定を統合します。
 例のtokenを、各所有者の対象リポジトリに権限を持つtokenへ置き換えてください。
@@ -100,7 +106,7 @@ remediation:
 ```
 
 `tokens`にない所有者には、既定の`remediation.github.token`を使います。
-`token`だけでも設定でき、すべての所有者を`tokens`に設定する場合は既定のtokenを省略できます。
+すべての所有者を`tokens`に設定する場合は、既定のtokenを省略できます。
 
 PR作成が無効で、所有者ごとのtokenも既定のtokenもない場合は、公開リポジトリを匿名で読み取ります。
 設定の細目は[GitHubアクセス](configuration.md#remediation-github)を参照してください。

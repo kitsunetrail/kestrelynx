@@ -13,10 +13,9 @@ See [Terms](index.md#terms) for the terminology used on this page.
 
 Choose what remediation plans will examine.
 
-1. Merge the following minimal configuration into the `config.yml` entry under `data` in `deploy/kubernetes/configmap.yaml`
+1. Merge the following minimal configuration into `config.yml` in the working directory you created in [Run inside the cluster](getting-started.md#kubernetes-steps)
 
     To examine candidates only for published images, you can start with this configuration alone.
-    If you store configuration in a Secret, edit the `config.yml` used to create that Secret.
 
     ```yaml
     remediation:
@@ -25,7 +24,7 @@ Choose what remediation plans will examine.
 
 2. Add mappings to also examine language packages or base images
 
-    This example specifies language packages and a base image in the `config.yml` entry under `data` in `deploy/kubernetes/configmap.yaml` (or `config.yml` for a Secret).
+    This example specifies language packages and a base image in `config.yml`.
 
     ```yaml
     remediation:
@@ -42,7 +41,13 @@ Choose what remediation plans will examine.
     Omit `dependencies` or `dockerfile` if you do not want to examine that target.
     See [Mapping the source](remediation-setup.md#map-source) for choosing keys and preparing dependency directories.
 
-Use the workload key shown in notifications for `workload`.
+Check the startup logs for the running containers KestreLynx discovered and their workload keys.
+
+```sh
+kubectl logs -n kestrelynx deployment/kestrelynx | grep "running workload"
+```
+
+Copy the target container's `workload=` value (`<kind>/<namespace>/<name>/<container>`) exactly as shown into `remediation.mappings[].workload`.
 In `deployment/example/web/app`, `deployment` is the kind, `example` is the namespace, `web` is the workload name, and `app` is the container name.
 
 See [Kubernetes mappings](configuration.md#remediation-mappings-kubernetes) for key constraints and [Basic settings](configuration.md#remediation-basics) for enablement settings.
@@ -53,12 +58,13 @@ Remediation plans additionally LIST `deployments`, `statefulsets`, `daemonsets`,
 
 Apply the edited configuration and verify that remediation plans run.
 
-1. From the repository root, apply the ConfigMap and restart the KestreLynx Pod
-
-    For a Secret, replace the first command that applies the ConfigMap with the Secret update procedure in [Authenticate to private registries inside the cluster](getting-started.md#kubernetes-private-registry).
+1. From the working directory, update the `kestrelynx-config` Secret from `config.yml`, restart the KestreLynx Pod, and verify that the rollout completes
 
     ```sh
-    kubectl apply -f deploy/kubernetes/configmap.yaml
+    kubectl create secret generic kestrelynx-config \
+      --namespace kestrelynx \
+      --from-file=config.yml=config.yml \
+      --dry-run=client -o yaml | kubectl apply -f -
     kubectl rollout restart -n kestrelynx deployment/kestrelynx
     kubectl rollout status -n kestrelynx deployment/kestrelynx
     ```
@@ -107,7 +113,7 @@ Specify only one of `manifest`, `kustomize`, and `helm_values` for a container's
 
 Specify where to update manifest image tags and Dockerfile base images.
 
-Edit `remediation.mappings` in the `config.yml` entry under `data` in `deploy/kubernetes/configmap.yaml` (or `config.yml` for a Secret).
+Edit `remediation.mappings` in `config.yml`.
 This example updates the tag for `web/app` in `apps/web.yaml` and the base image for `api/app` in `docker/Dockerfile`.
 
 ```yaml
@@ -151,7 +157,7 @@ Replace any existing `manifest` or `helm_values` setting with `kustomize`.
         newTag: "1.27.2" # Tag to use
     ```
 
-2. Edit `remediation.mappings` in the `config.yml` entry under `data` in `deploy/kubernetes/configmap.yaml` (or `config.yml` for a Secret)
+2. Edit `remediation.mappings` in `config.yml`
 
     In this example, the `app` containers in `web` and `worker`, and the regular init container `prepare` in `web`, use the same `images` entry.
 
@@ -214,7 +220,7 @@ Replace any existing `manifest` or `kustomize` setting with `helm_values`.
 
     If `apps/values.yaml` uses a nested structure such as `app: {image: "nginx:1.27.2"}`, set `helm_values.key` to `app.image`.
 
-2. Edit `remediation.mappings` in the `config.yml` entry under `data` in `deploy/kubernetes/configmap.yaml` (or `config.yml` for a Secret)
+2. Edit `remediation.mappings` in `config.yml`
 
     In this configuration, the `app` containers in `web` and `worker`, and the regular init container `prepare` in `web`, use the `image` key from the first example.
 
@@ -266,7 +272,7 @@ Enable PR creation for the configured update targets and apply the settings to K
 First review token permissions and common considerations in [PR creation prerequisites and cautions](remediation-setup.md#enable-pr-creation).
 For the storage location, check [`remediation.storage_dir` in Basic settings](configuration.md#remediation-basics).
 
-1. Preserve existing mappings, GitHub tokens, credentials, and storage settings, and merge the following into the `config.yml` entry under `data` in `deploy/kubernetes/configmap.yaml` (or `config.yml` for a Secret)
+1. Preserve existing mappings, GitHub tokens, credentials, and storage settings, and merge the following into `config.yml`
 
     ```yaml
     remediation:
@@ -277,7 +283,7 @@ For the storage location, check [`remediation.storage_dir` in Basic settings](co
 
     Manifest, Dockerfile, Kustomize, and Helm values updates use only the read-only RBAC permissions for scanning.
 
-2. From the repository root, run the same commands as in step 1 of [Verify remediation plan startup](#kubernetes-verify-plans) to apply the ConfigMap and restart the KestreLynx Pod
+2. From the working directory, follow step 1 of [Verify remediation plan startup](#kubernetes-verify-plans) to update the `kestrelynx-config` Secret and restart the KestreLynx Pod
 
 3. Run the following command to verify that PR creation is enabled and check its results
 

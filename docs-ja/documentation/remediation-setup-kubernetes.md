@@ -13,10 +13,9 @@ Kubernetesで動かしているKestreLynxで、修正計画を確認してから
 
 修正計画で調べる対象を設定します。
 
-1. `deploy/kubernetes/configmap.yaml`の`data`内の`config.yml`に、次の最小設定を統合する
+1. [クラスタ内で実行](getting-started.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml`に、次の最小設定を統合する
 
     配布イメージの候補だけを調べる場合は、次の設定だけで始められます。
-    設定をSecretで管理している場合は、Secretの作成に使った`config.yml`を編集してください。
 
     ```yaml
     remediation:
@@ -25,7 +24,7 @@ Kubernetesで動かしているKestreLynxで、修正計画を確認してから
 
 2. 言語パッケージやベースイメージも調べる場合は、対応付けを追加する
 
-    `deploy/kubernetes/configmap.yaml`の`data`内の`config.yml`（Secretの場合は`config.yml`）で、言語パッケージとベースイメージを指定する例です。
+    `config.yml`で、言語パッケージとベースイメージを指定する例です。
 
     ```yaml
     remediation:
@@ -42,7 +41,13 @@ Kubernetesで動かしているKestreLynxで、修正計画を確認してから
     調べない対象の`dependencies`または`dockerfile`は省いてください。
     キーの選び方と依存ディレクトリの準備は[ソースの対応付け](remediation-setup.md#map-source)を参照してください。
 
-`workload`には、通知に表示されたワークロードキーを使います。
+KestreLynxが見つけた稼働中のコンテナとワークロードキーを、起動ログで確認します。
+
+```sh
+kubectl logs -n kestrelynx deployment/kestrelynx | grep "running workload"
+```
+
+対象コンテナの`workload=`の値（`<kind>/<namespace>/<name>/<container>`）を、そのまま`remediation.mappings[].workload`に写してください。
 `deployment/example/web/app`は、種類が`deployment`、名前空間が`example`、ワークロード名が`web`、コンテナ名が`app`を表します。
 
 キーの制約は[Kubernetesの対応付け](configuration.md#remediation-mappings-kubernetes)、有効化の設定は[基本設定](configuration.md#remediation-basics)を参照してください。
@@ -53,12 +58,13 @@ Kubernetesで動かしているKestreLynxで、修正計画を確認してから
 
 編集した設定を反映し、修正計画が動くことを確認します。
 
-1. リポジトリのルートで、ConfigMapを適用してKestreLynxのPodを再起動する
-
-    Secretの場合は、先頭のConfigMap適用を[クラスタ内での非公開レジストリの認証](getting-started.md#kubernetes-private-registry)にあるSecretの更新手順に置き換えてください。
+1. 作業用のディレクトリで`config.yml`からSecret `kestrelynx-config`を更新し、KestreLynxのPodを再起動して完了を確認する
 
     ```sh
-    kubectl apply -f deploy/kubernetes/configmap.yaml
+    kubectl create secret generic kestrelynx-config \
+      --namespace kestrelynx \
+      --from-file=config.yml=config.yml \
+      --dry-run=client -o yaml | kubectl apply -f -
     kubectl rollout restart -n kestrelynx deployment/kestrelynx
     kubectl rollout status -n kestrelynx deployment/kestrelynx
     ```
@@ -107,7 +113,7 @@ Kubernetesで動かしているKestreLynxで、修正計画を確認してから
 
 マニフェストのイメージタグと、Dockerfileのベースイメージの更新先を指定します。
 
-`deploy/kubernetes/configmap.yaml`の`data`内の`config.yml`（Secretの場合は`config.yml`）の`remediation.mappings`を編集してください。
+`config.yml`の`remediation.mappings`を編集してください。
 `web/app`のタグを`apps/web.yaml`で、`api/app`のベースイメージを`docker/Dockerfile`で更新する例です。
 
 ```yaml
@@ -151,7 +157,7 @@ Kustomizeの`images`で管理するタグの更新先と、タグの変更で影
         newTag: "1.27.2" # 使用するタグ
     ```
 
-2. `deploy/kubernetes/configmap.yaml`の`data`内の`config.yml`（Secretの場合は`config.yml`）の`remediation.mappings`を編集する
+2. `config.yml`の`remediation.mappings`を編集する
 
     `web`と`worker`の`app`、および`web`の通常のinit containerである`prepare`が、同じ`images`の項目を使う例です。
 
@@ -214,7 +220,7 @@ Helmのvaluesで管理するタグの更新先と、タグの変更で影響を�
 
     `apps/values.yaml`が`app: {image: "nginx:1.27.2"}`という入れ子の記述なら、`helm_values.key`には`app.image`を指定します。
 
-2. `deploy/kubernetes/configmap.yaml`の`data`内の`config.yml`（Secretの場合は`config.yml`）の`remediation.mappings`を編集する
+2. `config.yml`の`remediation.mappings`を編集する
 
     `web`と`worker`の`app`、および`web`の通常のinit containerである`prepare`が、最初の例の`image`キーを使う設定です。
 
@@ -266,7 +272,7 @@ Helmのvaluesで管理するタグの更新先と、タグの変更で影響を�
 先に[PR作成の前提と注意](remediation-setup.md#enable-pr-creation)で、tokenの権限と共通の注意を確認してください。
 保存先は、[基本設定の`remediation.storage_dir`](configuration.md#remediation-basics)を確認してください。
 
-1. 既存の対応付け、GitHub token、認証情報、保存先を保持し、`deploy/kubernetes/configmap.yaml`の`data`内の`config.yml`（Secretの場合は`config.yml`）に次の設定を統合する
+1. 既存の対応付け、GitHub token、認証情報、保存先を保持し、`config.yml`に次の設定を統合する
 
     ```yaml
     remediation:
@@ -277,7 +283,7 @@ Helmのvaluesで管理するタグの更新先と、タグの変更で影響を�
 
     マニフェスト・Dockerfile・Kustomize・Helmのvaluesの更新には、スキャン用の読み取り専用RBACだけを使います。
 
-2. リポジトリのルートで、[修正計画の起動確認](#kubernetes-verify-plans)の手順1と同じコマンドを実行し、ConfigMapを適用してKestreLynxのPodを再起動する
+2. 作業用のディレクトリで[修正計画の起動確認](#kubernetes-verify-plans)の手順1を実行し、Secret `kestrelynx-config`を更新してKestreLynxのPodを再起動する
 
 3. 次のコマンドで、PR作成の有効化と処理結果を確認する
 

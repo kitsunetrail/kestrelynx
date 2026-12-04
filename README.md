@@ -172,12 +172,20 @@ Long notifications continue in additional messages with repeated section and ima
 You need a working Docker host and at least one notification target. The distributed image includes Trivy.
 
 ```sh
-# 1. Clone the repository, copy the example configuration, and set a notification target
-git clone https://github.com/kitsunetrail/kestrelynx.git
+# 1. Create config.yml in a working directory
+mkdir -p kestrelynx
 cd kestrelynx
-cp config.example.yml config.yml
 ${EDITOR:-vi} config.yml
+```
 
+For Slack notifications, save the following two lines in `config.yml`. Replace the URL with the webhook URL for your notification target.
+
+```yaml
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/..."
+```
+
+```sh
 # 2. Start the agent (change TZ to your timezone)
 docker run -d --name kestrelynx \
   --restart unless-stopped \
@@ -191,7 +199,7 @@ docker run -d --name kestrelynx \
 docker logs -f kestrelynx
 ```
 
-- **Scan schedule**: immediately on startup and daily at 09:00 in the example configuration
+- **Scan schedule**: if you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes
 - **Timezone**: the container's `TZ`
 - **Persistent storage**: `kestrelynx-state` volume
 - **Stored data**: diff history, first-seen dates, and intel cache
@@ -211,15 +219,25 @@ Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestr
 ### Running with Docker Compose
 
 ```sh
-git clone https://github.com/kitsunetrail/kestrelynx.git
+mkdir -p kestrelynx
 cd kestrelynx
-cp config.example.yml config.yml
+curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
 ${EDITOR:-vi} config.yml
+```
+
+Configure a notification target in `config.yml` and save the file. For Slack notifications, replace the URL with your webhook URL.
+
+```yaml
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/..."
+```
+
+```sh
 docker compose up -d
 docker compose logs -f
 ```
 
-- **Configuration file**: included [docker-compose.yml](docker-compose.yml)
+- **Configuration files**: [docker-compose.yml](docker-compose.yml) downloaded to the working directory and `config.yml` in the same directory
 - **Default `TZ`**: `UTC` (`Asia/Tokyo` for Japan time)
 
 ### Docker socket access
@@ -235,22 +253,37 @@ docker compose logs -f
 
 ## Running on Kubernetes
 
-1. Preparation of the [deployment manifests](deploy/kubernetes/)
-2. Notification target in the [ConfigMap](deploy/kubernetes/configmap.yaml), plus optional `kubernetes.namespaces` and `environment.name`
-3. `TZ` in the [Deployment](deploy/kubernetes/deployment.yaml) and storage settings in the [PVC](deploy/kubernetes/pvc.yaml)
-4. Namespace creation and application of the edited manifests
+1. Create `config.yml` in the working directory and configure a notification destination.
 
-```sh
-kubectl create namespace kestrelynx
-kubectl apply -f deploy/kubernetes/
-kubectl rollout status -n kestrelynx deployment/kestrelynx
-kubectl logs -n kestrelynx deployment/kestrelynx -f
-```
+    The following is the minimal configuration for Slack notifications. Replace the URL with the webhook URL for your notification target.
 
-- **Activation**: `kubernetes.enabled: true`
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
+
+    Set `kubernetes.namespaces` and `environment.name` in `config.yml` if needed.
+
+2. Create the namespace, create the `kestrelynx-config` Secret from `config.yml`, and apply the manifest.
+
+    To change the PVC, follow [Run inside the cluster](docs/documentation/getting-started.md#kubernetes-steps) to download [deploy/kubernetes.yaml](deploy/kubernetes.yaml), edit it, and use the file in place of the URL in the commands below.
+    To change the Deployment's `TZ`, see [Scan schedule and timezone](docs/documentation/getting-started.md#schedule).
+
+    ```sh
+    kubectl create namespace kestrelynx
+    kubectl create secret generic kestrelynx-config \
+      --namespace kestrelynx \
+      --from-file=config.yml=config.yml \
+      --save-config
+    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes.yaml
+    kubectl rollout status -n kestrelynx deployment/kestrelynx
+    kubectl logs -n kestrelynx deployment/kestrelynx -f
+    ```
+
+- **Activation**: KestreLynx automatically scans the cluster if it starts in a Pod and `/var/run/docker.sock` does not exist at startup
 - **Unnecessary components**: Docker socket and per-node agents
 - **Connectivity requirement**: scanner Pod access to the target registry for Trivy image retrieval
-- **Private registry credentials**: configure `registries` and store `config.yml` in a Secret ([setup instructions](docs/documentation/getting-started.md#kubernetes-private-registry); scanning verified with single-node K3s and private images on `ghcr.io`)
+- **Private registry credentials**: configure `registries` in `config.yml` ([setup instructions](docs/documentation/getting-started.md#kubernetes-private-registry), scanning verified with single-node K3s and private images on `ghcr.io`)
 - **Credential inheritance**: no automatic transfer of workload `imagePullSecrets`
 - **Unsupported scope**: node-only images, deleted registry digests, K3s `registries.yaml` mirrors/rewrites, and air-gapped clusters
 - **History storage**: PVC, with no concurrent writes to the same state file by multiple instances

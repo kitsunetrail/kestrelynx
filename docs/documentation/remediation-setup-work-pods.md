@@ -29,7 +29,7 @@ Check that the cluster and nodes running work Pods meet these requirements.
 | Requirement | Required value or state |
 | --- | --- |
 | Kubernetes version | `1.30` or later |
-| KestreLynx configuration | `kubernetes.enabled: true` |
+| KestreLynx scan target | Kubernetes cluster |
 | Node log storage settings | kubelet `containerLogMaxSize` of at least `144Mi` on every node that runs work Pods |
 | Node process limits | A PID limit restricting the number of processes per Pod on every node that runs work Pods |
 | Networking | A CNI that enforces NetworkPolicy |
@@ -178,10 +178,9 @@ See [work Pod execution](remediation-worker-logic.md#kubernetes-work-pods) for P
 
 In the KestreLynx configuration, set `remediation.worker.kubernetes.namespace` to the work namespace and map the update targets.
 
-1. Merge the following YAML into the existing configuration in `data.config.yml` in `deploy/kubernetes/configmap.yaml`
+1. Merge the following YAML into the existing `config.yml` in the working directory you created in [Run inside the cluster](getting-started.md#kubernetes-steps)
 
     Preserve the existing GitHub token and `remediation.mappings`.
-    If you manage configuration in a Secret, edit the `config.yml` used to create that Secret.
 
     In the example, set `namespace` to the work namespace you applied, and adjust `workload` and `repository` to the update target.
 

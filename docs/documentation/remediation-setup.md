@@ -52,12 +52,9 @@ For the provided deployments, edit the following configuration.
 
 | How KestreLynx runs | File or configuration location to edit | How to apply changes |
 | --- | --- | --- |
-| Compose | `config.yml` in the deployment directory | Recreate the container |
-| docker run | The host's `config.yml` mounted at `/etc/kestrelynx/config.yml` | Recreate the container |
-| Inside a Kubernetes cluster | `data.config.yml` in `deploy/kubernetes/configmap.yaml` | Apply the ConfigMap and restart the Pod |
-
-If you manage configuration in a Secret, edit the `config.yml` used to create that Secret.
-Apply changes using the Secret update procedure in [Authenticate to private registries inside the cluster](getting-started.md#kubernetes-private-registry).
+| Compose | `config.yml` in the deployment directory | [Restart the container](getting-started.md#compose-update-config) |
+| docker run | The host's `config.yml` mounted at `/etc/kestrelynx/config.yml` | [Restart the container](getting-started.md#docker-update-config) |
+| Inside a Kubernetes cluster | `config.yml` in the working directory created in [Run inside the cluster](getting-started.md#kubernetes-steps) | [Update the `kestrelynx-config` Secret and restart the Pod](getting-started.md#kubernetes-update-config) |
 
 Merge the examples below into the existing `config.yml` you are editing.
 Do not add duplicate `remediation` sections to the same file.
@@ -80,11 +77,20 @@ Prepare the repositories and tokens in the following order.
 
 1. Choose the GitHub repositories and the branch used both to read source files and to target PRs
 2. If a token is required, obtain a fine-grained token limited to the target repositories
-3. Set the default `remediation.github.token` or per-owner `remediation.github.tokens` in the `config.yml` you are editing
+3. If a token is required, configure it in `config.yml` according to how many owners the target repositories have
 4. Make configuration files containing tokens readable only by their owner and exclude them from repository commits
 
-If the target repositories have multiple owners, obtain a token for each owner.
-A fine-grained token can grant access to repositories belonging to only one owner (a user or organization).
+If the target repositories have one owner (a user or organization), set a single token in `remediation.github.token` in `config.yml`.
+Replace `example-token` with a token that has access to the target repositories.
+
+```yaml
+remediation:
+  github:
+    token: example-token
+```
+
+Set a token for each owner in `remediation.github.tokens` only if the target repositories have multiple owners.
+A fine-grained token can grant access to repositories belonging to only one owner.
 
 For `example-org/application` and `example-user/deployment`, merge the following settings into `remediation.github.tokens` in `config.yml`.
 Replace the example tokens with tokens that have access to the target repositories of each owner.
@@ -100,7 +106,7 @@ remediation:
 ```
 
 Owners not listed in `tokens` use the default `remediation.github.token`.
-You can configure only `token`, or omit the default token if you list every owner in `tokens`.
+You can omit the default token if you list every owner in `tokens`.
 
 When PR creation is disabled and neither a per-owner token nor a default token is available, public repositories are read anonymously.
 See [GitHub access](configuration.md#remediation-github) for configuration details.

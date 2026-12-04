@@ -197,20 +197,31 @@ Docker Composeが使えるDockerホストと、通知先が1つ以上必要で�
 { .kl-section__lede }
 
 ```sh
-# 1. リポジトリを取得してディレクトリへ移動する
-git clone https://github.com/kitsunetrail/kestrelynx.git
+# 1. 作業用ディレクトリで docker-compose.yml を取得する
+mkdir -p kestrelynx
 cd kestrelynx
+curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
 
-# 2. 設定例を config.yml にコピーし、通知先と notify.language: ja を設定する
-cp config.example.yml config.yml
+# 2. 同じディレクトリに config.yml を作成する
 ${EDITOR:-vi} config.yml
+```
 
+Slackに通知する場合は、`config.yml`に次の2行を保存し、URLを通知先のWebhook URLに置き換えてください。
+
+```yaml
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/..."
+```
+
+通知を日本語にするには、`notify`の下に`slack_webhook_url`と同じ字下げで`language: ja`を追加してください。
+
+```sh
 # 3. 起動し、ログで起動とスキャンを確認する
 docker compose up -d
 docker compose logs -f
 ```
 
-設定例では起動時に1回スキャンし、以後は毎日09:00に実行します。修正計画と修正PRの作成は既定で無効です。
+`schedule.daily_at`を省略すると、起動時に1回スキャンし、以後は前回のスキャン終了から24時間後に実行します。修正計画と修正PRの作成は既定で無効です。
 
 [セットアップ手順 →](documentation/getting-started.md)
 [Kubernetesで実行 →](documentation/getting-started.md#kubernetes)

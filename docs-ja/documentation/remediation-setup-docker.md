@@ -19,7 +19,7 @@ remediation:
 対応付けを設定する場合は、監視対象の起動方法に合う節で設定し、[修正計画の起動確認](#verify-fix-plans)、[修正PRの有効化](#docker-enable-pull-requests)の順に進みます。
 
 編集するのは、KestreLynxの配置ディレクトリにある、ホスト側の`config.yml`です。
-[設定ファイルの準備](getting-started.md#prepare-config)で作成したファイルは、コンテナ内の`/etc/kestrelynx/config.yml`にマウントされます。
+[セットアップ手順](getting-started.md)で作成した`config.yml`は、コンテナ内の`/etc/kestrelynx/config.yml`にマウントされます。
 
 このページで使う用語は[用語](index.md#terms)を参照してください。
 
@@ -29,25 +29,32 @@ Composeのサービスを、更新するGitHubリポジトリ内のファイル�
 
 ### ワークロードキーの確認 {#identify-workload}
 
-稼働コンテナのComposeラベルから、対応付けに使うワークロードキーを確認します。
+KestreLynxの起動ログには、稼働中のワークロードごとに`running workload`が1行出ます。同じComposeサービスのコンテナが複数あっても1行です。
 
-1. `<container-name>`を対象の稼働コンテナ名に置き換え、`docker inspect <container-name>`を実行する
-2. `com.docker.compose.project`と`com.docker.compose.service`のラベル値を控える
-3. ラベル値を使い、`compose/<project>/<service>`のワークロードキーを組み立てる
+```sh
+docker logs kestrelynx 2>&1 | grep "running workload"
+```
 
-対象コンテナのprojectが`example`、serviceが`web`なら、対象サービスのワークロードキーは`compose/example/web`です。
-Composeプロジェクト名はリポジトリ名やディレクトリ名と異なることがあるため、実際の稼働コンテナのラベル値を使ってください。
+Composeのサービスでは、`workload=`の値が`compose/<project>/<service>`の形式で表示されます。
+
+```text
+level=INFO msg="running workload" workload=compose/example/web image=nginx:1.27.0
+```
+
+対象サービスの`workload=`の値を、そのまま`remediation.mappings[].workload`に写してください。この例では`compose/example/web`です。
 
 ### 対応付けの設定 {#compose-mapping-example}
 
 更新するファイルは、共通の[ソースの対応付け](remediation-setup.md#map-source)で選んだ設定キーで指定します。
 
-1. 次の例のワークロードキー、GitHubリポジトリ、ブランチ、対象ファイル、サービス名を実際の値に置き換える
-2. ホスト側の`config.yml`の`remediation`に、次の設定を統合する
+1. 次の例のワークロードキー、GitHubリポジトリ、ブランチ、対象ファイルを実際の値に置き換える
+2. ホスト側の`config.yml`の通知先を保ち、更新するファイルに合わせて`remediation`を設定する
 
-    Composeファイルのイメージタグを更新する場合の例です。
+    Slackに通知し、Composeファイルのイメージタグを更新する場合の`config.yml`全体の例です。
 
     ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
     remediation:
       enabled: true
       mappings:
@@ -56,8 +63,9 @@ Composeプロジェクト名はリポジトリ名やディレクトリ名と異�
           base_branch: main
           compose:
             path: compose.yml
-            service: web
     ```
+
+    Composeファイル内のサービス名が`workload`の末尾のサービス名と異なる場合だけ、`compose.service`にファイル内の名前を指定してください。
 
     Composeで動かす自作アプリケーションのDockerfileと依存ファイルを更新する場合の例です。
     イメージタグの例に代えて、ホスト側の`config.yml`の`remediation`に次の設定を統合します。
@@ -75,6 +83,8 @@ Composeプロジェクト名はリポジトリ名やディレクトリ名と異�
             directory: .
     ```
 
+    [Composeの設定](configuration.md#remediation-mappings-compose)で対応付けたサービスの`build`からDockerfileを特定できる場合は、`dockerfile`の対応付けを省略できます。
+
 設定キーと複数の対応付けの制約は[Composeの設定](configuration.md#remediation-mappings-compose)、有効化キーは[基本設定](configuration.md#remediation-basics)を参照してください。
 
 ## docker runのコンテナの対応付け {#docker-run-mappings}
@@ -84,7 +94,7 @@ Composeを使わずに起動したコンテナは、Dockerモードで名前か�
 
 GitHub上のDockerfileや依存ファイルを更新する場合は、次の手順で設定します。
 
-1. `docker ps --format '{{.Names}}'`を実行し、`docker run --name`で付けた稼働コンテナの名前を確認する
+1. `docker logs kestrelynx 2>&1 | grep "running workload"`を実行し、対象コンテナの`workload=`の値（`container/<名前>`）を`remediation.mappings[].workload`に写す
 2. ホスト側の`config.yml`の`remediation`に、次の設定を実際の値に置き換えて統合する
 
     `example-api`のDockerfileと依存ディレクトリを1つの項目で対応付ける例です。
@@ -114,31 +124,21 @@ KestreLynxは指定したリポジトリからコンテナが作られたこと�
 ## 修正計画の起動確認 {#verify-fix-plans}
 
 設定を反映し、修正計画が有効になって対象を処理したことを確認します。
-次のコマンドは[セットアップ手順](getting-started.md)の構成を使い、ホスト側の`config.yml`があるディレクトリで実行します。
+次のコマンドは[セットアップ手順](getting-started.md)の構成を使います。
 
-1. KestreLynx自身の起動方法に合わせて、コンテナを再作成する
+1. KestreLynx自身の起動方法に合わせて、コンテナを再起動する
 
-    - Composeで起動している場合は、次を実行する
-
-        ```sh
-        docker compose up -d --force-recreate kestrelynx
-        ```
-
-    - `docker run`で起動している場合は、次を実行する
+    - Composeで起動している場合は、`docker-compose.yml`のあるディレクトリで次のコマンドを実行する
 
         ```sh
-        docker stop kestrelynx
-        docker rm kestrelynx
-        docker run -d --name kestrelynx \
-          --restart unless-stopped \
-          -e TZ=UTC \
-          -v /var/run/docker.sock:/var/run/docker.sock:ro \
-          -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
-          -v kestrelynx-state:/var/lib/kestrelynx \
-          ghcr.io/kitsunetrail/kestrelynx:latest
+        docker compose restart
         ```
 
-    起動オプションを変更している場合は、その値を引き継ぎ、`kestrelynx-state`ボリュームは削除しないでください。
+    - `docker run`で起動している場合は、次のコマンドを実行する
+
+        ```sh
+        docker restart kestrelynx
+        ```
 
 2. Composeでは`docker compose logs -f kestrelynx`、`docker run`では`docker logs -f kestrelynx`を実行する
 3. 起動時の`fix plan enabled`で、`mappings`が設定した対応付けの件数、`pull_requests=false`であることを確認する
@@ -164,7 +164,7 @@ KestreLynxは指定したリポジトリからコンテナが作られたこと�
         enabled: true
     ```
 
-2. ホスト側の`config.yml`があるディレクトリで、[修正計画の起動確認](#verify-fix-plans)の手順1と同じコマンドを実行し、コンテナを再作成する
+2. [修正計画の起動確認](#verify-fix-plans)の手順1に従い、KestreLynx自身の起動方法に合ったコマンドでコンテナを再起動する
 
 3. Composeでは`docker compose logs -f kestrelynx`、`docker run`では`docker logs -f kestrelynx`を実行し、`fix plan enabled`に`pull_requests=true`が出ることを確認する
 

@@ -113,6 +113,9 @@ type Runner struct {
 	Source scanner.ScanSource
 	Now    func() time.Time
 	Log    *slog.Logger
+	// WorkloadKeys, when set, has each cycle write the keys of the running
+	// workloads it has not written yet to the log. nil writes none.
+	WorkloadKeys *WorkloadKeyLog
 
 	// Evidence supplies the current runtime-usage snapshot from an optional
 	// Sensor companion process. nil (the default) means runtime.enabled is
@@ -228,6 +231,7 @@ func (r Runner) RunOnce(ctx context.Context) error {
 		return fmt.Errorf("list running containers: %w", err)
 	}
 	r.warnComposeNames(containers)
+	r.logWorkloadKeys(containers)
 	images := inventory.DistinctImages(containers)
 	log.Info("scanning images", "count", len(images))
 

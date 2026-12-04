@@ -6,9 +6,17 @@ YAML設定ファイルについて説明します。コンテナイメージで�
 
 ## スキャン対象 {#scan-target}
 
-Dockerホストをスキャンする場合、この節の設定は不要です。Kubernetesクラスタをスキャンする場合に設定します。
+Dockerホストをスキャンする場合、この節の設定は不要です。
 
-クラスタ内のPodで動かす場合は、以下の2項目を使い、接続用の`kubernetes.api_server`・`kubernetes.token_file`・`kubernetes.ca_file`・`kubernetes.tls_server_name`は空のままにします。
+`kubernetes.enabled`を省略した場合の値は、KestreLynxを動かしている場所で決まります。
+
+| KestreLynxを動かしている場所 | 省略時の値 | スキャン対象 |
+| --- | --- | --- |
+| Docker・Docker Compose | `false` | Dockerホスト |
+| KubernetesのPod（起動時に`/var/run/docker.sock`がない） | `true` | Kubernetesクラスタ |
+| KubernetesのPod（起動時に`/var/run/docker.sock`がある） | `false` | Dockerホスト |
+
+クラスタ内のPodから接続する場合は、`kubernetes.api_server`・`kubernetes.token_file`・`kubernetes.ca_file`・`kubernetes.tls_server_name`を空のままにします。
 
 Kubernetesモードで`schedule.run_on_start`が有効な場合、最初のスキャンの前に、KestreLynx自身のPodの全コンテナがAPI上で`Running`になるまで最長30秒待ちます。
 
@@ -18,12 +26,12 @@ Kubernetesモードで`schedule.run_on_start`が有効な場合、最初のス�
 
 | 設定項目 | 既定値 | 説明 |
 | --- | --- | --- |
-| `kubernetes.enabled` | `false` | Dockerホストの代わりにKubernetesクラスタをスキャンします。 |
+| `kubernetes.enabled` | 自動 | `true`を指定するとKubernetesクラスタを、`false`を指定するとDockerホストをスキャンします。 |
 | `kubernetes.namespaces` | `[]` | スキャン対象のnamespaceです。空または省略した場合は、すべてのnamespaceを対象にします。各値は小文字英数字とハイフンの1〜63バイトで、先頭と末尾は英数字にします。 |
 
 #### クラスタの外から接続する場合 {#scan-target-outside}
 
-別のホストのDockerコンテナなど、クラスタの外からAPIサーバに接続する場合は、上の設定に加えて以下を設定します。
+別のホストのDockerコンテナなど、クラスタの外からAPIサーバに接続する場合は、`kubernetes.enabled: true`を指定し、以下の接続設定を行います。
 
 クラスタの外から接続する構成では、作業用Podによる言語パッケージ更新の動作は未確認です。
 
@@ -220,7 +228,7 @@ remediation:
 
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `remediation.mappings[].workload` | はい | なし | 対象コンテナを`container/<名前>`形式で指定します。名前には`docker ps`の`NAMES`の値を使い、大文字・小文字を区別します。 |
+| `remediation.mappings[].workload` | はい | なし | 起動ログの`running workload`の行にある`workload=`の値（`container/<名前>`）を、大文字・小文字を変えずに指定します。 |
 | `remediation.mappings[].repository` | はい | なし | 対象ファイルを保存しているGitHubリポジトリを`owner/name`形式で指定します。 |
 | `remediation.mappings[].base_branch` | はい | なし | 対象ファイルを読み取るGitブランチ名を指定します。修正PRの宛先にもこのブランチを使います。 |
 | `remediation.mappings[].dockerfile.path` | `dockerfile`を設定する場合 | なし | 対象イメージのビルドに使うDockerfileを、リポジトリのルートからのパスで指定します。 |
@@ -242,18 +250,17 @@ remediation:
       base_branch: main
       compose:
         path: compose.yml
-        service: web
       dependencies:
         directory: .
 ```
 
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `remediation.mappings[].workload` | はい | なし | 対象サービスを`compose/<project>/<service>`形式で指定します。`project`には稼働コンテナの`com.docker.compose.project`ラベルの値、`service`には`com.docker.compose.service`ラベルの値を使います。 |
+| `remediation.mappings[].workload` | はい | なし | 起動ログの`running workload`の行にある対象サービスの`workload=`の値（`compose/<project>/<service>`）を指定します。 |
 | `remediation.mappings[].repository` | はい | なし | 対象ファイルを保存しているGitHubリポジトリを`owner/name`形式で指定します。 |
 | `remediation.mappings[].base_branch` | はい | なし | 対象ファイルを読み取るGitブランチ名を指定します。修正PRの宛先にもこのブランチを使います。 |
 | `remediation.mappings[].compose.path` | `compose`を設定する場合 | なし | 対象のComposeファイルを、リポジトリのルートからのパスで指定します。 |
-| `remediation.mappings[].compose.service` | `compose`を設定する場合 | なし | `compose.path`で指定したファイル内で、イメージタグを更新するサービスの名前を指定します。 |
+| `remediation.mappings[].compose.service` | いいえ | `workload`のサービス名 | Composeファイル内のサービス名が稼働中のサービス名と異なる場合だけ、ファイル内の名前を指定します。 |
 | `remediation.mappings[].dockerfile.path` | `dockerfile`を設定する場合 | なし | 対象イメージのビルドに使うDockerfileを、リポジトリのルートからのパスで指定します。 |
 | `remediation.mappings[].dockerfile.target` | いいえ | Dockerfileの最後のステージ | 対象イメージのビルドに使うステージ名を指定します。そのステージが継承するベースイメージが更新対象になります。 |
 | `remediation.mappings[].dependencies.directory` | `dependencies`を設定する場合 | なし | 更新対象の言語パッケージを管理する依存ファイルのあるディレクトリを、リポジトリのルートからのパスで指定します。ルートにある場合は`.`を指定します。 |
@@ -264,6 +271,7 @@ Composeの`build`からDockerfileとビルド対象ステージを特定でき�
 #### Kubernetes {#remediation-mappings-kubernetes}
 
 Kubernetesのコンテナには、`workload`に`<kind>/<namespace>/<name>/<container>`を指定します。
+`kind`は`deployment`・`statefulset`・`daemonset`・`job`・`cronjob`・`pod`のいずれかで、続く3つの値は名前空間、ワークロード名、コンテナ名です。
 
 イメージタグの更新には、通常のマニフェストなら`manifest`、Kustomizeなら`kustomize`、Helmのvaluesファイルなら`helm_values`を選びます。
 1つのコンテナには、イメージタグを管理している方法を1種類だけ指定してください。
@@ -289,7 +297,7 @@ remediation:
 
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `remediation.mappings[].workload` | はい | なし | 対象コンテナを`<kind>/<namespace>/<name>/<container>`形式で指定します。`kind`は`deployment`・`statefulset`・`daemonset`・`job`・`cronjob`・`pod`のいずれか、`namespace`は名前空間、`name`はその種類のワークロードの名前、`container`はコンテナ名です。 |
+| `remediation.mappings[].workload` | はい | なし | 起動ログの`running workload`の行にある対象コンテナの`workload=`の値を指定します。 |
 | `remediation.mappings[].repository` | はい | なし | 対象ファイルを保存しているGitHubリポジトリを`owner/name`形式で指定します。 |
 | `remediation.mappings[].base_branch` | はい | なし | 対象ファイルを読み取るGitブランチ名を指定します。修正PRの宛先にもこのブランチを使います。 |
 | `remediation.mappings[].manifest.path` | `manifest`を設定する場合 | なし | 対象コンテナのイメージタグを記述したマニフェストを、リポジトリのルートからのパスで指定します。 |
@@ -355,7 +363,7 @@ remediation:
 
 Kubernetesモードの言語パッケージ更新に使います。[導入手順](remediation-setup-work-pods.md#kubernetes-language-updates)に従い、利用者が作業用namespaceと必要なリソースを適用します。
 
-これらの設定には`kubernetes.enabled: true`が必要です。名前・イメージ名・数値の形式が不正な場合は、起動時にエラーになります。
+これらの設定は、KestreLynxがKubernetesクラスタをスキャンする場合だけ使えます。名前・イメージ名・数値の形式が不正な場合は、起動時にエラーになります。
 
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |

@@ -6,9 +6,17 @@ The complete annotated example is available in [`config.example.yml`](https://gi
 
 ## Scan targets {#scan-target}
 
-No settings in this section are needed to scan a Docker host. Configure them to scan a Kubernetes cluster.
+No settings in this section are needed to scan a Docker host.
 
-When running in a Pod inside the cluster, use the two options below and leave `kubernetes.api_server`, `kubernetes.token_file`, `kubernetes.ca_file`, and `kubernetes.tls_server_name` empty.
+If you omit `kubernetes.enabled`, its value depends on where KestreLynx runs.
+
+| Where KestreLynx runs | Value when omitted | Scan target |
+| --- | --- | --- |
+| Docker or Docker Compose | `false` | Docker host |
+| Kubernetes Pod (`/var/run/docker.sock` is absent at startup) | `true` | Kubernetes cluster |
+| Kubernetes Pod (`/var/run/docker.sock` is present at startup) | `false` | Docker host |
+
+When connecting from a Pod inside the cluster, leave `kubernetes.api_server`, `kubernetes.token_file`, `kubernetes.ca_file`, and `kubernetes.tls_server_name` empty.
 
 In Kubernetes mode, when `schedule.run_on_start` is enabled, KestreLynx waits up to 30 seconds before the first scan for all containers in its own Pod to be reported as `Running` by the API.
 
@@ -18,12 +26,12 @@ In Kubernetes mode, when `schedule.run_on_start` is enabled, KestreLynx waits up
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `kubernetes.enabled` | `false` | Scan a Kubernetes cluster instead of a Docker host. |
+| `kubernetes.enabled` | auto | Set to `true` to scan a Kubernetes cluster or `false` to scan a Docker host. |
 | `kubernetes.namespaces` | `[]` | Namespaces to scan. Empty or omitted means every namespace. Each value must be 1–63 bytes of lowercase alphanumerics and hyphens, starting and ending with an alphanumeric. |
 
 #### Connecting from outside the cluster {#scan-target-outside}
 
-When connecting to the API server from outside the cluster, such as from a Docker container on another host, configure the following options in addition to those above.
+When connecting to the API server from outside the cluster, such as from a Docker container on another host, set `kubernetes.enabled: true` and configure the connection options below.
 
 Language-package updates using work Pods have not been verified when connecting from outside the cluster.
 
@@ -220,7 +228,7 @@ remediation:
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
-| `remediation.mappings[].workload` | yes | none | Identifies the target container as `container/<name>`. Use the value shown in the `NAMES` column of `docker ps`; names are case-sensitive. |
+| `remediation.mappings[].workload` | yes | none | Copy the `workload=` value (`container/<name>`) from the `running workload` line in the startup logs, preserving its case. |
 | `remediation.mappings[].repository` | yes | none | Specifies the GitHub repository containing the target files, in `owner/name` form. |
 | `remediation.mappings[].base_branch` | yes | none | Specifies the Git branch from which to read the target files. Remediation PRs also target this branch. |
 | `remediation.mappings[].dockerfile.path` | When `dockerfile` is set | none | Specifies the path to the Dockerfile used to build the target image, relative to the repository root. |
@@ -242,18 +250,17 @@ remediation:
       base_branch: main
       compose:
         path: compose.yml
-        service: web
       dependencies:
         directory: .
 ```
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
-| `remediation.mappings[].workload` | yes | none | Identifies the target service as `compose/<project>/<service>`. Use the running container's `com.docker.compose.project` label value for `project` and its `com.docker.compose.service` label value for `service`. |
+| `remediation.mappings[].workload` | yes | none | Use the target service's `workload=` value (`compose/<project>/<service>`) from the `running workload` line in the startup logs. |
 | `remediation.mappings[].repository` | yes | none | Specifies the GitHub repository containing the target files, in `owner/name` form. |
 | `remediation.mappings[].base_branch` | yes | none | Specifies the Git branch from which to read the target files. Remediation PRs also target this branch. |
 | `remediation.mappings[].compose.path` | When `compose` is set | none | Specifies the path to the target Compose file, relative to the repository root. |
-| `remediation.mappings[].compose.service` | When `compose` is set | none | Names the service whose image tag will be updated in the file specified by `compose.path`. |
+| `remediation.mappings[].compose.service` | no | Service name from `workload` | Specify the service name in the Compose file only if it differs from the running service's name. |
 | `remediation.mappings[].dockerfile.path` | When `dockerfile` is set | none | Specifies the path to the Dockerfile used to build the target image, relative to the repository root. |
 | `remediation.mappings[].dockerfile.target` | no | Last stage in the Dockerfile | Names the stage used to build the target image. The base image inherited by this stage is the update target. |
 | `remediation.mappings[].dependencies.directory` | When `dependencies` is set | none | Specifies the directory containing the dependency files that manage the language packages to update, relative to the repository root. Use `.` for the repository root. |
@@ -264,6 +271,7 @@ See [Base image selection](remediation-base-image-logic.md#base-image-selection)
 #### Kubernetes {#remediation-mappings-kubernetes}
 
 For a Kubernetes container, set `workload` to `<kind>/<namespace>/<name>/<container>`.
+Use `deployment`, `statefulset`, `daemonset`, `job`, `cronjob`, or `pod` for `kind`. The next three values are the namespace, workload name, and container name.
 
 For image tag updates, choose `manifest` for a plain manifest, `kustomize` for Kustomize, or `helm_values` for a Helm values file.
 For each container, specify only the one method that manages its image tag.
@@ -289,7 +297,7 @@ remediation:
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
-| `remediation.mappings[].workload` | yes | none | Identifies the target container as `<kind>/<namespace>/<name>/<container>`. Use `deployment`, `statefulset`, `daemonset`, `job`, `cronjob`, or `pod` for `kind`; `namespace` is the namespace, `name` is the name of the workload of that kind, and `container` is the container name. |
+| `remediation.mappings[].workload` | yes | none | Use the target container's `workload=` value from the `running workload` line in the startup logs. |
 | `remediation.mappings[].repository` | yes | none | Specifies the GitHub repository containing the target files, in `owner/name` form. |
 | `remediation.mappings[].base_branch` | yes | none | Specifies the Git branch from which to read the target files. Remediation PRs also target this branch. |
 | `remediation.mappings[].manifest.path` | When `manifest` is set | none | Specifies the path to the manifest containing the target container's image tag, relative to the repository root. |
@@ -355,7 +363,7 @@ When a different repository is specified, KestreLynx uses the `registries` crede
 
 These settings apply to language-package updates in Kubernetes mode. The user applies the work namespace and necessary resources following the [setup steps](remediation-setup-work-pods.md#kubernetes-language-updates).
 
-These settings require `kubernetes.enabled: true`. Invalid names, image names, or numeric values cause a startup error.
+These settings apply only when KestreLynx scans a Kubernetes cluster. Invalid names, image names, or numeric values cause a startup error.
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |

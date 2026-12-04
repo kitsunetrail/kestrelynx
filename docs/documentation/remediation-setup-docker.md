@@ -19,7 +19,7 @@ Proceed to [Verifying remediation plans](#verify-fix-plans).
 If you configure mappings, use the section matching how the monitored containers are started, then [verify remediation plans](#verify-fix-plans) and [enable pull requests](#docker-enable-pull-requests).
 
 Edit the host's `config.yml` in the KestreLynx deployment directory.
-The file created in [Prepare the configuration](getting-started.md#prepare-config) is mounted at `/etc/kestrelynx/config.yml` inside the container.
+The `config.yml` created in [Setup instructions](getting-started.md) is mounted at `/etc/kestrelynx/config.yml` inside the container.
 
 See [Terms](index.md#terms) for the terminology used on this page.
 
@@ -29,25 +29,32 @@ Map Compose services to the files to update in a GitHub repository.
 
 ### Identifying the workload key {#identify-workload}
 
-Identify the workload key for the mapping from the running container's Compose labels.
+The KestreLynx startup logs show one `running workload` line per running workload. Containers in the same Compose service share one line.
 
-1. Replace `<container-name>` with the target running container's name and run `docker inspect <container-name>`
-2. Note the values of the `com.docker.compose.project` and `com.docker.compose.service` labels
-3. Use the label values to construct the workload key `compose/<project>/<service>`
+```sh
+docker logs kestrelynx 2>&1 | grep "running workload"
+```
 
-If the target container's project is `example` and its service is `web`, the service's workload key is `compose/example/web`.
-The Compose project name can differ from the repository or directory name, so use the label value from the running container.
+For a Compose service, the `workload=` value has the form `compose/<project>/<service>`.
+
+```text
+level=INFO msg="running workload" workload=compose/example/web image=nginx:1.27.0
+```
+
+Copy the target service's `workload=` value exactly as shown into `remediation.mappings[].workload`. In this example, the value is `compose/example/web`.
 
 ### Configuring the mapping {#compose-mapping-example}
 
 Specify the file to update using the configuration keys selected in the shared [source mapping instructions](remediation-setup.md#map-source).
 
-1. Replace the workload key, GitHub repository, branch, target file, and service name in the example below with their actual values
-2. Merge the following configuration into `remediation` in the host's `config.yml`
+1. Replace the workload key, GitHub repository, branch, and target file in the example below with their actual values
+2. Keep the notification destination in the host's `config.yml` and configure `remediation` for the files you want to update
 
-    This example is for updating an image tag in a Compose file.
+    This example shows the complete `config.yml` for sending notifications to Slack and updating an image tag in a Compose file.
 
     ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
     remediation:
       enabled: true
       mappings:
@@ -56,8 +63,9 @@ Specify the file to update using the configuration keys selected in the shared [
           base_branch: main
           compose:
             path: compose.yml
-            service: web
     ```
+
+    Set `compose.service` to the service name in the Compose file only if it differs from the service name at the end of `workload`.
 
     This example updates the Dockerfile and dependency files of an application you build and run with Compose.
     Instead of the image tag example, merge the following configuration into `remediation` in the host's `config.yml`.
@@ -75,6 +83,8 @@ Specify the file to update using the configuration keys selected in the shared [
             directory: .
     ```
 
+    You can omit the `dockerfile` mapping if KestreLynx can identify the Dockerfile from the mapped service's `build` setting, as described in [Compose settings](configuration.md#remediation-mappings-compose).
+
 See [Compose settings](configuration.md#remediation-mappings-compose) for configuration keys and constraints on multiple mappings, and [basic settings](configuration.md#remediation-basics) for the enablement keys.
 
 ## Mapping docker run containers {#docker-run-mappings}
@@ -84,7 +94,7 @@ For published images, KestreLynx does not create PRs that change the image tag u
 
 To update a Dockerfile or dependency files on GitHub, follow these steps.
 
-1. Run `docker ps --format '{{.Names}}'` to check the running container's name assigned with `docker run --name`
+1. Run `docker logs kestrelynx 2>&1 | grep "running workload"` and copy the target container's `workload=` value (`container/<name>`) into `remediation.mappings[].workload`
 2. Replace the example values below with actual values and merge the configuration into `remediation` in the host's `config.yml`
 
     This example maps the Dockerfile and dependency directory for `example-api` in one entry.
@@ -114,31 +124,21 @@ See [docker run containers](remediation-reference.md#docker-run-containers) for 
 ## Verifying remediation plans {#verify-fix-plans}
 
 Apply the configuration and verify that remediation plans are enabled and have processed the targets.
-The following commands use the configuration from the [setup guide](getting-started.md); run them in the directory containing the host's `config.yml`.
+The following commands use the configuration from the [setup guide](getting-started.md).
 
-1. Recreate the container using the commands for how KestreLynx itself is started
+1. Restart the container using the command for how you started KestreLynx itself
 
-    - If started with Compose, run the following
-
-        ```sh
-        docker compose up -d --force-recreate kestrelynx
-        ```
-
-    - If started with `docker run`, run the following
+    - If you started KestreLynx with Compose, run the following command in the directory containing `docker-compose.yml`
 
         ```sh
-        docker stop kestrelynx
-        docker rm kestrelynx
-        docker run -d --name kestrelynx \
-          --restart unless-stopped \
-          -e TZ=UTC \
-          -v /var/run/docker.sock:/var/run/docker.sock:ro \
-          -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
-          -v kestrelynx-state:/var/lib/kestrelynx \
-          ghcr.io/kitsunetrail/kestrelynx:latest
+        docker compose restart
         ```
 
-    If you customized the startup options, retain those values and do not delete the `kestrelynx-state` volume.
+    - If you started KestreLynx with `docker run`, run the following command
+
+        ```sh
+        docker restart kestrelynx
+        ```
 
 2. Run `docker compose logs -f kestrelynx` for Compose, or `docker logs -f kestrelynx` for `docker run`
 3. In the startup log `fix plan enabled`, verify that `mappings` equals the configured number of mappings and that `pull_requests=false`
@@ -164,7 +164,7 @@ After [verifying plans](#verify-fix-plans) and reviewing the shared [PR creation
         enabled: true
     ```
 
-2. In the directory containing the host's `config.yml`, recreate the container using the same commands as step 1 of [Verifying remediation plans](#verify-fix-plans)
+2. Follow step 1 of [Verifying remediation plans](#verify-fix-plans) to restart the container using the command for how you started KestreLynx itself
 
 3. Run `docker compose logs -f kestrelynx` for Compose, or `docker logs -f kestrelynx` for `docker run`, and check that `fix plan enabled` includes `pull_requests=true`
 

@@ -19,6 +19,9 @@ jobs:
       # behind -short and excluded here to keep CI fast and hermetic. The Live
       # tests workflow runs them.
       - run: go test ./... -short
+      # The one-file manifest the setup steps apply is the files of
+      # deploy/kubernetes joined, and has to follow a change to any of them.
+      - run: scripts/kubernetes_manifest.sh --check
 
   # The main image carries the program that runs in the update containers,
   # cross-compiled for both platforms inside its build. Building it without

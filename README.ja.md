@@ -172,12 +172,20 @@ CVE: CVE-2024-37890 (EPSS 0.1%)
 Dockerが動作するホストと、少なくとも1つの通知先が必要です。配布イメージにはTrivyを同梱しています。
 
 ```sh
-# 1. リポジトリを取得し、設定例をコピーして通知先を設定
-git clone https://github.com/kitsunetrail/kestrelynx.git
+# 1. 作業用ディレクトリで config.yml を新規作成
+mkdir -p kestrelynx
 cd kestrelynx
-cp config.example.yml config.yml
 ${EDITOR:-vi} config.yml
+```
 
+Slackに通知する場合は、`config.yml`に次の2行を保存してください。URLは通知先のWebhook URLに置き換えます。
+
+```yaml
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/..."
+```
+
+```sh
 # 2. 起動（TZは利用するタイムゾーンに合わせて変更）
 docker run -d --name kestrelynx \
   --restart unless-stopped \
@@ -191,7 +199,7 @@ docker run -d --name kestrelynx \
 docker logs -f kestrelynx
 ```
 
-- **実行タイミング**：起動直後と毎日09:00（設定例）
+- **実行タイミング**：`schedule.daily_at`を省略すると、起動時に1回スキャンし、以後は前回のスキャン終了から24時間後に実行
 - **タイムゾーン**：コンテナの`TZ`
 - **永続化先**：`kestrelynx-state`ボリューム
 - **保存内容**：差分通知の履歴・初回検出日・脅威情報キャッシュ
@@ -211,15 +219,25 @@ docker logs -f kestrelynx
 ### Docker Composeでの実行
 
 ```sh
-git clone https://github.com/kitsunetrail/kestrelynx.git
+mkdir -p kestrelynx
 cd kestrelynx
-cp config.example.yml config.yml
+curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
 ${EDITOR:-vi} config.yml
+```
+
+`config.yml`に通知先を設定して保存します。Slackに通知する場合は、URLを実際の値に置き換えてください。
+
+```yaml
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/..."
+```
+
+```sh
 docker compose up -d
 docker compose logs -f
 ```
 
-- **使用ファイル**：同梱の[docker-compose.yml](docker-compose.yml)
+- **使用ファイル**：作業用ディレクトリに取得した[docker-compose.yml](docker-compose.yml)と`config.yml`
 - **`TZ`の既定値**：`UTC`（日本時間は`Asia/Tokyo`）
 
 ### Dockerソケットへのアクセス
@@ -235,22 +253,37 @@ docker compose logs -f
 
 ## Kubernetesでの実行
 
-1. [配置用マニフェスト](deploy/kubernetes/)の準備
-2. [ConfigMap](deploy/kubernetes/configmap.yaml)の通知先設定、必要に応じた`kubernetes.namespaces`・`environment.name`の設定
-3. [Deployment](deploy/kubernetes/deployment.yaml)の`TZ`と[PVC](deploy/kubernetes/pvc.yaml)のストレージ設定
-4. namespaceの作成と編集済みマニフェストの適用
+1. 作業用のディレクトリに`config.yml`を作成し、通知先を設定する
 
-```sh
-kubectl create namespace kestrelynx
-kubectl apply -f deploy/kubernetes/
-kubectl rollout status -n kestrelynx deployment/kestrelynx
-kubectl logs -n kestrelynx deployment/kestrelynx -f
-```
+    Slackに通知する場合の最小設定です。URLは通知先のWebhook URLに置き換えてください。
 
-- **有効化**：`kubernetes.enabled: true`
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
+
+    必要に応じて、`config.yml`に`kubernetes.namespaces`と`environment.name`も設定してください。
+
+2. 名前空間を作成し、`config.yml`からSecret `kestrelynx-config`を作成してマニフェストを適用する
+
+    PVCを変更する場合は、[クラスタ内で実行](docs-ja/documentation/getting-started.md#kubernetes-steps)に従って[deploy/kubernetes.yaml](deploy/kubernetes.yaml)を取得し、編集したファイルを次のコマンドのURLの代わりに指定してください。
+    Deploymentの`TZ`を変更する場合は、[実行時刻とタイムゾーン](docs-ja/documentation/getting-started.md#schedule)を参照してください。
+
+    ```sh
+    kubectl create namespace kestrelynx
+    kubectl create secret generic kestrelynx-config \
+      --namespace kestrelynx \
+      --from-file=config.yml=config.yml \
+      --save-config
+    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes.yaml
+    kubectl rollout status -n kestrelynx deployment/kestrelynx
+    kubectl logs -n kestrelynx deployment/kestrelynx -f
+    ```
+
+- **有効化**：Pod内でKestreLynxを起動した時点で`/var/run/docker.sock`がなければ、設定不要で自動的にクラスタをスキャンする
 - **不要な構成要素**：Dockerソケット・ノードごとのエージェント
 - **接続要件**：スキャナPodから対象レジストリへのアクセス（Trivyによるイメージ取得）
-- **非公開レジストリの認証**：`registries`に設定し、`config.yml`をSecretに保存（[設定手順](docs-ja/documentation/getting-started.md#kubernetes-private-registry)、単一ノードK3sと`ghcr.io`の非公開イメージでスキャン確認済み）
+- **非公開レジストリの認証**：`config.yml`の`registries`に設定（[設定手順](docs-ja/documentation/getting-started.md#kubernetes-private-registry)、単一ノードK3sと`ghcr.io`の非公開イメージでスキャン確認済み）
 - **認証情報の引き継ぎ**：アプリ側の`imagePullSecrets`からの自動引き継ぎなし
 - **対応範囲外**：ノード上にしか存在しないイメージ・削除済みdigest・K3sの`registries.yaml`によるミラー／書き換え・エアギャップ環境
 - **履歴の保存先**：PVC（同じstateファイルへの複数インスタンスからの同時書き込み不可）

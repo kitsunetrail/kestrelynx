@@ -1,9 +1,10 @@
-# KestreLynx configuration (single self-contained file). Copy to config.yml to use.
-# Setting at least one notify target is enough to run; omit the rest to use defaults.
+# Every setting of KestreLynx's config.yml, for reference.
+# A config.yml needs one notify target and nothing else: a setting left out
+# takes its default, so copy from here only what you want to change.
 
 schedule:
   # Time of day to run once daily, in local time (HH:MM).
-  # Leave empty to switch to interval mode ("every 24h since startup").
+  # Empty or left out, the default, runs 24h after the previous scan ended.
   daily_at: "09:00"
   # Run one scan immediately on startup.
   run_on_start: true
@@ -77,10 +78,13 @@ notify:
   # and PR bodies: "en" (default) or "ja". The generic webhook stays in English.
   language: "en"
 
-# Kubernetes adapter. See deploy/kubernetes/ for the manifests this is meant to
-# run under.
+# Kubernetes adapter. See deploy/kubernetes.yaml for the manifests this is
+# meant to run under; inside a cluster it needs no setting here.
 # kubernetes:
-#   # Set true to scan a Kubernetes cluster instead of a single Docker host.
+#   # true scans a Kubernetes cluster instead of a single Docker host. Left
+#   # out, it is true when KestreLynx runs in a Pod and finds nothing at
+#   # /var/run/docker.sock as it starts, and false anywhere else. Running
+#   # outside the cluster, set true.
 #   enabled: false
 #   # kube-apiserver base URL, e.g. "https://10.0.0.1:443". Leave empty inside
 #   # a cluster: it's built from the KUBERNETES_SERVICE_HOST/PORT environment
@@ -284,6 +288,9 @@ runtime:
 #   # separate entries. Sources in different repositories or on different
 #   # branches must use separate entries with the same workload.
 #   # Paths are repository-relative and normalized; "." is the repository root.
+#   # compose.service is the service in the Compose file; left out, it is the
+#   # service of the workload key. The start log names every running workload
+#   # by its key, in lines that read: msg="running workload" workload=<key>.
 #   # Example names only.
 #   #
 #   # Docker workload keys use compose/<project>/<service> or container/<name>
@@ -488,7 +495,6 @@ runtime:
 #       base_branch: main
 #       compose:
 #         path: compose.yml
-#         service: web
 #     - workload: compose/example/api
 #       repository: example/application
 #       base_branch: main
@@ -563,7 +569,7 @@ runtime:
 #   # These settings are validated at startup even when remediation is disabled.
 #   # worker:
 #   #   # Kubernetes language-package updates, including supported re-resolution
-#   #   # through dependent packages. Requires kubernetes.enabled: true,
+#   #   # through dependent packages. Requires scanning a Kubernetes cluster,
 #   #   # Kubernetes 1.30+, and user-applied deploy/kubernetes/work/ manifests.
 #   #   # See docs/documentation/remediation-setup-work-pods.md#kubernetes-language-updates.
 #   #   # Nodes need containerLogMaxSize >= 144Mi and Pod PID limits;

@@ -198,7 +198,10 @@ func (n NotifyConfig) FullReportWeekday() (time.Weekday, bool) {
 // (internal/kubernetes/kubernetes.go): every field left empty falls back to
 // that package's in-cluster default.
 type KubernetesConfig struct {
-	Enabled       bool
+	Enabled bool
+	// Detected says that the file left kubernetes.enabled out and Enabled is
+	// true because the process runs inside a cluster.
+	Detected      bool
 	APIServer     string   // "" = build from KUBERNETES_SERVICE_HOST/PORT
 	TokenFile     string   // "" = the projected ServiceAccount token's default path
 	CAFile        string   // "" = the projected cluster CA's default path
@@ -473,7 +476,7 @@ type RemediationMapping struct {
 // RemediationComposeSource locates a service in a Compose file.
 type RemediationComposeSource struct {
 	Path    string // repository-relative, normalized
-	Service string
+	Service string // the service in the file; left out, the service of the workload key
 }
 
 // RemediationManifestSource locates the object that defines a Kubernetes
@@ -659,8 +662,8 @@ type rawConfig struct {
 			Repository string `yaml:"repository"`
 			BaseBranch string `yaml:"base_branch"`
 			Compose    *struct {
-				Path    string `yaml:"path"`
-				Service string `yaml:"service"`
+				Path    string    `yaml:"path"`
+				Service yaml.Node `yaml:"service"`
 			} `yaml:"compose"`
 			Manifest *struct {
 				Path   string `yaml:"path"`
@@ -765,17 +768,32 @@ var weekdays = map[string]time.Weekday{
 	"friday": time.Friday, "saturday": time.Saturday,
 }
 
-// Load reads and parses the config file at path.
-func Load(path string) (Config, error) {
+// Environment is what the place the process runs in settles for the settings
+// a file leaves open.
+type Environment struct {
+	// Kubernetes is the value of kubernetes.enabled for a file without the
+	// key. It is true inside a Pod, where the cluster is what there is to
+	// scan, so that the file does not have to say so.
+	Kubernetes bool
+}
+
+// Load reads and parses the config file at path for a process running in env.
+func Load(path string, env Environment) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
 	}
-	return Parse(data)
+	return ParseIn(data, env)
 }
 
-// Parse parses YAML bytes, applies defaults, and validates.
+// Parse parses YAML bytes, applies defaults, and validates, for a process
+// that does not run inside a cluster.
 func Parse(data []byte) (Config, error) {
+	return ParseIn(data, Environment{})
+}
+
+// ParseIn is Parse for a process running in env.
+func ParseIn(data []byte, env Environment) (Config, error) {
 	var raw rawConfig
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
@@ -907,7 +925,8 @@ func Parse(data []byte) (Config, error) {
 			Language:          raw.Notify.Language,
 		},
 		Kubernetes: KubernetesConfig{
-			Enabled:       boolOr(raw.Kubernetes.Enabled, false),
+			Enabled:       boolOr(raw.Kubernetes.Enabled, env.Kubernetes),
+			Detected:      raw.Kubernetes.Enabled == nil && env.Kubernetes,
 			APIServer:     raw.Kubernetes.APIServer,
 			TokenFile:     raw.Kubernetes.TokenFile,
 			CAFile:        raw.Kubernetes.CAFile,
@@ -948,10 +967,24 @@ func Parse(data []byte) (Config, error) {
 			},
 		},
 	}
-	for _, m := range raw.Remediation.Mappings {
+	for i, m := range raw.Remediation.Mappings {
 		rm := RemediationMapping{Workload: m.Workload, Repository: m.Repository, BaseBranch: m.BaseBranch}
 		if m.Compose != nil {
-			rm.Compose = &RemediationComposeSource{Path: m.Compose.Path, Service: m.Compose.Service}
+			var service string
+			if n := &m.Compose.Service; n.Kind != 0 {
+				// The key is there: it says what it says, read as any other
+				// string of the file, and an empty or null value stays empty
+				// and is refused.
+				if err := n.Decode(&service); err != nil {
+					return Config{}, fmt.Errorf("config: remediation.mappings[%d].compose.service: line %d: must be a service name", i, n.Line)
+				}
+			} else if _, s, err := ParseWorkloadKey(m.Workload); err == nil {
+				// The service of a Compose file is nearly always the service the
+				// container runs as, which the workload key already names, so a
+				// mapping without the key takes it from there.
+				service = s
+			}
+			rm.Compose = &RemediationComposeSource{Path: m.Compose.Path, Service: service}
 		}
 		if m.Manifest != nil {
 			rm.Manifest = &RemediationManifestSource{Path: m.Manifest.Path}

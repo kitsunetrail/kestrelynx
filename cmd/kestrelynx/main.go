@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -64,10 +65,13 @@ func main() {
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	cfg, err := config.Load(*configPath)
+	cfg, err := config.Load(*configPath, config.Environment{Kubernetes: scansClusterByDefault(os.Getenv, dockerSocket)})
 	if err != nil {
 		log.Error("load config", "err", err)
 		os.Exit(1)
+	}
+	if cfg.Kubernetes.Detected {
+		log.Info("running inside a Kubernetes cluster without a Docker socket; scanning the cluster (kubernetes.enabled is not set)")
 	}
 	for _, key := range cfg.Unused {
 		log.Warn("config key no longer does anything and can be removed", "key", key)
@@ -105,6 +109,7 @@ func main() {
 		Log:                      log,
 		EmailConfigured:          cfg.Notify.Email.Configured(),
 		GenericWebhookConfigured: cfg.Notify.GenericWebhookURL != "",
+		WorkloadKeys:             &runner.WorkloadKeyLog{},
 	}
 	if cfg.Notify.Mode == "diff" {
 		r.Store = state.FileStore{Path: cfg.State.Path, Env: env}
@@ -621,6 +626,20 @@ func buildPlanConfig(cfg config.Config) *runner.PlanConfig {
 // A socket elsewhere on the host is mounted at this path. Tests point it away
 // from the real daemon.
 var dockerSocket = "/var/run/docker.sock"
+
+// scansClusterByDefault reports whether a config file that leaves
+// kubernetes.enabled out is to scan a Kubernetes cluster: the process runs in
+// a Pod, which is given the address of the API server in these two variables,
+// and nothing is mounted where the Docker socket goes. A Pod that was given a
+// Docker socket was set up to scan the Docker daemon of its node, and goes on
+// doing that.
+func scansClusterByDefault(getenv func(string) string, socket string) bool {
+	if getenv("KUBERNETES_SERVICE_HOST") == "" || getenv("KUBERNETES_SERVICE_PORT") == "" {
+		return false
+	}
+	_, err := os.Lstat(socket)
+	return errors.Is(err, fs.ErrNotExist)
+}
 
 // trivyDockerHost is the Docker socket image scans read local images from:
 // the one the container list comes from, or none on Kubernetes, where no

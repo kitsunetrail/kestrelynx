@@ -29,7 +29,7 @@ Mavenの更新はKestreLynxによる`pom.xml`の編集とTrivyの検査で行う
 | 条件 | 必要な値や状態 |
 | --- | --- |
 | Kubernetesの版 | `1.30`以上 |
-| KestreLynxの設定 | `kubernetes.enabled: true` |
+| KestreLynxのスキャン対象 | Kubernetesクラスタ |
 | ノードのログ保存設定 | 作業用Podを実行する全ノードで、kubeletの`containerLogMaxSize`が`144Mi`以上 |
 | ノードのプロセス数制限 | 作業用Podを実行する全ノードで、Podごとのプロセス数を制限するPID上限が設定済み |
 | ネットワーク機能 | NetworkPolicyを実施するCNI |
@@ -178,10 +178,9 @@ Podの安全策と実行条件は[作業用Podの実行](remediation-worker-logi
 
 KestreLynxの設定で、`remediation.worker.kubernetes.namespace`に作業用namespaceを指定し、更新対象を対応付けます。
 
-1. `deploy/kubernetes/configmap.yaml`の`data.config.yml`に、次のYAMLを既存の設定と統合する
+1. [クラスタ内で実行](getting-started.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml`の既存の設定に、次のYAMLを統合する
 
     既存のGitHub tokenと`remediation.mappings`を保持します。
-    設定をSecretで管理している場合は、Secretの作成に使った`config.yml`を編集します。
 
     例の`namespace`を適用した作業用namespace名に、`workload`と`repository`を更新対象に合わせます。
 

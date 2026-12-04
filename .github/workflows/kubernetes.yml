@@ -16,12 +16,14 @@ on:
       - README.ja.md
       - README.md
       - cmd/**
+      - deploy/kubernetes.yaml
       - deploy/kubernetes/**
       - docs/documentation/getting-started.md
       - docs-ja/documentation/getting-started.md
       - go.mod
       - go.sum
       - internal/**
+      - scripts/kubernetes_manifest.sh
       - scripts/kubernetes_test.sh
   push:
     branches: [main]
@@ -32,12 +34,14 @@ on:
       - README.ja.md
       - README.md
       - cmd/**
+      - deploy/kubernetes.yaml
       - deploy/kubernetes/**
       - docs/documentation/getting-started.md
       - docs-ja/documentation/getting-started.md
       - go.mod
       - go.sum
       - internal/**
+      - scripts/kubernetes_manifest.sh
       - scripts/kubernetes_test.sh
 
 permissions:

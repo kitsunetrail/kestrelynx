@@ -1,12 +1,17 @@
 # KestreLynx deployment — one instance per host, scans every running container.
 #
-# Setup:
-#   cp config.example.yml config.yml     # then put your Slack webhook in config.yml
+# Setup: next to this file, write a config.yml that names a notify target,
+#
+#   notify:
+#     slack_webhook_url: "https://hooks.slack.com/services/..."
+#
+# and start it:
+#
 #   docker compose up -d
 #   docker compose logs -f
 #
 # config.yml holds secrets (your webhook URL and, if remediation is enabled, a
-# GitHub token) and is gitignored — never commit it.
+# GitHub token) — never commit it.
 services:
   kestrelynx:
     image: ghcr.io/kitsunetrail/kestrelynx:latest

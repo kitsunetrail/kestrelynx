@@ -7,62 +7,106 @@ It discovers and scans the images used by running containers, then sends the res
 
 ## Requirements
 
-- An environment suited to how you run KestreLynx:
+- An environment suited to how you run KestreLynx
     - To scan a Docker host, a Docker host with Docker Compose or the Docker CLI
     - To run inside a Kubernetes cluster, a cluster with `kubectl` access and persistent storage
     - To connect from outside a Kubernetes cluster, a cluster with `kubectl` access and a Docker host with the Docker CLI and access to the API server
-- At least one of the following notification destinations:
+- At least one of the following notification destinations
     - Slack Incoming Webhook
     - Slack bot token and channel
     - Webhook URL
     - Email over TLS-only SMTP
 
-## Prepare the configuration {#prepare-config}
+## Run with Docker
 
-Create a `config.yml` file for use with Docker, Docker Compose, or connections from outside a Kubernetes cluster.
+Configure a notification destination in a working directory and start KestreLynx with Docker.
 
-1. Download or clone the repository, then create `config.yml`.
+1. Create a working directory and change to it.
 
     ```bash
-    git clone https://github.com/kitsunetrail/kestrelynx.git
+    mkdir kestrelynx
     cd kestrelynx
-    cp config.example.yml config.yml
     ```
 
-2. Configure at least one notification destination under `notify` in the `config.yml` file created in step 1.
+2. Create `config.yml` in the working directory and set `slack_webhook_url` to the webhook URL for your destination.
 
     ```yaml
     notify:
       slack_webhook_url: "https://hooks.slack.com/services/..."
     ```
 
-## Run with Docker
+    - For a destination other than Slack, see [Notification destinations](configuration.md#notify-destinations).
 
-Run the following commands in the directory containing the `config.yml` file created in [Prepare the configuration](#prepare-config) to start KestreLynx and check the logs.
+3. Run the following commands to start KestreLynx and display the logs.
 
-```bash
-docker run -d --name kestrelynx \
-  --restart unless-stopped \
-  -e TZ=UTC \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
-  -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
-  -v kestrelynx-state:/var/lib/kestrelynx \
-  ghcr.io/kitsunetrail/kestrelynx:latest
-docker logs -f kestrelynx
-```
+    ```bash
+    docker run -d --name kestrelynx \
+      --restart unless-stopped \
+      -e TZ=UTC \
+      -v /var/run/docker.sock:/var/run/docker.sock:ro \
+      -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
+      -v kestrelynx-state:/var/lib/kestrelynx \
+      ghcr.io/kitsunetrail/kestrelynx:latest
+    docker logs -f kestrelynx
+    ```
 
-- The `kestrelynx-state` volume preserves scan history and the intel feed cache, so do not delete this volume.
+    - The `kestrelynx-state` volume preserves scan history and the intel feed cache, so do not delete this volume.
+
+4. Check the logs as described in [Verify startup](#verify-start).
 
 ## Run with Docker Compose
 
-Start KestreLynx in the directory containing the `config.yml` file created in [Prepare the configuration](#prepare-config).
+Prepare `docker-compose.yml` and `config.yml` in a working directory and start KestreLynx with Docker Compose.
 
-```bash
-docker compose up -d
-docker compose logs -f
-```
+1. Create a working directory and change to it.
 
-- The `kestrelynx-state` volume preserves scan history and the intel feed cache, so do not delete this volume.
+    ```bash
+    mkdir kestrelynx
+    cd kestrelynx
+    ```
+
+2. Run the following command to download `docker-compose.yml`.
+
+    ```bash
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
+    ```
+
+    - You can inspect the file's contents in [docker-compose.yml on GitHub](https://github.com/kitsunetrail/kestrelynx/blob/main/docker-compose.yml).
+
+3. Create `config.yml` in the same directory and set `slack_webhook_url` to the webhook URL for your destination.
+
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
+
+    - For a destination other than Slack, see [Notification destinations](configuration.md#notify-destinations).
+
+4. Run the following commands to start KestreLynx and display the logs.
+
+    ```bash
+    docker compose up -d
+    docker compose logs -f
+    ```
+
+    - The `kestrelynx-state` volume preserves scan history and the intel feed cache, so do not delete this volume.
+
+5. Check the logs as described in [Verify startup](#verify-start).
+
+## Verify startup {#verify-start}
+
+The logs show what happens from startup through notification delivery. If you do not receive a notification, check for a line indicating that KestreLynx skipped the notification or a line with `level=ERROR`.
+
+| Text in the logs | Meaning |
+| --- | --- |
+| `msg="kestrelynx started"` | KestreLynx loaded the configuration and started. |
+| `msg="running workload"` | One line appears per running workload. Use the `workload=` value in your remediation plan mapping. |
+| `msg="scanned image"` | KestreLynx scanned one image. |
+| `msg="notification sent"` | KestreLynx sent a notification. |
+| `msg="no issues and no changes; skipping notification"` | KestreLynx skipped the notification because there were no findings and no changes since the previous scan. This is normal. |
+| `msg="next scan scheduled"` | The scan finished and KestreLynx is waiting for the next run. |
+| `msg="load config"` with `level=ERROR` | KestreLynx could not load the configuration because `config.yml` is missing or invalid. It exited before startup. |
+| `msg="initial scan cycle failed"` or `msg="scan cycle failed"` with `level=ERROR` | The scan or notification delivery failed. The `err=` value gives the reason and starts with `send notification` if delivery failed. |
 
 ## Run on Kubernetes
 
@@ -74,73 +118,80 @@ Choose the instructions that suit your environment.
 
 ### Run inside the cluster {#kubernetes-steps}
 
-1. Download the repository or clone it with the following commands.
+Store `config.yml` in the cluster as a Secret and apply the deployment manifest to start KestreLynx.
+
+1. Create a working directory and change to it.
 
     ```bash
-    git clone https://github.com/kitsunetrail/kestrelynx.git
+    mkdir kestrelynx
     cd kestrelynx
     ```
 
-2. Edit `deploy/kubernetes/configmap.yaml`.
+2. Create `config.yml` in the working directory and set `slack_webhook_url` to the webhook URL for your destination.
 
-    - Configure at least one notification destination.
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
 
-        ```yaml
-        data:
-          config.yml: |
-            notify:
-              slack_webhook_url: "https://hooks.slack.com/services/..."
-        ```
-
+    - For a destination other than Slack, see [Notification destinations](configuration.md#notify-destinations).
     - To scan only specific namespaces, list them in `kubernetes.namespaces` (the default is all namespaces).
     - If multiple instances post to one Slack channel, set `environment.name` to a name that distinguishes the instance.
     - See [Configuration](configuration.md) for other settings.
 
-3. Edit the storage settings in `deploy/kubernetes/pvc.yaml` to suit your cluster.
-
-    - The default is 1 GiB with `ReadWriteOnce` access.
-    - This PVC preserves scan history, first-seen dates, and the intel feed cache, so these persist after Pod recreation.
-
-4. Run the following command to create the namespace.
+3. Run the following command to create the namespace.
 
     ```bash
     kubectl create namespace kestrelynx
     ```
 
-5. Follow [Authenticate to private registries](#kubernetes-private-registry) only if you scan images from private registries.
-
-6. Run the following commands to apply the manifests, wait for KestreLynx to start, and then check the logs.
+4. Create a Secret from `config.yml`.
 
     ```bash
-    kubectl apply -f deploy/kubernetes/
+    kubectl create secret generic kestrelynx-config \
+      --namespace kestrelynx \
+      --from-file=config.yml=config.yml \
+      --save-config
+    ```
+
+5. Only if the cluster has no default StorageClass or you want to change the capacity, download the manifest with the following command and edit the PersistentVolumeClaim in `kubernetes.yaml`.
+
+    ```bash
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes.yaml
+    ```
+
+    - The default is 1 GiB with `ReadWriteOnce` access.
+    - If you edited the file, run the following command in place of the first line in the next step.
+
+        ```bash
+        kubectl apply -f kubernetes.yaml
+        ```
+
+6. Run the following commands to apply the manifest, wait for KestreLynx to start, and then check the logs.
+
+    ```bash
+    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes.yaml
     kubectl rollout status -n kestrelynx deployment/kestrelynx
     kubectl logs -n kestrelynx deployment/kestrelynx -f
     ```
 
-    - This creates a ServiceAccount, a read-only ClusterRole and its ClusterRoleBinding, a ConfigMap, a PVC, and a Deployment.
-    - This command does not apply `work/`, so apply it separately following [Work Pod configuration](remediation-setup-work-pods.md#kubernetes-language-updates) only if you use language-package updates.
+    - This creates a ServiceAccount, a read-only ClusterRole and its ClusterRoleBinding, a PVC, and a Deployment.
+    - You can inspect the file's contents in [deploy/kubernetes.yaml on GitHub](https://github.com/kitsunetrail/kestrelynx/blob/main/deploy/kubernetes.yaml).
+    - If you use language-package updates, apply the additional manifests as described in [Work Pod configuration](remediation-setup-work-pods.md#kubernetes-language-updates).
+
+7. Check the logs as described in [Verify startup](#verify-start).
 
 !!! warning "Do not run two copies"
 
-    Do not change the replica count of 1 or the `Recreate` strategy in `deployment.yaml`, and do not share one state volume between two instances.
+    Do not change the replica count of 1 or the `Recreate` strategy in the Deployment, and do not share one state volume between two instances.
     Two Pods writing state data at the same time corrupt the scan history.
 
 ### Authenticate to private registries inside the cluster {#kubernetes-private-registry}
 
-When running outside the cluster, configure `registries` directly in `config.yml`, so this procedure is unnecessary.
-
-KestreLynx does not read inside Pods; it fetches the images used by Pods from registries to scan them, so images in private registries require credentials.
+KestreLynx does not read inside Pods. It fetches the images used by Pods from registries to scan them, so images in private registries require credentials.
 It does not reuse Pod `imagePullSecrets`.
 
-1. Run the following command to create `config.yml` from the configuration in `deploy/kubernetes/configmap.yaml`.
-
-    ```bash
-    sed '1,/config.yml: |/d; s/^    //' deploy/kubernetes/configmap.yaml > config.yml
-    ```
-
-    - Do not commit this file to the repository because it contains passwords.
-
-2. Add `registries` to the `config.yml` you created in step 1.
+1. Add `registries` to `config.yml` and set the registry and credentials for the images you want to scan.
 
     ```yaml
     registries:
@@ -152,49 +203,30 @@ It does not reuse Pod `imagePullSecrets`.
     - See [Image registry authentication](configuration.md#registries) for each key, including `token_hosts`.
     - For Docker Hub, specify `host: docker.io` and `token_hosts: [auth.docker.io]`.
 
-3. Create a Secret from the `config.yml` you created in step 1.
-
-    ```bash
-    kubectl create secret generic kestrelynx-config \
-      --namespace kestrelynx \
-      --from-file=config.yml=config.yml \
-      --save-config
-    ```
-
-4. Change the `config` volume in `deploy/kubernetes/deployment.yaml` to use the Secret.
-
-    ```yaml
-    - name: config
-      secret:
-        secretName: kestrelynx-config
-    ```
+2. Apply the changes to `config.yml` by following the steps in [Running inside a Kubernetes cluster](#kubernetes-update-config).
 
 If credentials are missing or incorrect, the image appears in notifications as a scan failure.
-
-After moving the configuration to a Secret, use the following commands to apply configuration changes, including when other pages instruct you to apply a ConfigMap.
-
-```bash
-kubectl create secret generic kestrelynx-config \
-  --namespace kestrelynx \
-  --from-file=config.yml=config.yml \
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl rollout restart -n kestrelynx deployment/kestrelynx
-```
 
 ### Run outside the cluster {#kubernetes-outside}
 
 Run KestreLynx on a Docker host outside the cluster and connect to the API server to scan the cluster.
 Language-package updates using work Pods have not been verified in this setup. For details, see [Connecting from outside the cluster](configuration.md#scan-target-outside) on the configuration page.
 
-1. Follow [Prepare the configuration](#prepare-config) to clone the repository and create `config.yml`.
+1. Create a working directory and change to it.
+
+    ```bash
+    mkdir kestrelynx
+    cd kestrelynx
+    ```
 
 2. Run the following commands to create the namespace and a ServiceAccount with read-only permissions.
 
     ```bash
     kubectl create namespace kestrelynx
-    kubectl apply -f deploy/kubernetes/serviceaccount.yaml \
-      -f deploy/kubernetes/clusterrole.yaml \
-      -f deploy/kubernetes/clusterrolebinding.yaml
+    kubectl apply \
+      -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes/serviceaccount.yaml \
+      -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes/clusterrole.yaml \
+      -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes/clusterrolebinding.yaml
     ```
 
 3. Run the following commands to create a non-expiring ServiceAccount token as a Secret and wait for the token to be created.
@@ -213,7 +245,7 @@ Language-package updates using work Pods have not been verified in this setup. F
     kubectl wait -n kestrelynx secret/kestrelynx-token --for=jsonpath='{.data.token}'
     ```
 
-4. Run the following commands in the directory containing `config.yml` to save the token and the cluster CA certificate to files.
+4. Run the following commands in the working directory to save the token and the cluster CA certificate to files.
 
     ```bash
     kubectl get secret -n kestrelynx kestrelynx-token -o jsonpath='{.data.token}' | base64 -d > token
@@ -221,11 +253,13 @@ Language-package updates using work Pods have not been verified in this setup. F
     chmod 600 token
     ```
 
-    - Do not commit `token` to the repository because it contains credentials that grant read access to the cluster.
+    - Keep `token` where only you can read it because it grants read access to the cluster.
 
-5. Edit `config.yml` to enable the commented-out `kubernetes` section with the following contents.
+5. Create `config.yml` in the working directory with the following contents and set the webhook URL for your destination and the API server URL.
 
     ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
     kubernetes:
       enabled: true
       api_server: "https://kubernetes.example.com:6443"
@@ -233,7 +267,7 @@ Language-package updates using work Pods have not been verified in this setup. F
       ca_file: /etc/kestrelynx/ca.crt
     ```
 
-    - Set `api_server` to an API server URL reachable from the KestreLynx container and use the following command to check the URL used by `kubectl` (note that `127.0.0.1` inside the container does not refer to the Docker host).
+    - Set `api_server` to an API server URL reachable from the KestreLynx container. Use the following command to check the URL used by `kubectl`. Inside the container, `127.0.0.1` does not refer to the Docker host.
 
         ```bash
         kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'
@@ -258,6 +292,46 @@ Language-package updates using work Pods have not been verified in this setup. F
 
     - The `kestrelynx-state` volume preserves scan history and the intel feed cache, so do not delete this volume.
 
+7. Check the logs as described in [Verify startup](#verify-start).
+
+## Update the configuration {#update-config}
+
+After editing `config.yml`, follow the steps below for how you run KestreLynx to apply the changes.
+
+### Running with Docker {#docker-update-config}
+
+1. Edit `config.yml` in the working directory.
+
+2. Run the following command to restart the container, including when running KestreLynx outside a Kubernetes cluster.
+
+    ```bash
+    docker restart kestrelynx
+    ```
+
+### Running with Docker Compose {#compose-update-config}
+
+1. Edit `config.yml` in the working directory.
+
+2. Run the following command in the directory containing `docker-compose.yml`.
+
+    ```bash
+    docker compose restart
+    ```
+
+### Running inside a Kubernetes cluster {#kubernetes-update-config}
+
+1. Edit `config.yml` in the working directory.
+
+2. Run the following commands in the same directory to update the Secret and restart the Pod.
+
+    ```bash
+    kubectl create secret generic kestrelynx-config \
+      --namespace kestrelynx \
+      --from-file=config.yml=config.yml \
+      --dry-run=client -o yaml | kubectl apply -f -
+    kubectl rollout restart -n kestrelynx deployment/kestrelynx
+    ```
+
 ## Remediation plans and pull requests {#remediation}
 
 See the [remediation overview](remediation.md#overview) for an overview of the feature on Docker and Kubernetes.
@@ -267,13 +341,28 @@ See the [remediation overview](remediation.md#overview) for an overview of the f
 | Enable update candidate planning | [Enabling remediation plans](remediation-setup.md#enable-fix-plans) |
 | Enable GitHub PR creation | [Enabling fix pull requests](remediation-setup.md#enable-pull-requests) |
 
-## Set the timezone
+## Scan schedule and timezone {#schedule}
 
-`schedule.daily_at` is interpreted in the timezone specified by `TZ`, which defaults to UTC.
+If you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes.
+
+To scan at a fixed time each day, set `schedule.daily_at` in `config.yml`. Use the following setting to scan at 09:00 every day.
+
+```yaml
+schedule:
+  daily_at: "09:00"
+```
+
+`schedule.daily_at` is interpreted in the timezone specified by `TZ`, which defaults to UTC. Where you change `TZ` depends on how you run KestreLynx.
 
 - When running with Docker or outside a Kubernetes cluster, change `-e TZ=UTC` in the `docker run` command in the corresponding instructions.
 - When running with Docker Compose, change `TZ=UTC` in `docker-compose.yml`.
-- When running inside a Kubernetes cluster, change the `TZ` environment variable in `deploy/kubernetes/deployment.yaml`.
+- When running inside a Kubernetes cluster, use the following command to change the Deployment's `TZ` environment variable.
+
+    ```bash
+    kubectl set env -n kestrelynx deployment/kestrelynx TZ=Asia/Tokyo
+    ```
+
+    - Reapplying the manifest resets `TZ` to `UTC`, so run this command again if you reapply the manifest.
 
 For example, specify `TZ=Asia/Tokyo` to use Japan Standard Time.
 

@@ -1,0 +1,124 @@
+# Runs KestreLynx inside a Kubernetes cluster: the ServiceAccount, its read-only
+# ClusterRole and ClusterRoleBinding, the volume claim for the scan history and
+# the Deployment. The setup steps create the namespace and the Secret with
+# config.yml first and then apply this file.
+#
+# It is the files of deploy/kubernetes joined by scripts/kubernetes_manifest.sh.
+# In the repository, change those files and run the script; a downloaded copy
+# can be edited as it is.
+---
+# ServiceAccount the KestreLynx Deployment runs as; bound only to the
+# read-only ClusterRole kestrelynx.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kestrelynx
+  namespace: kestrelynx
+---
+# Read-only get/list on the resources the adapter polls on a schedule (no
+# watch verb — it never watches). Cluster-scoped because Nodes aren't
+# namespaced; if kubernetes.namespaces restricts scanning to specific
+# namespaces, replace the namespaced rules below with a Role+RoleBinding per
+# namespace and keep only the Node rule as a ClusterRole.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kestrelynx
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets", "deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list"]
+---
+# Binds the read-only ClusterRole to the ServiceAccount the Deployment runs as.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kestrelynx
+subjects:
+  - kind: ServiceAccount
+    name: kestrelynx
+    namespace: kestrelynx
+roleRef:
+  kind: ClusterRole
+  name: kestrelynx
+  apiGroup: rbac.authorization.k8s.io
+---
+# Diff-mode scan state must survive Pod recreation and never be written by
+# two Pods at once. ReadWriteOnce restricts attachment to one node (Pods on
+# that same node could still share it), and the Deployment's replicas: 1 +
+# Recreate strategy avoids overlapping Pods during rollouts; neither is a
+# universal mutual-exclusion guarantee on its own.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kestrelynx-state
+  namespace: kestrelynx
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+# replicas: 1 and strategy.type: Recreate are load-bearing: diff-mode state
+# writes (plain tmp-file-then-rename, no cross-process locking) would
+# silently corrupt or overwrite each other's history if two Pods wrote
+# state.json at once. Recreate makes a rollout terminate the old Pod fully
+# before starting the new one, so Deployment updates never overlap; other
+# duplication (e.g. running a second copy by hand) is still on the operator.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kestrelynx
+  namespace: kestrelynx
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kestrelynx
+  template:
+    metadata:
+      labels:
+        app: kestrelynx
+    spec:
+      serviceAccountName: kestrelynx
+      containers:
+        - name: kestrelynx
+          image: ghcr.io/kitsunetrail/kestrelynx:latest
+          args: ["--config", "/etc/kestrelynx/config.yml"]
+          env:
+            - name: TZ
+              value: "UTC"
+          volumeMounts:
+            - name: config
+              mountPath: /etc/kestrelynx
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/kestrelynx
+      volumes:
+        # config.yml comes from the Secret kestrelynx-config, which the setup
+        # steps create from a config.yml file. An install made when the
+        # settings were kept in a ConfigMap of the same name keeps working: the
+        # ConfigMap is read while there is no Secret, and the Secret wins once
+        # both exist. With neither, the program stops at start and its log says
+        # that config.yml is missing.
+        - name: config
+          projected:
+            sources:
+              - configMap:
+                  name: kestrelynx-config
+                  optional: true
+              - secret:
+                  name: kestrelynx-config
+                  optional: true
+        - name: state
+          persistentVolumeClaim:
+            claimName: kestrelynx-state

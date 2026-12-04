@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -925,7 +926,11 @@ func TestParse_RemediationMappingInvalid(t *testing.T) {
 		"branch with space":      {mapping("compose/p/web", "ex/app", "\"a b\"", depsRoute)},
 		"no route":               {mapping("compose/p/web", "ex/app", "main", "")},
 		"compose no path":        {mapping("compose/p/web", "ex/app", "main", "      compose:\n        service: web\n")},
-		"compose no service":     {mapping("compose/p/web", "ex/app", "main", "      compose:\n        path: compose.yml\n")},
+		"compose slash service":  {mapping("compose/p/web", "ex/app", "main", "      compose:\n        path: compose.yml\n        service: a/b\n")},
+		"compose empty service":  {mapping("compose/p/web", "ex/app", "main", "      compose:\n        path: compose.yml\n        service: \"\"\n")},
+		"compose bare service":   {mapping("compose/p/web", "ex/app", "main", "      compose:\n        path: compose.yml\n        service:\n")},
+		"compose null service":   {mapping("compose/p/web", "ex/app", "main", "      compose:\n        path: compose.yml\n        service: null\n")},
+		"compose list service":   {mapping("compose/p/web", "ex/app", "main", "      compose:\n        path: compose.yml\n        service: [web]\n")},
 		"compose root path":      {mapping("compose/p/web", "ex/app", "main", "      compose:\n        path: .\n        service: web\n")},
 		"absolute path":          {mapping("compose/p/web", "ex/app", "main", "      compose:\n        path: /etc/compose.yml\n        service: web\n")},
 		"parent path":            {mapping("compose/p/web", "ex/app", "main", "      compose:\n        path: ../compose.yml\n        service: web\n")},
@@ -1386,5 +1391,173 @@ func TestParse_SourceURLErrorsDoNotRepeatTheURL(t *testing.T) {
 		if !strings.Contains(err.Error(), "scan.java_runtime.advisories_url") {
 			t.Errorf("the error does not name the setting: %v", err)
 		}
+	}
+}
+
+// A compose mapping that leaves the service out takes it from the workload key;
+// one that states it keeps what it states.
+func TestParse_ComposeServiceDefaultsToWorkload(t *testing.T) {
+	cfg, err := Parse([]byte(`
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/x"
+remediation:
+  mappings:
+    - workload: compose/shop/web
+      repository: example/deployment
+      base_branch: main
+      compose:
+        path: compose.yml
+    - workload: compose/shop/api
+      repository: example/deployment
+      base_branch: main
+      compose:
+        path: compose.yml
+        service: backend
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Remediation.Mappings[0].Compose.Service; got != "web" {
+		t.Errorf("service left out: got %q, want web", got)
+	}
+	if got := cfg.Remediation.Mappings[1].Compose.Service; got != "backend" {
+		t.Errorf("service stated: got %q, want backend", got)
+	}
+}
+
+// A service that is written is read as YAML reads any string: an alias stands
+// for the value of its anchor, and a tagged value is decoded.
+func TestParse_ComposeServiceWrittenIsReadAsYAML(t *testing.T) {
+	cfg, err := Parse([]byte(`
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/x"
+remediation:
+  mappings:
+    - workload: compose/shop/front
+      repository: example/deployment
+      base_branch: main
+      compose:
+        path: compose.yml
+        service: &svc web
+    - workload: compose/shop/back
+      repository: example/deployment
+      base_branch: main
+      compose:
+        path: other/compose.yml
+        service: *svc
+    - workload: compose/shop/third
+      repository: example/deployment
+      base_branch: main
+      compose:
+        path: third/compose.yml
+        service: !!binary d2Vi
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, m := range cfg.Remediation.Mappings {
+		if got := m.Compose.Service; got != "web" {
+			t.Errorf("mapping %d: got service %q, want web", i, got)
+		}
+	}
+}
+
+// The service a mapping takes from its workload key counts when two mappings
+// are checked for naming the same service of the same file.
+func TestParse_ComposeServiceDefaultIsCheckedForDuplicates(t *testing.T) {
+	_, err := Parse([]byte(`
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/x"
+remediation:
+  mappings:
+    - workload: compose/shop/web
+      repository: example/deployment
+      base_branch: main
+      compose:
+        path: compose.yml
+    - workload: compose/other/front
+      repository: example/deployment
+      base_branch: main
+      compose:
+        path: compose.yml
+        service: web
+`))
+	if err == nil || !strings.Contains(err.Error(), "already mapped") {
+		t.Fatalf("got %v, want the duplicate service to be refused", err)
+	}
+}
+
+// Without a usable workload key there is no service to take, and the key is
+// what the error names.
+func TestParse_ComposeServiceDefaultNeedsComposeWorkload(t *testing.T) {
+	_, err := Parse([]byte(`
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/x"
+remediation:
+  mappings:
+    - workload: container/example-api
+      repository: example/deployment
+      base_branch: main
+      compose:
+        path: compose.yml
+`))
+	if err == nil || !strings.Contains(err.Error(), "does not belong to a Compose project") {
+		t.Fatalf("got %v, want the container workload to be refused", err)
+	}
+}
+
+func TestParseIn_KubernetesEnabledComesFromTheEnvironmentWhenLeftOut(t *testing.T) {
+	inPod := Environment{Kubernetes: true}
+	cases := map[string]struct {
+		yaml     string
+		env      Environment
+		enabled  bool
+		detected bool
+	}{
+		"left out, in a Pod":         {"", inPod, true, true},
+		"left out, elsewhere":        {"", Environment{}, false, false},
+		"other keys only, in a Pod":  {"kubernetes:\n  namespaces: [prod]\n", inPod, true, true},
+		"written false, in a Pod":    {"kubernetes:\n  enabled: false\n", inPod, false, false},
+		"written true, in a Pod":     {"kubernetes:\n  enabled: true\n", inPod, true, false},
+		"written true, elsewhere":    {"kubernetes:\n  enabled: true\n", Environment{}, true, false},
+		"written false, elsewhere":   {"kubernetes:\n  enabled: false\n", Environment{}, false, false},
+		"other keys only, elsewhere": {"kubernetes:\n  namespaces: [prod]\n", Environment{}, false, false},
+	}
+	for name, tc := range cases {
+		c, err := ParseIn([]byte(minimal+"\n"+tc.yaml), tc.env)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if c.Kubernetes.Enabled != tc.enabled || c.Kubernetes.Detected != tc.detected {
+			t.Errorf("%s: enabled = %v, detected = %v, want %v and %v", name, c.Kubernetes.Enabled, c.Kubernetes.Detected, tc.enabled, tc.detected)
+		}
+	}
+}
+
+// What the file is checked against follows the value the environment gave:
+// the settings of the work Pods need Kubernetes, and are accepted in a Pod
+// from a file that does not name it.
+func TestParseIn_SettingsThatNeedKubernetesAreCheckedAgainstTheEnvironment(t *testing.T) {
+	y := minimal + "\nremediation:\n  enabled: true\n  worker:\n    kubernetes:\n      namespace: kestrelynx-work\n"
+	if _, err := ParseIn([]byte(y), Environment{Kubernetes: true}); err != nil {
+		t.Errorf("in a Pod: %v, want the work Pod settings accepted", err)
+	}
+	if _, err := Parse([]byte(y)); err == nil || !strings.Contains(err.Error(), "requires kubernetes.enabled") {
+		t.Errorf("outside a cluster: %v, want the work Pod settings refused", err)
+	}
+}
+
+func TestLoad_PassesTheEnvironmentOn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	if err := os.WriteFile(path, []byte(minimal), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path, Environment{Kubernetes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Kubernetes.Enabled || !c.Kubernetes.Detected {
+		t.Errorf("enabled = %v, detected = %v, want both true", c.Kubernetes.Enabled, c.Kubernetes.Detected)
 	}
 }

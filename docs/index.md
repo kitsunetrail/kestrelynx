@@ -197,20 +197,29 @@ Setup requires a Docker host with Docker Compose and at least one notification d
 { .kl-section__lede }
 
 ```sh
-# 1. Clone the repository and enter its directory
-git clone https://github.com/kitsunetrail/kestrelynx.git
+# 1. Download docker-compose.yml in a working directory
+mkdir -p kestrelynx
 cd kestrelynx
+curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
 
-# 2. Copy the example; set a notification destination
-cp config.example.yml config.yml
+# 2. Create config.yml in the same directory
 ${EDITOR:-vi} config.yml
+```
 
+For Slack notifications, save the following two lines in `config.yml` and replace the URL with the webhook URL for your destination.
+
+```yaml
+notify:
+  slack_webhook_url: "https://hooks.slack.com/services/..."
+```
+
+```sh
 # 3. Start KestreLynx and check startup and scans in the logs
 docker compose up -d
 docker compose logs -f
 ```
 
-The example configuration runs one scan at startup, then scans daily at 09:00. Remediation planning and PR creation are disabled by default.
+If you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes. Remediation planning and PR creation are disabled by default.
 
 [Setup instructions →](documentation/getting-started.md)
 [Run on Kubernetes →](documentation/getting-started.md#run-on-kubernetes)

@@ -6,11 +6,13 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // fsAnalysisBase identifies the scan settings KestreLynx fixes for a
@@ -47,6 +49,14 @@ type FSScan struct {
 	// Report is the parsed report: Findings and Packages are the filesystem
 	// scan's. It carries no image identity.
 	Report ImageScan
+	// LogRead says the scan's log was read (FSOptions.ReadLog). Warned says it
+	// held a warning or an error other than the benign lines in logAllowed, or
+	// a line that is not a log line, or that it could not be read to the end;
+	// nothing in the report can then be relied on. Warnings are the first few
+	// such lines, each cut short.
+	LogRead  bool
+	Warned   bool
+	Warnings []string
 }
 
 // fsSegmentRE is one path segment of a scanned file: no leading dot, so
@@ -61,6 +71,12 @@ var fsMirrorRE = regexp.MustCompile(`^http://127\.0\.0\.1:([0-9]{1,5})/maven2$`)
 type FSOptions struct {
 	// MavenMirror, when set, is the base URL (http://127.0.0.1:port/maven2) every Maven repository request of the scan goes to.
 	MavenMirror string
+	// ReadLog runs Trivy with its log on (still without progress bars) and
+	// reads all of it, so that a warning Trivy gives while matching versions
+	// (it then reports nothing for the package instead of failing) is seen.
+	// The log changes nothing Trivy reports, so the analysis settings stay
+	// the same. FSScan.LogRead, Warned and Warnings tell what the log held.
+	ReadLog bool
 }
 
 // checkFSName reports why name is not a relative path the scan takes: at most
@@ -143,7 +159,8 @@ func (t Trivy) ScanFS(ctx context.Context, files map[string][]byte, prepared Sca
 // a HOME and MAVEN_HOME of its own whose only Maven setting is a mirror of
 // every repository to that address and an empty local repository, so Maven
 // requests go nowhere else and nothing persists; the analysis settings name
-// that.
+// that. With opts.ReadLog the scan reads Trivy's log to its end and says what
+// warnings it held (see FSScan.Warned).
 func (t Trivy) ScanFSWith(ctx context.Context, files map[string][]byte, prepared ScanConditions, opts FSOptions) (FSScan, error) {
 	if !t.SkipDBUpdate {
 		return FSScan{}, errors.New("filesystem scans need the comparison mode (databases fixed)")
@@ -220,8 +237,12 @@ func (t Trivy) ScanFSWith(ctx context.Context, files map[string][]byte, prepared
 		}
 	}
 
-	args := []string{
-		"fs", "--quiet", "--format", "json",
+	args := []string{"fs"}
+	if !opts.ReadLog {
+		args = append(args, "--quiet")
+	}
+	args = append(args,
+		"--format", "json",
 		"--severity", rt.scanSeverity(),
 		"--scanners", "vuln",
 		"--list-all-pkgs", "--include-dev-deps",
@@ -230,11 +251,20 @@ func (t Trivy) ScanFSWith(ctx context.Context, files map[string][]byte, prepared
 		"--cache-dir", rt.CacheDir,
 		"--config", cfgPath, "--ignorefile", ignorePath,
 		scanDir,
-	}
+	)
 	cmd := exec.CommandContext(ctx, rt.bin(), args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &limitedWriter{w: &stdout, n: maxFSReportBytes}
-	cmd.Stderr = &limitedWriter{w: &stderr, n: 64 << 10}
+	excerpt := &limitedWriter{w: &stderr, n: 64 << 10}
+	var log *logChecker
+	if opts.ReadLog {
+		// The whole log goes through the checker; only an excerpt of it is
+		// kept, for an error message.
+		log = &logChecker{}
+		cmd.Stderr = io.MultiWriter(log, excerpt)
+	} else {
+		cmd.Stderr = excerpt
+	}
 	cmd.Dir = cwd
 	cmd.Env = withoutTrivyEnv(os.Environ())
 	if opts.MavenMirror != "" {
@@ -267,7 +297,126 @@ func (t Trivy) ScanFSWith(ctx context.Context, files map[string][]byte, prepared
 		return FSScan{}, fmt.Errorf("%w: the report names Trivy %q, not %q", ErrConditionsDiffer, report.TrivyVersion, now.TrivyVersion)
 	}
 	report.Findings = rt.fillUnscored(ctx, report.Findings)
-	return FSScan{Conditions: now, Report: report}, nil
+	out := FSScan{Conditions: now, Report: report}
+	if log != nil {
+		out.LogRead = true
+		out.Warned, out.Warnings = log.result()
+	}
+	return out, nil
+}
+
+// Limits of the reading of Trivy's log.
+const (
+	// maxLogLine is the longest log line read whole; a longer one is not
+	// understood and counts as a warning.
+	maxLogLine = 64 << 10
+	// maxLogWarnings is how many warning lines are kept, and maxLogWarningLen
+	// how much of each.
+	maxLogWarnings   = 5
+	maxLogWarningLen = 300
+)
+
+// logAllowed lists the WARN messages of a filesystem scan of lockfiles that
+// say nothing about the versions Trivy compared, as whole-message patterns
+// (anchored, so nothing may come before or after). They were seen in scans of
+// the Gemfile.lock of eleven public applications with Trivy 0.71.2 and 0.77.0,
+// which gave no other line above INFO. Only the version of the documentation
+// page differs between the two; a message that differs in any other way is a
+// warning.
+var logAllowed = []*regexp.Regexp{
+	// Trivy says where a vulnerability's severity came from when it was not
+	// the data source's own; it concerns which severity is shown.
+	regexp.MustCompile(`^Using severities from other vendors for some vulnerabilities\. Read https://trivy\.dev/docs/v[0-9]+\.[0-9]+/guide/scanner/vulnerability#severity-selection for details\.$`),
+}
+
+// logTimeRE is the time a line of Trivy's log starts with, as seen: RFC 3339
+// with a numeric offset or Z.
+var logTimeRE = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$`)
+
+// logChecker reads Trivy's log as it is written, line by line, whatever its
+// size, and notes the lines that are not benign. Trivy writes a line as
+// "<time>\t<LEVEL>\t<message>"; a line of DEBUG or INFO is benign, as is a
+// WARN line whose message is one of logAllowed. Every other line is a warning: WARN, ERROR and
+// FATAL lines, and a line of another form (a panic, a stack trace).
+type logChecker struct {
+	line    []byte
+	long    bool // the line being read is over maxLogLine
+	warned  bool
+	samples []string
+}
+
+// Write reads bytes of the log; it never fails.
+func (l *logChecker) Write(p []byte) (int, error) {
+	for _, b := range p {
+		if b == '\n' {
+			l.endLine()
+			continue
+		}
+		if len(l.line) < maxLogLine {
+			l.line = append(l.line, b)
+		} else {
+			l.long = true
+		}
+	}
+	return len(p), nil
+}
+
+// endLine judges the line read.
+func (l *logChecker) endLine() {
+	line := strings.TrimRight(string(l.line), "\r")
+	long := l.long
+	l.line, l.long = l.line[:0], false
+	if strings.TrimSpace(line) == "" && !long {
+		return
+	}
+	if long || !logLineBenign(line) {
+		l.note(line)
+	}
+}
+
+func (l *logChecker) note(line string) {
+	l.warned = true
+	if len(l.samples) < maxLogWarnings {
+		if len(line) > maxLogWarningLen {
+			line = line[:maxLogWarningLen] + "..."
+		}
+		l.samples = append(l.samples, line)
+	}
+}
+
+// result is whether any line was a warning, and the first few of them. A last
+// line that was not ended is judged as a line.
+func (l *logChecker) result() (bool, []string) {
+	if len(l.line) > 0 || l.long {
+		l.endLine()
+	}
+	return l.warned, l.samples
+}
+
+// logLineBenign reports whether a log line is one of the harmless kinds. A
+// line has to be "<time>\t<LEVEL>\t<message>" with the time in the form seen,
+// a level Trivy has and a message; a line of any other form is not understood
+// and so not harmless.
+func logLineBenign(line string) bool {
+	parts := strings.SplitN(line, "\t", 3)
+	if len(parts) != 3 || !logTimeRE.MatchString(parts[0]) || parts[2] == "" {
+		return false
+	}
+	// The form is not enough: a month 99 is not a time.
+	if _, err := time.Parse(time.RFC3339Nano, parts[0]); err != nil {
+		return false
+	}
+	switch parts[1] {
+	case "DEBUG", "INFO":
+		return true
+	case "WARN":
+		for _, a := range logAllowed {
+			if a.MatchString(parts[2]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // CurrentConditions reads the conditions of Trivy, its databases and its

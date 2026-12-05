@@ -13,7 +13,7 @@ import (
 // fsFake is a fake trivy that answers "version" from versionFile and "fs"
 // with a fixed report, recording what it was run with.
 type fsFake struct {
-	bin, log, cwd, listing, scanDir, cwdListing, env, versionFile, failFile, sizes string
+	bin, log, cwd, listing, scanDir, cwdListing, env, versionFile, failFile, sizes, stderrFile string
 }
 
 func newFSFake(t *testing.T, report string) fsFake {
@@ -22,7 +22,7 @@ func newFSFake(t *testing.T, report string) fsFake {
 	f := fsFake{
 		bin: filepath.Join(dir, "trivy"), log: filepath.Join(dir, "log"), cwd: filepath.Join(dir, "cwd"),
 		listing: filepath.Join(dir, "listing"), scanDir: filepath.Join(dir, "scandir"), cwdListing: filepath.Join(dir, "cwdlisting"),
-		sizes: filepath.Join(dir, "sizes"), env: filepath.Join(dir, "env"), versionFile: filepath.Join(dir, "version.json"), failFile: filepath.Join(dir, "fail"),
+		sizes: filepath.Join(dir, "sizes"), env: filepath.Join(dir, "env"), versionFile: filepath.Join(dir, "version.json"), failFile: filepath.Join(dir, "fail"), stderrFile: filepath.Join(dir, "stderr"),
 	}
 	reportFile := filepath.Join(dir, "report.json")
 	if err := os.WriteFile(reportFile, []byte(report), 0o644); err != nil {
@@ -49,10 +49,11 @@ if [ "$1" = fs ]; then
     if [ "$prev" = --config ] || [ "$prev" = --ignorefile ]; then wc -c < "$a" >> %[10]q; fi
     prev="$a"
   done
+  if [ -e %[15]q ]; then cat %[15]q >&2; fi
   cat %[9]q
 fi
 `, f.log, f.versionFile, f.failFile, f.cwd, f.scanDir, f.listing, f.cwdListing, f.env, reportFile, f.sizes,
-		filepath.Join(dir, "envall"), filepath.Join(dir, "settings.xml"), filepath.Join(dir, "files"), filepath.Join(dir, "repolisting"))
+		filepath.Join(dir, "envall"), filepath.Join(dir, "settings.xml"), filepath.Join(dir, "files"), filepath.Join(dir, "repolisting"), f.stderrFile)
 	if err := os.WriteFile(f.bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -446,4 +447,130 @@ func TestParseReportOSName(t *testing.T) {
 			t.Errorf("%s: OSName = %q, %v", f, s.OSName, err)
 		}
 	}
+}
+
+func TestScanFSReadLog(t *testing.T) {
+	ctx := context.Background()
+	files := map[string][]byte{"a/Gemfile.lock": []byte("GEM\n")}
+	run := func(t *testing.T, stderr string, opts FSOptions) (FSScan, []string) {
+		t.Helper()
+		f := newFSFake(t, fsReportJSON)
+		if stderr != "" {
+			if err := os.WriteFile(f.stderrFile, []byte(stderr), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cache := t.TempDir()
+		writeCache(t, cache)
+		tr := Trivy{BinPath: f.bin, CacheDir: cache, SkipDBUpdate: true}
+		prepared, err := tr.PrepareDB(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := tr.ScanFSWith(ctx, files, prepared, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Reading the log changes nothing Trivy reports, so the settings are
+		// those of a scan that does not read it and the conditions still hold.
+		plain, err := tr.ScanFSWith(ctx, files, prepared, FSOptions{})
+		if err != nil || plain.Conditions.AnalysisSettings != res.Conditions.AnalysisSettings {
+			t.Errorf("settings differ: %v", err)
+		}
+		// The command line of the first scan, the one with opts.
+		for _, l := range readLog(t, f.log) {
+			if a := strings.Fields(l); a[0] == "fs" {
+				return res, a
+			}
+		}
+		t.Fatal("trivy did not run a scan")
+		return res, nil
+	}
+	hasFlag := func(args []string, flag string) bool {
+		for _, a := range args {
+			if a == flag {
+				return true
+			}
+		}
+		return false
+	}
+	const info = "2026-12-04T23:39:11+09:00\tINFO\t[vuln] Vulnerability scanning is enabled\n"
+
+	t.Run("a clean log", func(t *testing.T) {
+		res, args := run(t, info+"2026-12-04T23:39:11+09:00\tDEBUG\tx\n\n", FSOptions{ReadLog: true})
+		if !res.LogRead || res.Warned || len(res.Warnings) != 0 {
+			t.Errorf("%+v", res)
+		}
+		if hasFlag(args, "--quiet") || !hasFlag(args, "--no-progress") {
+			t.Errorf("args = %v", args)
+		}
+	})
+	t.Run("a version matching warning", func(t *testing.T) {
+		w := "2026-12-04T23:39:11+09:00\tWARN\tVersion matching error\terr=\"RubyGems version error (1..2): invalid gem version\"\n"
+		res, _ := run(t, info+w+w, FSOptions{ReadLog: true})
+		if !res.Warned || len(res.Warnings) != 2 || !strings.Contains(res.Warnings[0], "Version matching error") {
+			t.Errorf("%+v", res)
+		}
+	})
+	t.Run("errors and lines that are not log lines", func(t *testing.T) {
+		for _, line := range []string{
+			"2026-12-04T23:39:11+09:00\tERROR\tx\n", "2026-12-04T23:39:11+09:00\tFATAL\tx\n",
+			"panic: runtime error\n", "goroutine 1 [running]:\n", "2026-12-04T23:39:11+09:00\tWARN\n",
+			"WARN\tINFO\tVersion matching error\n", "yesterday\tINFO\tx\n", "2026-99-99T99:99:99Z\tINFO\tx\n", "2026-02-30T10:00:00Z\tINFO\tx\n", "2026-12-04T24:00:00Z\tINFO\tx\n", "2026-12-04T10:00:00+99:00\tINFO\tx\n", "2026-12-04T23:39:11+09:00\tNOTICE\tx\n",
+			"2026-12-04T23:39:11+09:00\tINFO\t\n", " 2026-12-04T23:39:11+09:00\tINFO\tx\n", "2026-12-04T23:39:11+09:00 INFO x\n",
+		} {
+			if res, _ := run(t, info+line, FSOptions{ReadLog: true}); !res.Warned {
+				t.Errorf("%q was not a warning", line)
+			}
+		}
+	})
+	t.Run("the benign warning", func(t *testing.T) {
+		const ok = "Using severities from other vendors for some vulnerabilities. Read https://trivy.dev/docs/v0.71/guide/scanner/vulnerability#severity-selection for details."
+		// As Trivy 0.71.2 and 0.77.0 write it, the second with a time in UTC.
+		for _, line := range []string{
+			"2026-12-04T23:39:11+09:00\tWARN\t" + ok,
+			"2026-12-04T15:26:31Z\tWARN\tUsing severities from other vendors for some vulnerabilities. Read https://trivy.dev/docs/v0.77/guide/scanner/vulnerability#severity-selection for details.",
+		} {
+			if res, _ := run(t, info+line+"\n", FSOptions{ReadLog: true}); res.Warned {
+				t.Errorf("%q: %+v", line, res)
+			}
+		}
+		// Anything after it, or any other wording, is a warning.
+		for _, bad := range []string{ok + " Version matching error", ok + "\terr=x", "Using severities from other vendors for some vulnerabilities. Read https://example.test",
+			"Using severities from other vendors for some vulnerabilities. Read https://trivy.dev/docs/v0.77/guide/scanner/vulnerability#severity-selection for details", "Using severities from other vendors for some vulnerabilities. Read https://trivy.dev/docs/latest/guide/scanner/vulnerability#severity-selection for details.", " " + ok, "x" + ok} {
+			if res, _ := run(t, info+"2026-12-04T23:39:11+09:00\tWARN\t"+bad+"\n", FSOptions{ReadLog: true}); !res.Warned {
+				t.Errorf("%q was not a warning", bad)
+			}
+		}
+	})
+	t.Run("the whole log is read, a few warnings are kept", func(t *testing.T) {
+		var b strings.Builder
+		for i := 0; i < 5000; i++ {
+			fmt.Fprintf(&b, "2026-12-04T23:39:11+09:00\tINFO\t%s\n", strings.Repeat("x", 100))
+		}
+		b.WriteString("2026-12-04T23:39:11+09:00\tWARN\t" + strings.Repeat("y", 1000))
+		res, _ := run(t, b.String(), FSOptions{ReadLog: true})
+		if !res.Warned || len(res.Warnings) != 1 || len(res.Warnings[0]) > maxLogWarningLen+3 {
+			t.Errorf("%+v", res)
+		}
+		var many strings.Builder
+		for i := 0; i < 50; i++ {
+			many.WriteString("2026-12-04T23:39:11+09:00\tWARN\tw\n")
+		}
+		if res, _ := run(t, many.String(), FSOptions{ReadLog: true}); len(res.Warnings) != maxLogWarnings {
+			t.Errorf("kept %d", len(res.Warnings))
+		}
+	})
+	t.Run("a line too long to read is a warning", func(t *testing.T) {
+		res, _ := run(t, "2026-12-04T23:39:11+09:00\tINFO\t"+strings.Repeat("z", maxLogLine*2)+"\n", FSOptions{ReadLog: true})
+		if !res.Warned {
+			t.Errorf("%+v", res)
+		}
+	})
+	t.Run("without the option the scan stays quiet", func(t *testing.T) {
+		res, args := run(t, "2026-12-04T23:39:11+09:00\tERROR\tx\n", FSOptions{})
+		if res.LogRead || res.Warned || !hasFlag(args, "--quiet") {
+			t.Errorf("%+v %v", res, args)
+		}
+	})
 }

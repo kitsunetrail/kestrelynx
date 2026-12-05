@@ -20,6 +20,8 @@ const (
 	schemeGo
 	// schemeMaven is Maven's ComparableVersion ordering.
 	schemeMaven
+	// schemeRubyGems is RubyGems' Gem::Version ordering.
+	schemeRubyGems
 )
 
 // version is a parsed version of one scheme. Only versions of the same scheme
@@ -41,6 +43,9 @@ func parseVersion(sc scheme, s string) (version, bool) {
 		return v, ok
 	case schemeMaven:
 		v, ok := parseMavenVersion(s)
+		return v, ok
+	case schemeRubyGems:
+		v, ok := parseGemVersion(s)
 		return v, ok
 	}
 	v, ok := parseSemver(s)

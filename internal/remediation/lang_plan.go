@@ -96,6 +96,9 @@ const (
 	// resolves, and the Cargo.toml files of the workspace say what is asked
 	// for.
 	ManagerCargo DependencyManager = "cargo"
+	// ManagerBundler is Ruby's Bundler: Gemfile.lock lists the gems the
+	// build resolves, and the Gemfile says what is asked for.
+	ManagerBundler DependencyManager = "bundler"
 )
 
 // LockfileName is the file whose entries the unit's packages are matched
@@ -118,6 +121,8 @@ func (m DependencyManager) LockfileName() string {
 		return "gradle.lockfile"
 	case ManagerCargo:
 		return "Cargo.lock"
+	case ManagerBundler:
+		return "Gemfile.lock"
 	}
 	return ""
 }
@@ -134,6 +139,8 @@ func (m DependencyManager) scheme() scheme {
 	case ManagerCargo:
 		// Cargo orders versions as semver does; build metadata takes no part.
 		return schemeSemver
+	case ManagerBundler:
+		return schemeRubyGems
 	}
 	return schemeSemver
 }
@@ -398,6 +405,9 @@ type LanguageItem struct {
 	// Cargo is what the plan read of a Rust workspace that the later stages
 	// go on from.
 	Cargo *CargoRecord `json:"cargo,omitempty"`
+	// Ruby is what the plan read of a Bundler project that the later stages
+	// go on from.
+	Ruby *RubyRecord `json:"ruby,omitempty"`
 
 	Source   SourceRecord      `json:"source"`
 	Packages []LanguagePackage `json:"packages,omitempty"`

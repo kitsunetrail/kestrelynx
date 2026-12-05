@@ -335,6 +335,7 @@ func newLanguageUpdater(cfg config.Config, tools toolSupply, work remediation.Wo
 		Go:       &remediation.GoClient{},
 		Maven:    &remediation.MavenClient{},
 		Cargo:    &remediation.CargoIndexClient{},
+		GemIndex: &remediation.GemIndexClient{},
 		GitHub:   in.GitHub,
 		Prepared: in.Prepared,
 		Images:   in.Images,

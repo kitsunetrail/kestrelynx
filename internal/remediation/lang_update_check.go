@@ -12,7 +12,7 @@ import (
 // sourceScanTypes is the scanner result type of each manager's lockfile.
 var sourceScanTypes = map[DependencyManager]string{
 	ManagerNpm: "npm", ManagerPnpm: "pnpm", ManagerUv: "uv", ManagerPip: "pip", ManagerGo: typeGoModule, ManagerMaven: "pom", ManagerGradle: "gradle",
-	ManagerCargo: typeCargo,
+	ManagerCargo: typeCargo, ManagerBundler: "bundler",
 }
 
 // sourceCheck scans the dependency files before and after the update under

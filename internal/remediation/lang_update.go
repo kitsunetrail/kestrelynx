@@ -37,8 +37,15 @@ type LangUpdateConfig struct {
 	// Maven reads Maven Central; a Maven or Gradle item fails without it.
 	Maven MavenRegistry
 	// Cargo reads the crates.io index; a Cargo item fails without it.
-	Cargo  CargoIndex
-	GitHub GitHubReader
+	Cargo CargoIndex
+	// GemIndex reads the compact index of rubygems.org; a Bundler item fails
+	// without it.
+	GemIndex GemIndex
+	// RubyRuntime tells the RubyGems version of the work image for the Ruby
+	// version of a project (x.y.z), and false when the runtime table has no
+	// image for its series. A Bundler item is manual without it.
+	RubyRuntime func(rubyVersion string) (rubygems string, ok bool)
+	GitHub      GitHubReader
 	// Prepared are the cycle's scan conditions (Plan.Conditions). The stage's
 	// scans are valid only under them.
 	Prepared scanner.ScanConditions
@@ -583,6 +590,12 @@ func (u *LangUpdater) runItem(ctx context.Context, it *LanguageItem, n int) {
 		u.runDependentsOnly(ctx, it, n)
 		return
 	}
+	if it.Manager == ManagerBundler {
+		// The target versions are chosen before the update set is made: the
+		// plan leaves them open.
+		u.runBundler(ctx, it, n)
+		return
+	}
 	set, fail := newUpdateSet(it)
 	if fail != nil {
 		fail.apply(it, set.idx)
@@ -759,6 +772,8 @@ type updateRun struct {
 	// when it was found consistent: a later run of the item uses it in place of
 	// checking again.
 	baseOK *jobOutput
+	// ruby is what a Bundler item's update has read from the compact index.
+	ruby *rubyRun
 	// The pom files and release lists a Maven update read from Maven Central,
 	// and the files it changed.
 	mavenPOMs      map[string]*mavenPOM

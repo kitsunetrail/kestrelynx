@@ -40,7 +40,10 @@ func languageInputFingerprint(it LanguageItem, cargoCheck int) string {
 		// Vulns are, for a Cargo crate, its vulnerabilities with the fixes
 		// each names: the same crate, version and target can be the update for
 		// another vulnerability, or for a fix that was named again, and a pull
-		// request made for one is not the update for the other.
+		// request made for one is not the update for the other. For a gem they
+		// are the identifiers only: its target is chosen when the update runs,
+		// not from the fixes reported, so the vulnerabilities to clear are
+		// what tells one update from another.
 		Vulns []string `json:"vulns,omitempty"`
 	}
 	var files []string
@@ -68,7 +71,13 @@ func languageInputFingerprint(it LanguageItem, cargoCheck int) string {
 		// other series that the update may take by moving the crates on its
 		// way, whether it did or not (from the third generation of the checks).
 		if p.Action == ActionUpdate || p.LeftOut || (cargoCheck >= 3 && cargoOtherSeriesTarget(&p)) {
-			pkgs = append(pkgs, pkg{p.Ecosystem, p.matchName(), p.Installed, p.SelectionLowerBound, cargoVulnKeys(p)})
+			target := p.SelectionLowerBound
+			if p.Ecosystem == typeGemspec {
+				// A gem's target is chosen when the update runs, so it is not
+				// an input of the update; the vulnerabilities to clear are.
+				target = ""
+			}
+			pkgs = append(pkgs, pkg{p.Ecosystem, p.matchName(), p.Installed, target, vulnKeys(p)})
 		}
 	}
 	sort.Slice(pkgs, func(i, j int) bool { return fmt.Sprint(pkgs[i]) < fmt.Sprint(pkgs[j]) })
@@ -98,6 +107,29 @@ func cargoCheckGeneration(it LanguageItem) int {
 		return cargoCheckVersion
 	}
 	return 0
+}
+
+// vulnKeys lists the vulnerabilities of a package that its fingerprint names:
+// those of a Cargo crate with their fixes, those of a gem by identifier, and
+// none for every other package.
+func vulnKeys(p LanguagePackage) []string {
+	if p.Ecosystem == typeGemspec {
+		return rubyVulnKeys(p)
+	}
+	return cargoVulnKeys(p)
+}
+
+// rubyVulnKeys lists the identifiers of a gem's vulnerabilities, sorted and
+// without repeats.
+func rubyVulnKeys(p LanguagePackage) []string {
+	var out []string
+	for _, c := range p.CVEs {
+		if !containsString(out, c.VulnID) {
+			out = append(out, c.VulnID)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // cargoVulnKeys lists the vulnerabilities of a Cargo crate with the fixes each

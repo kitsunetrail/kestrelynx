@@ -46,6 +46,20 @@ type depUnit struct {
 	// rustBinsUnpinned the binaries of those scans by entity and target.
 	rustPinned, rustUnpinned   []srcFinding
 	rustBins, rustBinsUnpinned map[string]*rustBinary
+	// The gem findings are placed by where the gemspec is in the running
+	// image (see gemLocator) before anything is grouped: rubyApp are the
+	// application's gems of verified scans, which Gemfile.lock can describe,
+	// rubySide those of verified scans that are Ruby's own or of a place that
+	// does not say, and rubyUnpinned all those of other scans.
+	rubyApp, rubyUnpinned []srcFinding
+	rubySide              []rubySideFinding
+}
+
+// rubySideFinding is a gem finding that Gemfile.lock does not describe, with
+// where its gemspec was found.
+type rubySideFinding struct {
+	srcFinding
+	loc gemLocation
 }
 
 // dependencyPair is a manager's manifest and lockfile; lock is the file the
@@ -143,9 +157,23 @@ func (r *run) languagePart(inputs []ImageInput) {
 				jarPackagesOf(rank, in.Scan, u.jarScansUnpinned)
 				rustBinariesOf(rank, in.Scan, u.rustBinsUnpinned)
 			}
+			// Where a gem's gemspec is decides what it can be matched with, so
+			// it is told per running image, from that scan's own package list.
+			var locator *gemLocator
 			for _, f := range in.Scan.Findings {
 				lf := srcFinding{f: f, entity: entity, workloads: ws, rank: rank}
 				switch {
+				case f.Type == typeGemspec && verified:
+					if locator == nil {
+						locator = newGemLocatorFromScan(&in.Scan)
+					}
+					if loc := locator.classify(f.PkgPath); loc == gemLocApp {
+						u.rubyApp = append(u.rubyApp, lf)
+					} else {
+						u.rubySide = append(u.rubySide, rubySideFinding{lf, loc})
+					}
+				case f.Type == typeGemspec:
+					u.rubyUnpinned = append(u.rubyUnpinned, lf)
 				case f.Type == typeGoBinary && verified:
 					u.goPinned = append(u.goPinned, lf)
 				case f.Type == typeGoBinary:
@@ -170,9 +198,14 @@ func (r *run) languagePart(inputs []ImageInput) {
 		u.groups = groupLanguageFindings(pinned, cfg.Intel)
 		u.global = groupLanguageFindings(global, cfg.Intel)
 		u.unpinned = groupLanguageFindings(unpinned, cfg.Intel)
-		// The Go, jar and Rust findings are grouped as they are only to place
+		// The Go, jar, Rust and gem findings are grouped as they are only to place
 		// the unit among the others.
-		goAll := groupLanguageFindings(append(append(append(append(append(append([]srcFinding(nil), u.goPinned...), u.goUnpinned...), u.jarPinned...), u.jarUnpinned...), u.rustPinned...), u.rustUnpinned...), cfg.Intel)
+		others := append(append(append(append(append(append([]srcFinding(nil), u.goPinned...), u.goUnpinned...), u.jarPinned...), u.jarUnpinned...), u.rustPinned...), u.rustUnpinned...)
+		others = append(append(others, u.rubyApp...), u.rubyUnpinned...)
+		for _, sf := range u.rubySide {
+			others = append(others, sf.srcFinding)
+		}
+		goAll := groupLanguageFindings(others, cfg.Intel)
 		if len(u.groups) == 0 && len(u.global) == 0 && len(u.unpinned) == 0 && len(goAll) == 0 {
 			continue
 		}
@@ -245,11 +278,12 @@ func (r *run) languageUnits(u *depUnit) []LanguageItem {
 	hasGo := len(u.goPinned) > 0 || len(u.goUnpinned) > 0
 	hasJar := len(u.jarPinned) > 0 || len(u.jarUnpinned) > 0
 	hasRust := len(u.rustPinned) > 0 || len(u.rustUnpinned) > 0
+	hasRuby := len(u.rubyApp) > 0 || len(u.rubySide) > 0 || len(u.rubyUnpinned) > 0
 
 	var sha string
 	var entries []github.Entry
 	var srcErr error
-	if (len(subs) > 0 || hasGo || hasJar || hasRust) && r.stopReason() == nil {
+	if (len(subs) > 0 || hasGo || hasJar || hasRust || hasRuby) && r.stopReason() == nil {
 		gh := r.p.cfg.GitHub
 		if sha, srcErr = gh.ResolveBranch(r.ctx, u.repo, u.branch); srcErr == nil {
 			entries, srcErr = gh.ListDirectory(r.ctx, u.repo, sha, u.dir)
@@ -354,7 +388,31 @@ func (r *run) languageUnits(u *depUnit) []LanguageItem {
 		}
 	}
 
+	// Ruby is planned last, with what is left of the budgets. A gem finding
+	// belongs to this source only if the directory has the files of a Bundler
+	// project, whichever of the names Bundler reads they have.
+	rubyDir := srcErr == nil && hasRubyFiles(entries)
+	if hasVerifiedRuby := len(u.rubyApp) > 0 || len(u.rubySide) > 0; hasVerifiedRuby && (srcErr != nil || rubyDir || r.stopReason() != nil) {
+		it := newItem(typeGemspec)
+		keep := false
+		if srcErr != nil || r.stopReason() != nil {
+			// Where the findings come from is not known, but what the image
+			// alone decides is kept, with the outcome of the read.
+			keep = r.rubyUnread(&it, u, srcErr)
+		} else {
+			keep = r.analyseRubyUnit(&it, u, entries)
+		}
+		if keep {
+			out = append(out, it)
+		}
+	}
+
 	unpinned := u.unpinned
+	if rubyDir && len(u.rubyUnpinned) > 0 {
+		// The unverified scans' gem findings are listed, not matched against
+		// Gemfile.lock.
+		unpinned = append(append([]*findingGroup(nil), unpinned...), groupLanguageFindings(u.rubyUnpinned, r.p.cfg.Intel)...)
+	}
 	if goModule != "" && len(u.goUnpinned) > 0 {
 		// The unverified scans' Go findings are those of binaries built from
 		// the module; they are listed, not matched against go.mod.

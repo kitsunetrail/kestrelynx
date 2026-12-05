@@ -13,6 +13,8 @@ import (
 const (
 	typeNodePkg   = "node-pkg"
 	typePythonPkg = "python-pkg"
+	// typeGemspec is a Ruby gem found installed in an image.
+	typeGemspec = "gemspec"
 )
 
 // GlobalNodeModule reports whether the scanner found a node package (at
@@ -90,8 +92,8 @@ type srcFinding struct {
 	rank      int      // the position of the image among the planner's inputs
 }
 
-// groupLanguageFindings groups the fixed findings of node and python
-// packages by package and installed version. Each finding contributes its own
+// groupLanguageFindings groups the fixed findings of node, python, Go, jar,
+// Rust and gem packages by package and installed version. Each finding contributes its own
 // fixed versions; the groups are ordered by priority, then name.
 func groupLanguageFindings(fs []srcFinding, intel IntelFunc) []*findingGroup {
 	type gk struct{ typ, name, ver string }
@@ -104,7 +106,7 @@ func groupLanguageFindings(fs []srcFinding, intel IntelFunc) []*findingGroup {
 		if f.Status != scanner.StatusFixed || f.FixedVer == "" || f.Package == "" || f.InstalledVer == "" {
 			continue
 		}
-		if f.Type != typeNodePkg && f.Type != typePythonPkg && f.Type != typeGoBinary && f.Type != typeJar && !isRustType(f.Type) {
+		if f.Type != typeNodePkg && f.Type != typePythonPkg && f.Type != typeGoBinary && f.Type != typeJar && f.Type != typeGemspec && !isRustType(f.Type) {
 			continue
 		}
 		name := f.Package

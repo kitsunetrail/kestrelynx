@@ -1,0 +1,100 @@
+---
+1.18.10-aarch64-linux-gnu racc:~> 1.4|checksum:7fb87235d729c74a2be635376d82b1d459230cc17c50300f8e4fcaabc6195344,ruby:< 3.5.dev&>= 3.1,rubygems:>= 3.3.22,created_at:2025-09-15T01:53:16Z
+1.18.10-aarch64-linux-musl racc:~> 1.4|checksum:7e74e58314297cc8a8f1b533f7212d1999dbe2639a9ee6d97b483ea2acc18944,ruby:< 3.5.dev&>= 3.1,rubygems:>= 3.3.22,created_at:2025-09-15T01:53:20Z
+1.18.10-arm-linux-gnu racc:~> 1.4|checksum:51f4f25ab5d5ba1012d6b16aad96b840a10b067b93f35af6a55a2c104a7ee322,ruby:< 3.5.dev&>= 3.1,rubygems:>= 3.3.22,created_at:2025-09-15T01:53:25Z
+1.18.10-arm-linux-musl racc:~> 1.4|checksum:1c6ea754e51cecc85c30ee8ab1e6aa4ce6b6e134d01717e9290e79374a9e00aa,ruby:< 3.5.dev&>= 3.1,rubygems:>= 3.3.22,created_at:2025-09-15T01:53:29Z
+1.18.10-arm64-darwin racc:~> 1.4|checksum:c2b0de30770f50b92c9323fa34a4e1cf5a0af322afcacd239cd66ee1c1b22c85,ruby:< 3.5.dev&>= 3.1,created_at:2025-09-15T01:53:33Z
+1.18.10-java racc:~> 1.4|checksum:cd431a09c45d84a2f870ba0b7e8f571199b3727d530f2b4888a73639f76510b5,ruby:>= 3.1.0,created_at:2025-09-15T01:53:37Z
+1.18.10-x64-mingw-ucrt racc:~> 1.4|checksum:64f40d4a41af9f7f83a4e236ad0cf8cca621b97e31f727b1bebdae565a653104,ruby:< 3.5.dev&>= 3.1,created_at:2025-09-15T01:53:41Z
+1.18.10-x86_64-darwin racc:~> 1.4|checksum:536e74bed6db2b5076769cab5e5f5af0cd1dccbbd75f1b3e1fa69d1f5c2d79e2,ruby:< 3.5.dev&>= 3.1,created_at:2025-09-15T01:53:45Z
+1.18.10-x86_64-linux-gnu racc:~> 1.4|checksum:ff5ba26ba2dbce5c04b9ea200777fd225061d7a3930548806f31db907e500f72,ruby:< 3.5.dev&>= 3.1,rubygems:>= 3.3.22,created_at:2025-09-15T01:53:50Z
+1.18.10-x86_64-linux-musl racc:~> 1.4|checksum:0651fccf8c2ebbc2475c8b1dfd7ccac3a0a6d09f8a41b72db8c21808cb483385,ruby:< 3.5.dev&>= 3.1,rubygems:>= 3.3.22,created_at:2025-09-15T01:53:53Z
+1.18.10 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:d5cc0731008aa3b3a87b361203ea3d19b2069628cb55e46ac7d84a0445e69cc1,ruby:>= 3.1.0,created_at:2025-09-15T01:53:57Z
+1.19.0-aarch64-linux-gnu racc:~> 1.4|checksum:11a97ecc3c0e7e5edcf395720b10860ef493b768f6aa80c539573530bc933767,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2025-12-28T16:47:18Z
+1.19.0-aarch64-linux-musl racc:~> 1.4|checksum:eb70507f5e01bc23dad9b8dbec2b36ad0e61d227b42d292835020ff754fb7ba9,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2025-12-28T16:47:22Z
+1.19.0-arm-linux-gnu racc:~> 1.4|checksum:572a259026b2c8b7c161fdb6469fa2d0edd2b61cd599db4bbda93289abefbfe5,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2025-12-28T16:47:26Z
+1.19.0-arm-linux-musl racc:~> 1.4|checksum:23ed90922f1a38aed555d3de4d058e90850c731c5b756d191b3dc8055948e73c,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2025-12-28T16:47:29Z
+1.19.0-arm64-darwin racc:~> 1.4|checksum:0811dfd936d5f6dd3f6d32ef790568bf29b2b7bead9ba68866847b33c9cf5810,ruby:< 4.1.dev&>= 3.2,created_at:2025-12-28T16:47:32Z
+1.19.0-java racc:~> 1.4|checksum:5f3a70e252be641d8a4099f7fb4cc25c81c632cb594eec9b4b8f2ca8be4374f3,ruby:>= 3.2,created_at:2025-12-28T16:47:36Z
+1.19.0-x64-mingw-ucrt racc:~> 1.4|checksum:05d7ed2d95731edc9bef2811522dc396df3e476ef0d9c76793a9fca81cab056b,ruby:< 4.1.dev&>= 3.2,created_at:2025-12-28T16:47:39Z
+1.19.0-x86_64-darwin racc:~> 1.4|checksum:1dad56220b603a8edb9750cd95798bffa2b8dd9dd9aa47f664009ee5b43e3067,ruby:< 4.1.dev&>= 3.2,created_at:2025-12-28T16:47:42Z
+1.19.0-x86_64-linux-gnu racc:~> 1.4|checksum:f482b95c713d60031d48c44ce14562f8d2ce31e3a9e8dd0ccb131e9e5a68b58c,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2025-12-28T16:47:45Z
+1.19.0-x86_64-linux-musl racc:~> 1.4|checksum:1c4ca6b381622420073ce6043443af1d321e8ed93cc18b08e2666e5bd02ffae4,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2025-12-28T16:47:48Z
+1.19.0 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:e304d21865f62518e04f2bf59f93bd3a97ca7b07e7f03952946d8e1c05f45695,ruby:>= 3.2,created_at:2025-12-28T16:47:52Z
+1.19.1-aarch64-linux-gnu racc:~> 1.4|checksum:cfdb0eafd9a554a88f12ebcc688d2b9005f9fce42b00b970e3dc199587b27f32,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-02-16T23:30:49Z
+1.19.1-aarch64-linux-musl racc:~> 1.4|checksum:1e2150ab43c3b373aba76cd1190af7b9e92103564063e48c474f7600923620b5,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-02-16T23:30:53Z
+1.19.1-arm-linux-gnu racc:~> 1.4|checksum:0a39ed59abe3bf279fab9dd4c6db6fe8af01af0608f6e1f08b8ffa4e5d407fa3,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-02-16T23:30:56Z
+1.19.1-arm-linux-musl racc:~> 1.4|checksum:3a18e559ee499b064aac6562d98daab3d39ba6cbb4074a1542781b2f556db47d,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-02-16T23:30:59Z
+1.19.1-arm64-darwin racc:~> 1.4|checksum:dfe2d337e6700eac47290407c289d56bcf85805d128c1b5a6434ddb79731cb9e,ruby:< 4.1.dev&>= 3.2,created_at:2026-02-16T23:31:02Z
+1.19.1-java racc:~> 1.4|checksum:1e0bda88b1c6409f0edb9e0c25f1bf9ff4fa94c3958f492a10fcf50dda594365,ruby:>= 3.2,created_at:2026-02-16T23:31:06Z
+1.19.1-x64-mingw-ucrt racc:~> 1.4|checksum:110d92ae57694ae7866670d298a5d04cd150fae5a6a7849957d66f171e6aec9b,ruby:< 4.1.dev&>= 3.2,created_at:2026-02-16T23:31:09Z
+1.19.1-x86_64-darwin racc:~> 1.4|checksum:7093896778cc03efb74b85f915a775862730e887f2e58d6921e3fa3d981e68bf,ruby:< 4.1.dev&>= 3.2,created_at:2026-02-16T23:31:12Z
+1.19.1-x86_64-linux-gnu racc:~> 1.4|checksum:1a4902842a186b4f901078e692d12257678e6133858d0566152fe29cdb98456a,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-02-16T23:31:14Z
+1.19.1-x86_64-linux-musl racc:~> 1.4|checksum:4267f38ad4fc7e52a2e7ee28ed494e8f9d8eb4f4b3320901d55981c7b995fc23,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-02-16T23:31:17Z
+1.19.1 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:598b327f36df0b172abd57b68b18979a6e14219353bca87180c31a51a00d5ad3,ruby:>= 3.2,created_at:2026-02-16T23:31:21Z
+1.19.2-aarch64-linux-gnu racc:~> 1.4|checksum:c34d5c8208025587554608e98fd88ab125b29c80f9352b821964e9a5d5cfbd19,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-03-19T21:12:07Z
+1.19.2-aarch64-linux-musl racc:~> 1.4|checksum:7f6b4b0202d507326841a4f790294bf75098aef50c7173443812e3ac5cb06515,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-03-19T21:12:11Z
+1.19.2-arm-linux-gnu racc:~> 1.4|checksum:b7fa1139016f3dc850bda1260988f0d749934a939d04ef2da13bec060d7d5081,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-03-19T21:12:15Z
+1.19.2-arm-linux-musl racc:~> 1.4|checksum:61114d44f6742ff72194a1b3020967201e2eb982814778d130f6471c11f9828c,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-03-19T21:12:19Z
+1.19.2-arm64-darwin racc:~> 1.4|checksum:58d8ea2e31a967b843b70487a44c14c8ba1866daa1b9da9be9dbdf1b43dee205,ruby:< 4.1.dev&>= 3.2,created_at:2026-03-19T21:12:22Z
+1.19.2-java racc:~> 1.4|checksum:e9d67034bc80ca71043040beea8a91be5dc99b662daa38a2bfb361b7a2cc8717,ruby:>= 3.2,created_at:2026-03-19T21:12:25Z
+1.19.2-x64-mingw-ucrt racc:~> 1.4|checksum:8ccf25eea3363a2c7b3f2e173a3400582c633cfead27f805df9a9c56d4852d1a,ruby:< 4.1.dev&>= 3.2,created_at:2026-03-19T21:12:29Z
+1.19.2-x86_64-darwin racc:~> 1.4|checksum:7d9af11fda72dfaa2961d8c4d5380ca0b51bc389dc5f8d4b859b9644f195e7a4,ruby:< 4.1.dev&>= 3.2,created_at:2026-03-19T21:12:32Z
+1.19.2-x86_64-linux-gnu racc:~> 1.4|checksum:fa8feca882b73e871a9845f3817a72e9734c8e974bdc4fbad6e4bc6e8076b94f,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-03-19T21:12:35Z
+1.19.2-x86_64-linux-musl racc:~> 1.4|checksum:93128448e61a9383a30baef041bf1f5817e22f297a1d400521e90294445069a8,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-03-19T21:12:38Z
+1.19.2 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:38fdd8b59db3d5ea9e7dfb14702e882b9bf819198d5bf976f17ebce12c481756,ruby:>= 3.2,created_at:2026-03-19T21:12:43Z
+1.19.3-aarch64-linux-gnu racc:~> 1.4|checksum:46b89e5d7b9e844c2ee360794240c6ea2a4e6fa0c5892a4ed487db621224b639,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-04-27T21:15:50Z
+1.19.3-aarch64-linux-musl racc:~> 1.4|checksum:8392dfdcd21be7a94dbbe9ccc138dea01b97b24cb2dc02a114ca98bfb1d9a0b7,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-04-27T21:15:54Z
+1.19.3-arm-linux-gnu racc:~> 1.4|checksum:3919d5ffc334ad778a4a9eb88fda7dcb8b1fb58c8a52ac640c6dcd2f038e774f,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-04-27T21:15:58Z
+1.19.3-arm-linux-musl racc:~> 1.4|checksum:9ce1cb6346bb9c67b1550eb537aa183ead91e4b6eadb2f36ade02d8dd2a79fb6,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-04-27T21:16:01Z
+1.19.3-arm64-darwin racc:~> 1.4|checksum:71b9bd424b1b7abc18b05052a1a3cfd3627abdca62be280854cc411791357e42,ruby:< 4.1.dev&>= 3.2,created_at:2026-04-27T21:16:05Z
+1.19.3-java racc:~> 1.4|checksum:40ea6ebf5cf2005dae1dee26dd557d3afb41fb6de6c9764aca8cf06fdb841db1,ruby:>= 3.2,created_at:2026-04-27T21:16:08Z
+1.19.3-x64-mingw-ucrt racc:~> 1.4|checksum:8bb7132cad356c879a1286eaabcb5e68326cb2490317984280fbc62f456d506a,ruby:< 4.1.dev&>= 3.2,created_at:2026-04-27T21:16:11Z
+1.19.3-x86_64-darwin racc:~> 1.4|checksum:77f3fba57d46c53ab31e62fc6c28f705109d1bf6264356c76f132b2be5728d4d,ruby:< 4.1.dev&>= 3.2,created_at:2026-04-27T21:16:15Z
+1.19.3-x86_64-linux-gnu racc:~> 1.4|checksum:2f5078620fe12e83669b5b17311b32532a8153d02eee7ad06948b926d6080976,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-04-27T21:16:18Z
+1.19.3-x86_64-linux-musl racc:~> 1.4|checksum:248c906d2166eca5efb56d52fdee5f9a1f51d69a72e2b64fdac647b4ce39ea3f,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-04-27T21:16:20Z
+1.19.3 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:78312cbac32a40c812780d9678221b79d51288eec00054c1a8d15f7ce05960e8,ruby:>= 3.2,created_at:2026-04-27T21:16:23Z
+1.19.4-aarch64-linux-gnu racc:~> 1.4|checksum:1269fb644a6de405057a53dd5c762b1209b43ca7424f839454d3dbc677c31a8f,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-06-18T15:18:13Z
+1.19.4-aarch64-linux-musl racc:~> 1.4|checksum:35c65b9ce72b3bb03207bdbe7067915019dc18c1b9b59139684bd6690fdd01af,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-06-18T15:18:18Z
+1.19.4-arm-linux-gnu racc:~> 1.4|checksum:a301313e38bb065d68239e79734bcd6f56fb6efaacebde29e9abf2a4735340ca,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-06-18T15:18:23Z
+1.19.4-arm-linux-musl racc:~> 1.4|checksum:588923c101bcfa78869734d247d25b598674323e7f22474fc468f6e5647311eb,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-06-18T15:18:27Z
+1.19.4-arm64-darwin racc:~> 1.4|checksum:a46db9853286e6597b36ebc6953817d15acf3a299583eb3f89fdc6f91dd63527,ruby:< 4.1.dev&>= 3.2,created_at:2026-06-18T15:18:31Z
+1.19.4-java racc:~> 1.4|checksum:ce04b9e268c9626852231a48b49128ed52034f1ccb39484a6da3875491cd709e,ruby:>= 3.2,created_at:2026-06-18T15:18:35Z
+1.19.4-x64-mingw-ucrt racc:~> 1.4|checksum:051da97b8eccfdb5444fed40246a35e10d7298b9efe759b4cd25455ea04c587e,ruby:< 4.1.dev&>= 3.2,created_at:2026-06-18T15:18:39Z
+1.19.4-x86_64-darwin racc:~> 1.4|checksum:7fd17057d3e1f00e9954a74b3cd76595d3d4a5ef233b7ed9599047c204f70551,ruby:< 4.1.dev&>= 3.2,created_at:2026-06-18T15:18:44Z
+1.19.4-x86_64-linux-gnu racc:~> 1.4|checksum:379fae440b28915e3f19d752ce2dcf8465ed2b2fbefd2a7ca0dd497bc981a06a,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-06-18T15:18:50Z
+1.19.4-x86_64-linux-musl racc:~> 1.4|checksum:17dfb7c1fa194ae02fbf7c51a7afc8d278045ab3fdacfd86f91d02d7b274470b,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-06-18T15:18:54Z
+1.19.4 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:50c951611c92bca05c51411aef45f1cbc50f2821c4802758c5c6d34696533ab5,ruby:>= 3.2,created_at:2026-06-18T15:18:58Z
+1.19.5-aarch64-linux-gnu racc:~> 1.4|checksum:c3d2685cc9788549cdfb23edc4684cfcc2dd390ddebf7a0170ba891445f8d3bd,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T03:39:38Z
+1.19.5-aarch64-linux-musl racc:~> 1.4|checksum:2aab3d04c430c9b9f6c46f7eddc1e341d1eb78f9070604505452092c237e7eee,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T03:39:41Z
+1.19.5-arm-linux-gnu racc:~> 1.4|checksum:a106d91b32a20142934b21e717060b8dbd10629fa0a41f15d153e89f58abf27f,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T03:39:44Z
+1.19.5-arm-linux-musl racc:~> 1.4|checksum:3445a8932e5c6bbb5f2caf7995be1c899e8b83cdfd51e79ae9e1c89f8606d967,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T03:39:47Z
+1.19.5-arm64-darwin racc:~> 1.4|checksum:2d0baa8f8234c442f0190133da87c9a2a89d48ec0b5e0c986d6047255d63a2f5,ruby:< 4.1.dev&>= 3.2,created_at:2026-11-02T03:39:50Z
+1.19.5-java racc:~> 1.4|checksum:71cb64aa2688a244407311fb1be189ae0810437a8bfc9e86b541d58cc8a3f94d,ruby:>= 3.2,created_at:2026-11-02T03:39:54Z
+1.19.5-x64-mingw-ucrt racc:~> 1.4|checksum:3c8c00297e12d1c891bcb340209abee6358a67e28328bbc4f7ba1ec859d993b0,ruby:< 4.1.dev&>= 3.2,created_at:2026-11-02T03:39:57Z
+1.19.5-x86_64-darwin racc:~> 1.4|checksum:90ff70e6145f4cc4b6faec427a01ef744783ba4aafa9b41e11e45a2660ba5257,ruby:< 4.1.dev&>= 3.2,created_at:2026-11-02T03:40:00Z
+1.19.5-x86_64-linux-gnu racc:~> 1.4|checksum:2a32516e91fd53aa32bb281a1edbbd1b9b8440a14f43b1f22035ca504ad46091,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T03:40:02Z
+1.19.5-x86_64-linux-musl racc:~> 1.4|checksum:6c55a0c8ecb376ed19f248cf248841cc5bf41d94b3256a45af8da80fb1b24114,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T03:40:05Z
+1.19.5 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:d7ff830dfbe32fa03191412d8ef9dbf0d2db77bc4587e683dc38ec55813c8e03,ruby:>= 3.2,created_at:2026-11-02T03:40:07Z
+1.19.6-aarch64-linux-gnu racc:~> 1.4|checksum:746fca23be3cd3f121cabab65cb44c52049e4cf9f0d36e7e8c3c0eb6cc298c57,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T07:01:53Z
+1.19.6-aarch64-linux-musl racc:~> 1.4|checksum:4a5620da1c52150e0343bd2bba7dbd9b3899b5eb41687dc1942c9092d81e52a3,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T07:01:55Z
+1.19.6-arm-linux-gnu racc:~> 1.4|checksum:574e50ddd99ed71aaa868027d84eb3b9f051e55fe07ddc844e4fdd654be953fc,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T07:01:58Z
+1.19.6-arm-linux-musl racc:~> 1.4|checksum:c20ea8d8c92cbaa475f0952f755dea88cf6e3ace8b49d634a0a5385a1feaea10,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T07:02:01Z
+1.19.6-arm64-darwin racc:~> 1.4|checksum:0a89005ba8cf40c7bd580f4c0873f5f11e5866a99e364764fb59ac6516f560d0,ruby:< 4.1.dev&>= 3.2,created_at:2026-11-02T07:02:03Z
+1.19.6-java racc:~> 1.4|checksum:4068744c2afb9c2596666a5b02fe633be1c58abb3bf2c9d06c962ede95c55fba,ruby:>= 3.2,created_at:2026-11-02T07:02:07Z
+1.19.6-x64-mingw-ucrt racc:~> 1.4|checksum:b5768c5dab09abe39e6e1329f692db191688398964f7d2c18caaa19aa00f5421,ruby:< 4.1.dev&>= 3.2,created_at:2026-11-02T07:02:09Z
+1.19.6-x86_64-darwin racc:~> 1.4|checksum:8f15f820fa1373d8685ae48cdd8020d923b4104db74d149d1235ddae956469a6,ruby:< 4.1.dev&>= 3.2,created_at:2026-11-02T07:02:12Z
+1.19.6-x86_64-linux-gnu racc:~> 1.4|checksum:ad1e228c3bc873e4f4fc4f845d7e37b4d3648af537acd7b5e8463cce5693065b,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T07:02:14Z
+1.19.6-x86_64-linux-musl racc:~> 1.4|checksum:c92b29e897f4ddc19bea67188695aab667f695e74592a5c8741642ecb25d34d9,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T07:02:17Z
+1.19.6 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:a61e7192fc2691c23bc0241907c4dbcb70ada6ab904796ce2426a57171022c8f,ruby:>= 3.2,created_at:2026-11-02T07:02:19Z
+1.19.7-aarch64-linux-gnu racc:~> 1.4|checksum:8f5e15d299602456406e1f03a9f3456cceb33a0722811e818d2ee2214eb4c84a,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T18:22:30Z
+1.19.7-aarch64-linux-musl racc:~> 1.4|checksum:efe0c3602e6e54521bc21c681930ce5568e2d11203de17400710b2b3ca2e4cb4,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T18:22:33Z
+1.19.7-arm-linux-gnu racc:~> 1.4|checksum:7fd1907125691aa89e838cc91161761c758b4e17bb32f0dd9b5515a82cc759af,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T18:22:36Z
+1.19.7-arm-linux-musl racc:~> 1.4|checksum:28d0ff0c87b6bb2e56580323a6fb049d5d4a02b94f0958fdd47e9ac146991c77,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T18:22:39Z
+1.19.7-arm64-darwin racc:~> 1.4|checksum:f27d7f25f4873fbc3aa35a2cc2fb680c98555fec1925348da439d0869d541142,ruby:< 4.1.dev&>= 3.2,created_at:2026-11-02T18:22:41Z
+1.19.7-java racc:~> 1.4|checksum:3c97c2874993b890386ac487c41578d173e10621d80c2063830d032839487c3b,ruby:>= 3.2,created_at:2026-11-02T18:22:44Z
+1.19.7-x64-mingw-ucrt racc:~> 1.4|checksum:9ab6ea96ab479a5ff391196de73b5abf660926ea7e4c57cb1f35adf754f1d066,ruby:< 4.1.dev&>= 3.2,created_at:2026-11-02T18:22:46Z
+1.19.7-x86_64-darwin racc:~> 1.4|checksum:508e81e8c5f84aaa240dce981bf1c43faae60808726f0ce7024ee92effc5cafe,ruby:< 4.1.dev&>= 3.2,created_at:2026-11-02T18:22:49Z
+1.19.7-x86_64-linux-gnu racc:~> 1.4|checksum:25865ccb462f714e712fdf8906fde07849cb6704a808e3d629d75baa5af5dd3b,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T18:22:52Z
+1.19.7-x86_64-linux-musl racc:~> 1.4|checksum:464d1f3dfb0d53cf54c0c6a7e23e8e91cf68ec3cafc2b27dc4a7682f2d9bf546,ruby:< 4.1.dev&>= 3.2,rubygems:>= 3.3.22,created_at:2026-11-02T18:22:54Z
+1.19.7 mini_portile2:~> 2.8.2,racc:~> 1.4|checksum:abe94507c54cb18f872777b16bdca4aad32b1abdc4c52fe843f1c80fbdf992b8,ruby:>= 3.2,created_at:2026-11-02T18:22:56Z

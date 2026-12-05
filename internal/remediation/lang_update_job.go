@@ -63,9 +63,9 @@ func (u *LangUpdater) newJobWithin(m worker.Manager, env *jobEnvironment, inputs
 		Outputs:         worker.OutputNames(m),
 		DeadlineSeconds: deadline, StepTimeoutSeconds: deadline,
 	}
-	if m == worker.ManagerCargo {
-		// A Cargo job names its files by path, each with its role (see
-		// cargoJobFiles), and returns every one of them.
+	if m == worker.ManagerCargo || m == worker.ManagerBundler {
+		// A Cargo or Bundler job names its files by path, each with its role
+		// (see cargoJobFiles), and returns every one of them.
 		job.Inputs, job.Outputs = cargoJobFiles(inputs, roles)
 		return job
 	}
@@ -225,7 +225,7 @@ func (u *LangUpdater) execute(ctx context.Context, job worker.Job, env *jobEnvir
 			upd.Notes = append(upd.Notes, pnpmWarnings(s.Stderr)...)
 		}
 	}
-	return out, jobStatusFailure(out.result)
+	return out, jobStatusFailure(out.result, job.Manager)
 }
 
 // jobLimitFailure defers a job that is over a limit of the job format: the
@@ -252,8 +252,11 @@ func jobLimitFailure(job worker.Job, inputs, replacements map[string][]byte) *up
 		}
 	}
 	maxInputs := worker.MaxInputs
-	if job.Manager == worker.ManagerCargo {
+	switch job.Manager {
+	case worker.ManagerCargo:
 		maxInputs = worker.MaxCargoInputs
+	case worker.ManagerBundler:
+		maxInputs = worker.MaxBundlerInputs
 	}
 	if len(inputs)+len(replacements) > maxInputs {
 		return deferred(ReasonUpdateInputLimit, "the job has %d input files, more than the %d one job takes", len(inputs)+len(replacements), maxInputs)
@@ -362,7 +365,7 @@ func stepSucceeded(s worker.StepResult) bool {
 // Cargo step.
 func expectedOutputs(job worker.Job, op worker.Op) []string {
 	out := worker.RequiredInputNames(job.Manager)
-	if job.Manager == worker.ManagerGradle || job.Manager == worker.ManagerCargo {
+	if job.Manager == worker.ManagerGradle || job.Manager == worker.ManagerCargo || job.Manager == worker.ManagerBundler {
 		out = out[:0]
 		for _, in := range job.Inputs {
 			out = append(out, in.Path)
@@ -452,7 +455,7 @@ func sortedNames(s []string) []string {
 // jobStatusFailure maps a job that did not complete to a failure. A step
 // that left unexpected files or was refused for the age of a release has its
 // own reason; any other failed step is named by its role.
-func jobStatusFailure(res worker.Result) *updateFailure {
+func jobStatusFailure(res worker.Result, manager worker.Manager) *updateFailure {
 	switch res.Status {
 	case worker.StatusCompleted:
 		return nil
@@ -468,7 +471,9 @@ func jobStatusFailure(res worker.Result) *updateFailure {
 	}
 	s := res.Steps[len(res.Steps)-1]
 	detail := fmt.Sprintf("step %s (%s) exited with %d", s.ID, s.Op, s.ExitCode)
-	if tail := lastLines(s.Stderr, 3); tail != "" {
+	// What Bundler printed is not kept: it is the container's own word, and the
+	// Gemfile it ran on was not the project's.
+	if tail := lastLines(s.Stderr, 3); tail != "" && manager != worker.ManagerBundler {
 		detail += ": " + clip(tail, 300)
 	}
 	switch {
@@ -780,8 +785,8 @@ func outputSizeFailure(job worker.Job, inputs map[string][]byte, files map[strin
 	}
 	for path, content := range files {
 		name := path[strings.LastIndex(path, "/")+1:]
-		if job.Manager == worker.ManagerCargo {
-			// A Cargo job's files are named by their paths inside the copy a
+		if job.Manager == worker.ManagerCargo || job.Manager == worker.ManagerBundler {
+			// A Cargo or Bundler job's files are named by their paths inside the copy a
 			// step or the final tree holds.
 			name = strings.TrimPrefix(strings.TrimPrefix(path, worker.FinalDir+"/"), worker.StepsDir+"/")
 			if i := strings.Index(name, "/"); i >= 0 && strings.HasPrefix(path, worker.StepsDir+"/") {

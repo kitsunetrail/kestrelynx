@@ -111,6 +111,8 @@ func testRuntime(m Manager) Runtime {
 		id = "golang1.26"
 	case KindGradle:
 		id = "gradle9.8.2-jdk21"
+	case KindRuby:
+		id = "ruby3.4"
 	case KindRust:
 		// The table holds one Rust row, of the newest stable release, which
 		// the weekly update replaces.
@@ -133,6 +135,9 @@ func testTool(m Manager, version string) *Tool {
 	if m == ManagerUv {
 		t.Format, t.RunWithNode, t.Entry = FormatWheel, false, "uv-"+version+".data/scripts/uv"
 	}
+	if m == ManagerBundler {
+		t.Format, t.RunWithNode, t.Entry = FormatGem, false, BundlerEntry
+	}
 	t.Path = ToolPath(*t)
 	return t
 }
@@ -147,6 +152,8 @@ func testJob(m Manager) Job {
 		j.Tool = testTool(m, "11.28.2")
 	case ManagerUv:
 		j.Tool = testTool(m, "0.13.0")
+	case ManagerBundler:
+		j.Tool = testTool(m, "2.6.9")
 	}
 	return j
 }

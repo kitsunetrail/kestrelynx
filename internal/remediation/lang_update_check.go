@@ -25,7 +25,19 @@ func (r *updateRun) sourceCheck(ctx context.Context, before, after map[string][]
 	r.check = sc
 
 	scan := func(files map[string][]byte) (scanner.FSScan, *updateFailure) {
-		res, err := cfg.Scanner.ScanFS(ctx, files, cfg.Prepared)
+		var res scanner.FSScan
+		var err error
+		if r.it.Manager == ManagerBundler {
+			// Trivy compares gem versions as RubyGems does and, when it cannot
+			// read a requirement, says so in its log and reports no finding. The
+			// log is read, and a scan it warns in is not one to compare.
+			res, err = cfg.Scanner.ScanFSWith(ctx, files, cfg.Prepared, scanner.FSOptions{ReadLog: true})
+			if err == nil && (!res.LogRead || res.Warned) {
+				return res, &updateFailure{category: CategoryNotComparable, reason: ReasonSourceScanIncomplete, detail: "the log of the scan could not be read, or it reported a problem with comparing versions"}
+			}
+		} else {
+			res, err = cfg.Scanner.ScanFS(ctx, files, cfg.Prepared)
+		}
 		switch {
 		case err == nil:
 			return res, nil
@@ -116,6 +128,16 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 			}
 		}
 	}
+	if m == ManagerBundler {
+		// Trivy reads a lockfile without saying when it leaves a gem out; every
+		// gem this program read must be in its result.
+		for i, s := range []scanner.ImageScan{before, after} {
+			if why := bundlerScanGap(r.bundlerLocks[i], s, typ); why != "" {
+				return &updateFailure{category: CategoryNotComparable, reason: ReasonSourceScanIncomplete,
+					detail: fmt.Sprintf("the scan of the %s files does not list %s", [2]string{"original", "updated"}[i], why)}
+			}
+		}
+	}
 	key := func(n string) string {
 		if m.scheme() == schemePEP440 {
 			return normalizePyName(n)
@@ -175,7 +197,24 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 		})
 		return vs
 	}
-	if m == ManagerCargo {
+	if m == ManagerBundler {
+		// A finding of a gem is told apart by the gem, its version and the
+		// vulnerability: a gem moved to a version that has the same
+		// vulnerability is a new finding, as for Cargo.
+		was, now := cargoFindings(before, typ), cargoFindings(after, typ)
+		for k, f := range was {
+			if _, still := now[k]; still {
+				sc.Remaining = append(sc.Remaining, vuln(srcPair{f.Package, f.VulnID}, now[k]))
+			} else {
+				sc.Resolved = append(sc.Resolved, vuln(srcPair{f.Package, f.VulnID}, f))
+			}
+		}
+		for k, f := range now {
+			if _, ok := was[k]; !ok {
+				sc.Introduced = append(sc.Introduced, vuln(srcPair{f.Package, f.VulnID}, f))
+			}
+		}
+	} else if m == ManagerCargo {
 		// Cargo.lock may hold a crate at several versions, one in each series,
 		// and the same vulnerability may be reported for more than one of
 		// them; a finding is told apart by its crate, version and
@@ -379,6 +418,31 @@ func cargoScanGap(l *cargoLock, s scanner.ImageScan, typ string) string {
 	for _, c := range l.crates {
 		if c.registry() && !have[c.name+"@"+c.version] {
 			return c.name + " at " + c.version
+		}
+	}
+	return ""
+}
+
+// bundlerScanGap names a gem of the lockfile (of any of its sources) the scan
+// does not list at its version in the result of Gemfile.lock, "" when it lists
+// them all.
+func bundlerScanGap(l *bundlerLock, s scanner.ImageScan, typ string) string {
+	if l == nil {
+		return ""
+	}
+	have := map[string]bool{}
+	for _, rp := range s.Packages {
+		if rp.Type == typ && rp.Target == bundlerLockName {
+			for _, p := range rp.Packages {
+				have[p.Name+"@"+p.Version] = true
+			}
+		}
+	}
+	for _, src := range append([]*bundlerSource{l.Gem}, l.Sources...) {
+		for _, sp := range src.Specs {
+			if !have[sp.Name+"@"+sp.Version] {
+				return sp.Name + " at " + sp.Version
+			}
 		}
 	}
 	return ""

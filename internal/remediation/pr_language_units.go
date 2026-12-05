@@ -93,6 +93,12 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		return u
 	}
 
+	if it.Manager == ManagerBundler {
+		// The pull request of a Bundler update is not made yet: nothing is
+		// written, and the item stays in the plan with this outcome.
+		return manual(ReasonArtifactsUnusable, "a pull request for an update of %s is not made yet", it.Manager.LockfileName())
+	}
+
 	var lockPaths []string
 	for _, f := range it.Source.Files {
 		if f.Repository != "" {

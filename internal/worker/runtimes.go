@@ -25,24 +25,31 @@ const (
 	// KindRust is the official rust image: one row for the newest stable
 	// release of Rust.
 	KindRust RuntimeKind = "rust"
+	// KindRuby is the official ruby image (slim): one row for each series of
+	// Ruby.
+	KindRuby RuntimeKind = "ruby"
 )
 
 // RuntimeSpec is one row of the runtime table.
 type RuntimeSpec struct {
 	// ID names the runtime in a job ("node24", "python3.13", "golang1.26",
-	// "gradle9.8.2-jdk21", "rust1.100").
+	// "gradle9.8.2-jdk21", "rust1.100", "ruby3.4").
 	ID   string      `json:"id"`
 	Kind RuntimeKind `json:"kind"`
 	// Series is the major version of Node.js and Gradle or the X.Y of Python,
-	// Go and Rust.
+	// Go, Rust and Ruby.
 	Series string `json:"series"`
-	// Version is the exact Node.js, Python, Go, Rust or Gradle version of the pinned
+	// Version is the exact Node.js, Python, Go, Rust, Ruby or Gradle version of the pinned
 	// image, and Pip the version of the pip it carries (Python only). Both are
 	// empty for a runtime that has no image.
 	Version string `json:"version,omitempty"`
 	Pip     string `json:"pip,omitempty"`
 	// JDK is the major version of the JDK a Gradle image carries.
 	JDK string `json:"jdk,omitempty"`
+	// RubyGems is the version of the RubyGems a Ruby image carries, and
+	// GemrcSHA256 the SHA-256 of its system-wide gemrc ("" when it has none).
+	RubyGems    string `json:"rubygems,omitempty"`
+	GemrcSHA256 string `json:"gemrc_sha256,omitempty"`
 	// Image is the repository of the official image on Docker Hub, Tag the
 	// series tag the table is updated from and ExactTag the tag of the exact
 	// version. IndexDigest is the digest of the image index, and Platforms
@@ -170,17 +177,17 @@ type runtimeTableFile struct {
 // runtimeImages is the repository of the official image of each kind on Docker
 // Hub. A row that pins an image names exactly this one.
 var runtimeImages = map[RuntimeKind]string{
-	KindNode: "node", KindPython: "python", KindGolang: "golang", KindGradle: "gradle", KindRust: "rust",
+	KindNode: "node", KindPython: "python", KindGolang: "golang", KindGradle: "gradle", KindRust: "rust", KindRuby: "ruby",
 }
 
 // imageCoverPaths are the paths of an official image that a work container may
 // cover with a tmpfs of its own: the places the images in use leave writable
-// by everyone, the volume the Gradle images declare and the directory of their
-// service manager. A row whose image needs another place covered cannot be run
+// by everyone (the gem directory of the Ruby images among them), the volume
+// the Gradle images declare and the directory of their service manager. A row whose image needs another place covered cannot be run
 // by this build. The program in the container allows a tmpfs at exactly these
 // and at its own directories.
 var imageCoverPaths = []string{
-	TmpDir, "/var/tmp", "/run/lock", "/go",
+	TmpDir, "/var/tmp", "/run/lock", "/go", RubyGemHome,
 	"/home/gradle", "/home/gradle/.gradle", "/var/lib/pebble/default",
 }
 
@@ -286,6 +293,9 @@ func checkRuntimeRow(r RuntimeSpec) error {
 	if r.Kind != KindGradle && r.JDK != "" {
 		return fmt.Errorf("runtime %q: only a Gradle row has a JDK", r.ID)
 	}
+	if r.Kind != KindRuby && (r.RubyGems != "" || r.GemrcSHA256 != "") {
+		return fmt.Errorf("runtime %q: only a Ruby row has a RubyGems version and a gemrc", r.ID)
+	}
 	if r.LTSFrom != "" {
 		if _, err := time.Parse("2006-01-02", r.LTSFrom); err != nil || r.Kind != KindNode {
 			return fmt.Errorf("runtime %q: lts_from %q is not a date of a Node.js series", r.ID, r.LTSFrom)
@@ -295,7 +305,7 @@ func checkRuntimeRow(r RuntimeSpec) error {
 		// A series that is out of support has its dates and nothing of an
 		// image. A Gradle row cannot be written this way: its version is part
 		// of its id.
-		if r.IndexDigest != "" || len(r.Platforms) != 0 || r.Version != "" {
+		if r.IndexDigest != "" || len(r.Platforms) != 0 || r.Version != "" || r.RubyGems != "" || r.GemrcSHA256 != "" {
 			return fmt.Errorf("runtime %q has no image but carries image fields", r.ID)
 		}
 		return nil
@@ -308,6 +318,14 @@ func checkRuntimeRow(r RuntimeSpec) error {
 	}
 	if r.Kind == KindPython && !ValidPythonVersion(r.Pip) {
 		return fmt.Errorf("runtime %q: pip version %q is invalid", r.ID, r.Pip)
+	}
+	if r.Kind == KindRuby {
+		if !ValidRubyGemsVersion(r.RubyGems) {
+			return fmt.Errorf("runtime %q: RubyGems version %q is invalid", r.ID, r.RubyGems)
+		}
+		if r.GemrcSHA256 != "" && !ValidSHA256(r.GemrcSHA256) {
+			return fmt.Errorf("runtime %q: gemrc sha256 %q is invalid", r.ID, r.GemrcSHA256)
+		}
 	}
 	if !digestRe.MatchString(r.IndexDigest) {
 		return fmt.Errorf("runtime %q: index digest %q is invalid", r.ID, r.IndexDigest)
@@ -411,12 +429,14 @@ func (r RuntimeSpec) VersionEnv() string {
 		return "GRADLE_VERSION"
 	case KindRust:
 		return "RUST_VERSION"
+	case KindRuby:
+		return "RUBY_VERSION"
 	}
 	return ""
 }
 
-// Interpreter is the absolute path of the node, python or go executable the
-// official image provides. It is empty for a kind the table does not have, and
+// Interpreter is the absolute path of the node, python, go or ruby executable
+// the official image provides. It is empty for a kind the table does not have, and
 // for Rust, whose cargo and rustc are in a directory that depends on the exact
 // version and the architecture (CargoToolchainBin).
 func (r RuntimeSpec) Interpreter() string {
@@ -429,6 +449,8 @@ func (r RuntimeSpec) Interpreter() string {
 		return "/usr/local/go/bin/go"
 	case KindGradle:
 		return GradleExecutable
+	case KindRuby:
+		return RubyExecutable
 	}
 	return ""
 }
@@ -447,6 +469,8 @@ func (r RuntimeSpec) InterpreterName() string {
 		return "gradle"
 	case KindRust:
 		return "cargo"
+	case KindRuby:
+		return "ruby"
 	}
 	return ""
 }
@@ -457,6 +481,14 @@ const (
 	GradleExecutable = "/opt/gradle/bin/gradle"
 	GradleJavaHome   = "/opt/java/openjdk"
 )
+
+// RubyGemHome is the directory the official ruby image keeps its gems in
+// (GEM_HOME), which the image leaves writable by everyone.
+const RubyGemHome = "/usr/local/bundle"
+
+// RubyExecutable is the ruby of the official ruby image. It is a variable only
+// so that tests of the program can point it at a program they made.
+var RubyExecutable = "/usr/local/bin/ruby"
 
 // EOLDate is the date support for the runtime ends.
 func (r RuntimeSpec) EOLDate() time.Time {
@@ -544,13 +576,15 @@ func (r RuntimeSpec) Label() string {
 		return "Gradle " + r.Version + " on JDK " + r.JDK
 	case KindRust:
 		return "Rust " + r.Series
+	case KindRuby:
+		return "Ruby " + r.Series
 	}
 	return string(r.Kind) + " " + r.Series
 }
 
 // JobRuntime is the Runtime a job for this runtime carries.
 func (r RuntimeSpec) JobRuntime() Runtime {
-	return Runtime{ID: r.ID, Version: r.Version, Pip: r.Pip}
+	return Runtime{ID: r.ID, Version: r.Version, Pip: r.Pip, RubyGems: r.RubyGems, GemrcSHA256: r.GemrcSHA256}
 }
 
 // KindFor is the kind of runtime a manager needs. A manager the protocol does
@@ -567,6 +601,8 @@ func KindFor(m Manager) RuntimeKind {
 		return KindGradle
 	case ManagerCargo:
 		return KindRust
+	case ManagerBundler:
+		return KindRuby
 	}
 	return ""
 }

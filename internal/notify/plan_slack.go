@@ -1633,6 +1633,11 @@ func (b *planBuilder) languageItem(li remediation.LanguageItem) planEntry {
 				why = fmt.Sprintf(b.msg.PlanRuntimeEOL, litMrkdwn(x.Name), litMrkdwn(x.EOL))
 			}
 		}
+		if r := li.Ruby; li.Reason == remediation.ReasonReleaseTooNew && li.Manager == remediation.ManagerBundler && r != nil && r.CooldownDays > 0 {
+			// The wait of a Bundler item is for the cooldown of the project's
+			// Gemfile, in days, not the 72 hours of the chain update.
+			why = fmt.Sprintf(b.msg.PlanRubyCooldown, r.CooldownDays)
+		}
 		// The packages the item's reason does not cover need a decision
 		// whatever the item's state is: they are named after its own lines,
 		// in the same list when those need a decision too.

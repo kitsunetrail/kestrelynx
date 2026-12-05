@@ -487,6 +487,10 @@ func (f *fakeTools) Provide(_ context.Context, req ToolRequest) (ToolArtifact, e
 	if req.Manager == ManagerUv {
 		art.Format, art.RunWithNode, art.Entry = "wheel", false, "uv-"+req.Version+".data/scripts/uv"
 	}
+	if req.Manager == ManagerBundler {
+		// The Bundler gem runs on the ruby of the image.
+		art.Format, art.RunWithNode, art.Entry = "gem", false, "exe/bundle"
+	}
 	if req.Manager == ManagerPnpm && strings.HasPrefix(req.Version, "12.") {
 		// pnpm 12 is an executable, not a script for node.
 		art.RunWithNode, art.Entry = false, "pnpm"

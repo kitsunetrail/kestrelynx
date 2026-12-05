@@ -219,10 +219,15 @@ func replaceFiles(dir, tree string, replacements []worker.Input) error {
 // size or hash. A file that cannot be read is an error.
 func changedSettings(tree string, job *worker.Job) (string, error) {
 	outputs := worker.OutputNames(job.Manager)
-	if job.Manager == worker.ManagerCargo {
+	switch job.Manager {
+	case worker.ManagerCargo:
 		// The files a Cargo job returns are the ones it names, and the program
 		// leaves the main process to compare them with what it sent.
 		outputs = job.Outputs
+	case worker.ManagerBundler:
+		// A Bundler job returns every input it names, but Bundler may rewrite
+		// the lockfile alone; any other changed input is refused here.
+		outputs = []string{bundlerLockName}
 	}
 	for _, in := range job.Inputs {
 		if contains(outputs, in.Path) {

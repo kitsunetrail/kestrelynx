@@ -73,6 +73,7 @@ var planReasonTexts = map[string]struct{ en, ja string }{
 	"gem_fix_not_found":                  {"no fix was found among the versions checked", "調べた範囲で修正版が見つからない"},
 	"gem_fix_search_incomplete":          {"the search for a fixed version could not be finished", "修正版を調べ切れなかった"},
 	"gem_release_unverifiable":           {"the original release could not be confirmed on rubygems.org", "元の配布物を rubygems.org で確かめられない"},
+	"gem_ruby_requirement_unmet":         {"the Ruby or RubyGems version does not meet what a version the update brings in requires", "Ruby または RubyGems の版が、更新で入る版の要求を満たさない"},
 	"ruby_runtime_unavailable":           {"the runtime table has no Ruby runtime for the series the project uses", "プロジェクトの Ruby の系列の実行環境が、実行環境の一覧にない"},
 	"newer_series_tag_list_incomplete":   {"the whole tag list, which newer series are chosen from, could not be read to the end", "新しい系列を選ぶためのタグ一覧の全体を最後まで取得できなかった"},
 	"newer_series_reserved":              {"checking newer series stopped to leave time and registry requests to pull requests", "PR の処理の分の時間とレジストリへの要求を残すため、新しい系列の確認を止めた"},

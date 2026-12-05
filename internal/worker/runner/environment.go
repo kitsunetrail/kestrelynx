@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -47,6 +48,9 @@ type EnvironmentConfig struct {
 	ArchiveUID uint32
 	// VersionTimeout bounds each of the version checks.
 	VersionTimeout time.Duration
+	// Stat reads the directories of a Ruby runtime's default gems; nil means
+	// os.Stat.
+	Stat func(string) (fs.FileInfo, error)
 	// JavaHome is where a Gradle runtime has its JDK; empty means the place in
 	// the official image.
 	JavaHome string
@@ -146,7 +150,16 @@ func (c *Config) prepareEnvironment(job *worker.Job) error {
 		return nil
 	}
 	interp := env.interpreter(spec)
-	if err := c.checkRuntime(spec, job, interp, timeout); err != nil {
+	if spec.Kind == worker.KindRuby {
+		// The directories the children use are made first: the checks run
+		// ruby with them.
+		if err := c.prepareRubyDirs(); err != nil {
+			return &environmentError{err}
+		}
+		if err := c.checkRuby(spec, job, interp, timeout); err != nil {
+			return &environmentError{err}
+		}
+	} else if err := c.checkRuntime(spec, job, interp, timeout); err != nil {
 		return &environmentError{err}
 	}
 	if err := os.MkdirAll(c.BinDir, 0o755); err != nil {
@@ -303,11 +316,23 @@ func (c *Config) installTool(job *worker.Job, timeout time.Duration) error {
 		err = unpackNpmTgz(path, root, t.Entry, limits)
 	case worker.FormatWheel:
 		err = unpackWheel(path, root, t.Entry, limits)
+	case worker.FormatGem:
+		// The command line of a Bundler step looks for the gem in one place.
+		if root != filepath.Clean(worker.BundlerDir) {
+			return fmt.Errorf("tool %s: the gem is unpacked into %s, the commands look for it in %s", t.Name, root, worker.BundlerDir)
+		}
+		err = unpackGem(path, root, t.Entry, limits)
 	default:
 		err = fmt.Errorf("unknown format %q", t.Format)
 	}
 	if err != nil {
 		return fmt.Errorf("tool %s: unpack: %w", t.Name, err)
+	}
+	if t.Format == worker.FormatGem {
+		// Bundler is started by the ruby of the image with the files of the
+		// gem, never by name; what it reports is checked with a script of
+		// this program.
+		return c.checkBundler(job, root, timeout)
 	}
 	if err := os.Symlink(filepath.Join(root, filepath.FromSlash(t.Entry)), filepath.Join(c.BinDir, string(t.Name))); err != nil {
 		return fmt.Errorf("tool %s: link its entry: %w", t.Name, err)

@@ -32,6 +32,12 @@ func ToolSpecFileNames(m DependencyManager) []string {
 		return []string{nodeVersionFileName, nvmrcFileName}
 	case ManagerUv:
 		return []string{pythonVersionFileName, pythonVersionsFileName}
+	case ManagerBundler:
+		// The runtime of a Bundler update follows from the Ruby version of
+		// Gemfile.lock or .ruby-version, which the plan reads (see
+		// bundlerToolSpec), and Bundler from BUNDLED WITH; no file declares them
+		// for the update to read here.
+		return nil
 	}
 	return nil
 }
@@ -74,6 +80,9 @@ type ToolSpec struct {
 	// SpecHash is the hash the project declared with the version, written
 	// "<algorithm>.<hex>", or "".
 	SpecHash string
+	// ExpectSHA256 is the sha256 the tool's file must have, which only a
+	// Bundler update sets (the checksum of the index row it checked).
+	ExpectSHA256 string
 	// Requested are the ids of the runtimes of the table that every
 	// declaration about the language allows, lowest first; with no such
 	// declaration it is empty.
@@ -119,6 +128,11 @@ func ResolveToolSpec(in ToolSpecInput) (ToolSpec, *UnsupportedError) {
 		// pip's version is the one the Python image carries and declares
 		// nothing of its own.
 		return ToolSpec{Manager: ManagerPip, Runtime: defaultPythonRuntime}, nil
+	case ManagerBundler:
+		// Bundler is the release that wrote Gemfile.lock, with no hash declared
+		// for it, and runs on the Ruby of the image; it needs no Node.js. The
+		// update chooses both from Gemfile.lock (bundlerToolSpec).
+		return ToolSpec{}, unsupported(ReasonManagerSpecUnsupported, "the Bundler release of an update is the one that wrote Gemfile.lock, and is not read from declarations")
 	}
 	return ToolSpec{}, unsupported(ReasonManagerSpecUnsupported, "%s has no tool declarations that are read", in.Manager)
 }
@@ -145,6 +159,10 @@ func RequestedRuntimes(in ToolSpecInput) ([]string, *UnsupportedError) {
 			return nil, err
 		}
 		return pythonSeriesOf(d), nil
+	case ManagerBundler:
+		// The Ruby series of a Bundler project is chosen from its Ruby version
+		// (rubyRuntimeFor).
+		return nil, nil
 	}
 	return nil, nil
 }

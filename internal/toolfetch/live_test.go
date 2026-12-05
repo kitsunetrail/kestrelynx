@@ -53,6 +53,13 @@ func TestLiveRegistries(t *testing.T) {
 		{name: "pnpm 12 arm64", req: Request{Manager: ManagerPnpm, Version: "12.11.2", Platform: PlatformArm64, NodeVersion: node}},
 		{name: "uv amd64", req: Request{Manager: ManagerUv, Version: DefaultVersion(ManagerUv, "python3.13"), Platform: PlatformAmd64}},
 		{name: "uv arm64", req: Request{Manager: ManagerUv, Version: DefaultVersion(ManagerUv, "python3.13"), Platform: PlatformArm64}},
+		// The gems come from rubygems.org itself, with no redirect to another
+		// host (a redirect would be refused here), and the index lists their
+		// sha256 and the time they were created.
+		{name: "bundler 2.5.23", req: Request{Manager: ManagerBundler, Version: "2.5.23", Platform: PlatformAmd64, ExpectSHA256: "83d52433862a6076268d51d5c879e4467365db0bf376cd89aefb1661baf18618"}},
+		{name: "bundler 2.6.9", req: Request{Manager: ManagerBundler, Version: "2.6.9", Platform: PlatformAmd64, ExpectSHA256: "a25675ffbd055ae1186766cc1e120b4cf62588e88abb59b99c57e22b1c55c9eb"}},
+		{name: "bundler 4.0.24", req: Request{Manager: ManagerBundler, Version: "4.0.24", Platform: PlatformAmd64, ExpectSHA256: "16ca64e20816a0cf151a948fb141d788602996d2b4d73577b74388fe84fa98bc"}},
+		{name: "bundler 4.1.1", req: Request{Manager: ManagerBundler, Version: "4.1.1", Platform: PlatformArm64, ExpectSHA256: "7a76aebebc2e476cbc1e11314200d7fe83c7398d6930f1d048e4d3dd2d0e93e3"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

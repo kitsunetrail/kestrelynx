@@ -23,6 +23,7 @@ import (
 // Limits on what is read from and fetched from the registries.
 const (
 	maxVersionDoc  = 2 << 20  // a version's document, after decompression
+	maxIndexDoc    = 8 << 20  // a compact index document of a gem, as served
 	maxPackument   = 32 << 20 // a full packument, after decompression
 	maxArtifact    = 64 << 20 // a file as downloaded
 	maxExpanded    = 160 << 20
@@ -48,6 +49,15 @@ type netPolicy struct {
 }
 
 var defaultNetPolicy = netPolicy{hosts: allowedHosts, port: "443"}
+
+// The addresses of the bundler gem have policies of their own, so that
+// rubygems.org is no host for npm, pnpm or uv and the registries of those are
+// none for bundler: the compact index is one fixed address that is never
+// redirected, and the gem file is served by rubygems.org itself.
+var (
+	gemIndexPolicy = netPolicy{hosts: map[string]bool{"index.rubygems.org": true}, port: "443"}
+	gemFilePolicy  = netPolicy{hosts: map[string]bool{"rubygems.org": true}, port: "443"}
+)
 
 // check refuses an address that is not HTTPS on the allowed port of an
 // allowed host, or that carries credentials.
@@ -89,16 +99,25 @@ func redact(u *url.URL) string {
 type fetcher struct {
 	client *http.Client
 	policy netPolicy
+	// noRedirect makes a redirect an error, whatever it points at.
+	noRedirect bool
 }
 
 func newFetcher(rt http.RoundTripper, p netPolicy) *fetcher {
+	return newFetcherOpt(rt, p, false)
+}
+
+func newFetcherOpt(rt http.RoundTripper, p netPolicy, noRedirect bool) *fetcher {
 	if rt == nil {
 		rt = http.DefaultTransport
 	}
-	f := &fetcher{policy: p}
+	f := &fetcher{policy: p, noRedirect: noRedirect}
 	f.client = &http.Client{
 		Transport: rt,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if f.noRedirect {
+				return refuse("%s redirects to %s", redact(via[0].URL), redact(req.URL))
+			}
 			if len(via) > maxRedirects {
 				return refuse("more than %d redirects", maxRedirects)
 			}
@@ -153,6 +172,25 @@ func (f *fetcher) open(ctx context.Context, rawURL string, timeout time.Duration
 		return nil, nil, &httpStatusError{status: resp.StatusCode, url: redact(u)}
 	}
 	return resp, cancel, nil
+}
+
+// getText reads a text document of at most limit bytes, as the server sends it
+// (the compact index of a gem is one line for each of its releases).
+func (f *fetcher) getText(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
+	resp, cancel, err := f.open(ctx, rawURL, metadataTimeout, true)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errTooLarge
+	}
+	return data, nil
 }
 
 // getJSON reads a JSON document of at most limit bytes after decompression.

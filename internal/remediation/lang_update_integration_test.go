@@ -427,6 +427,18 @@ func TestIntegrationLangUpdate(t *testing.T) {
 			}
 		})
 	}
+	// Bundler: one update of a single gem, in each Ruby runtime of the table
+	// that is in support, with the real compact index and the real Bundler.
+	for _, r := range worker.Runtimes() {
+		if r.Kind != worker.KindRuby || !r.HasImage() || r.EndOfLife(now) {
+			continue
+		}
+		t.Run("bundler_"+r.ID, func(t *testing.T) {
+			if got := itBundlerUpdate(t, e, r); !t.Failed() {
+				ran[got.Update.Runtime.ID] = true
+			}
+		})
+	}
 	// Every runtime of the table that is in support and has an image has to
 	// have run and passed here; one that did not fails the test (and so the
 	// table update), whatever the reason.

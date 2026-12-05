@@ -122,8 +122,10 @@ func (r *updateRun) lockPython() string {
 type RuntimeRecord struct {
 	ID      string `json:"id"`
 	Version string `json:"version"`
-	// Pip is the version of pip the Python image carries.
-	Pip string `json:"pip,omitempty"`
+	// Pip is the version of pip the Python image carries, and RubyGems the
+	// version of the RubyGems a Ruby image carries.
+	Pip      string `json:"pip,omitempty"`
+	RubyGems string `json:"rubygems,omitempty"`
 	// Image is the pinned reference (repository and index digest) and
 	// Platform the digest of the manifest for the platform the job ran on.
 	Image    string `json:"image,omitempty"`
@@ -203,24 +205,29 @@ func (u *LangUpdater) prepareJob(ctx context.Context, m worker.Manager, ts ToolS
 	}
 	env := &jobEnvironment{runtime: spec.JobRuntime(), spec: spec}
 	env.rtRec = &RuntimeRecord{
-		ID: spec.ID, Version: spec.Version, Pip: spec.Pip, Image: spec.ImageRef(),
+		ID: spec.ID, Version: spec.Version, Pip: spec.Pip, RubyGems: spec.RubyGems, Image: spec.ImageRef(),
 		Platform: u.cfg.Platform, Digest: spec.Platforms[u.cfg.Platform], Support: spec.Support, EOL: spec.EOL,
 		Basis: ts.RuntimeBasis, Declared: ts.RuntimeDeclared, Excluded: ts.RuntimeExcluded, EnginesFloor: ts.NodeFloor,
 	}
 	if worker.RunsFromImage(m) {
 		return env, nil
 	}
-	if u.cfg.Tools == nil || u.cfg.DefaultToolVersion == nil {
+	// Bundler is the release the lockfile names and has no default, so it
+	// alone is run without a function of default versions.
+	if u.cfg.Tools == nil || (u.cfg.DefaultToolVersion == nil && m != worker.ManagerBundler) {
 		return nil, failedFailure(ReasonUpdateInputInvalid, "no package manager provider is configured")
 	}
 	version, source := ts.ToolVersion, ts.ToolSource
 	if version == "" {
+		if u.cfg.DefaultToolVersion == nil {
+			return nil, failedFailure(ReasonUpdateInputInvalid, "no package manager provider is configured")
+		}
 		version, source = u.cfg.DefaultToolVersion(DependencyManager(m), spec.ID), toolSourceDefault
 	}
 	if version == "" {
 		return nil, failedFailure(ReasonUpdateInputInvalid, "no default version of %s is set for %s", m, spec.ID)
 	}
-	req := ToolRequest{Manager: DependencyManager(m), Version: version, Platform: u.cfg.Platform, SpecHash: ts.SpecHash}
+	req := ToolRequest{Manager: DependencyManager(m), Version: version, Platform: u.cfg.Platform, SpecHash: ts.SpecHash, ExpectSHA256: ts.ExpectSHA256}
 	if spec.Kind == worker.KindNode {
 		req.NodeVersion = spec.Version
 	}

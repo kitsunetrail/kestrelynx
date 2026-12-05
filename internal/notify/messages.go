@@ -627,6 +627,7 @@ type messages struct {
 	PlanRebuildRuntime           string // "%[1]s has %[2]s %[3]s now; ... %[5]d of the %[6]d findings of %[2]s %[4]s are expected to disappear ..." (base ref, runtime, base version, installed version, disappearing, total)
 	PlanRuntimeEOL               string // "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating" (runtime name, date)
 	PlanRuntimeEOLNoDate         string // the same for a runtime the table has no date for (runtime name)
+	PlanRubyCooldown             string // "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets" (days)
 
 	// Conditions that stop pull request writes.
 	PlanPRProblemLine       string // "⚠️ Pull request writes are stopped: %s" (the joined reasons)
@@ -1151,6 +1152,7 @@ var enMessages = messages{
 	PlanRebuildRuntime:           "%[2]s in the current %[1]s is %[3]s; if the rebuild takes over this version, %[5]d of the %[6]d findings of the detected %[2]s %[4]s are expected to disappear (the rebuilt image is not checked)",
 	PlanRuntimeEOL:               "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating",
 	PlanRuntimeEOLNoDate:         "%[1]s is past the end of its support; upgrade the runtime before updating",
+	PlanRubyCooldown:             "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets",
 
 	PlanPRProblemLine:       "⚠️ Pull request writes are stopped: %s",
 	PlanPRProblemJoin:       "; ",
@@ -1671,6 +1673,7 @@ var jaMessages = messages{
 	PlanRebuildRuntime:           "現在の %[1]s の %[2]s は %[3]s。この版を引き継げば、検出中の %[2]s %[4]s の %[6]d 件のうち %[5]d 件は出なくなる見込み(再ビルド後のイメージは未確認)",
 	PlanRuntimeEOL:               "%[1]s は %[2]s にサポート終了。実行環境を上げてから更新してください",
 	PlanRuntimeEOLNoDate:         "%[1]s はサポート終了。実行環境を上げてから更新してください",
+	PlanRubyCooldown:             "更新で入る版の公開から、Gemfile の cooldown の %d 日が経っていない",
 
 	PlanPRProblemLine:       "⚠️ Pull Requestの作成を停止中: %s",
 	PlanPRProblemJoin:       "、",

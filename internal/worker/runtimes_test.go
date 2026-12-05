@@ -64,6 +64,13 @@ func TestRuntimeTableIsConsistent(t *testing.T) {
 				!r.VolumesEmpty || len(r.Volumes) != 0 {
 				t.Errorf("%s: %+v", r.ID, r)
 			}
+		case KindRuby:
+			if r.VersionEnv() != "RUBY_VERSION" || r.Interpreter() != "/usr/local/bin/ruby" || r.InterpreterName() != "ruby" || r.Pip != "" ||
+				r.Image != "ruby" || r.Label() != "Ruby "+r.Series || r.Tag != r.Series+"-slim-trixie" || r.ExactTag != r.Version+"-slim-trixie" ||
+				!r.VolumesEmpty || len(r.Volumes) != 0 || !slices.Contains(r.CoveredPaths, RubyGemHome) ||
+				!ValidRubyGemsVersion(r.RubyGems) || (r.GemrcSHA256 != "" && !ValidSHA256(r.GemrcSHA256)) {
+				t.Errorf("%s: %+v", r.ID, r)
+			}
 		default:
 			t.Errorf("%s: unexpected kind %q", r.ID, r.Kind)
 		}
@@ -120,7 +127,7 @@ func TestParseRuntimesRejects(t *testing.T) {
 	for name, bad := range map[string]string{
 		"schema":     strings.Replace(good, `"schema":1`, `"schema":2`, 1),
 		"id":         strings.Replace(good, `"id":"node20"`, `"id":"node21"`, 1),
-		"kind":       strings.Replace(good, `"kind":"node"`, `"kind":"ruby"`, 1),
+		"kind":       strings.Replace(good, `"kind":"node"`, `"kind":"php"`, 1),
 		"eol":        strings.Replace(good, `2026-04-30`, `soon`, 1),
 		"no digests": strings.Replace(good, `"series":"20"`, `"series":"20","image":"node","version":"20.1.0"`, 1),
 		"lts_from":   strings.Replace(good, `"eol":"2026-04-30"`, `"eol":"2026-04-30","lts_from":"later"`, 1),
@@ -285,7 +292,7 @@ func TestLongTermSupportAndTheDefaultNodeRuntime(t *testing.T) {
 func TestManagerKinds(t *testing.T) {
 	for m, want := range map[Manager]RuntimeKind{
 		ManagerNpm: KindNode, ManagerPnpm: KindNode, ManagerUv: KindPython, ManagerPip: KindPython, ManagerGo: KindGolang,
-		ManagerGradle: KindGradle, ManagerCargo: KindRust,
+		ManagerGradle: KindGradle, ManagerCargo: KindRust, ManagerBundler: KindRuby,
 	} {
 		if got := KindFor(m); got != want {
 			t.Errorf("KindFor(%s) = %q, want %q", m, got, want)
@@ -296,7 +303,7 @@ func TestManagerKinds(t *testing.T) {
 	}
 	// A manager the protocol does not have is no kind at all, and no row of
 	// the table is of that kind.
-	for _, m := range []Manager{"", "bundler", "yarn", "Go", "GO", "Cargo"} {
+	for _, m := range []Manager{"", "composer", "yarn", "Go", "GO", "Cargo", "Bundler"} {
 		if k := KindFor(m); k != "" {
 			t.Errorf("KindFor(%q) = %q", m, k)
 		}
@@ -312,11 +319,84 @@ func TestManagerKinds(t *testing.T) {
 }
 
 func TestRuntimeSpecOfAnUnknownKindHasNothing(t *testing.T) {
-	r := RuntimeSpec{ID: "ruby3.4", Kind: "ruby", Series: "3.4"}
+	r := RuntimeSpec{ID: "php8.4", Kind: "php", Series: "8.4"}
 	if r.VersionEnv() != "" || r.Interpreter() != "" || r.InterpreterName() != "" {
 		t.Errorf("%q %q %q", r.VersionEnv(), r.Interpreter(), r.InterpreterName())
 	}
-	if got := r.Label(); got != "ruby 3.4" {
+	if got := r.Label(); got != "php 8.4" {
 		t.Errorf("label %q", got)
+	}
+}
+
+// rubyRow is the row of a Ruby series that pins an image.
+func rubyRow() RuntimeSpec {
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	return RuntimeSpec{
+		ID: "ruby3.4", Kind: KindRuby, Series: "3.4", Version: "3.4.13", RubyGems: "3.6.9", GemrcSHA256: digest("a")[7:],
+		Image: "ruby", Tag: "3.4-slim-trixie", ExactTag: "3.4.13-slim-trixie", IndexDigest: digest("b"),
+		Platforms:    map[string]string{"linux/amd64": digest("c"), "linux/arm64": digest("d")},
+		CoveredPaths: []string{"/tmp", "/var/tmp", "/run/lock", RubyGemHome}, VolumesEmpty: true,
+		Support: "supported", EOL: "2028-03-31", Checked: "2026-12-05",
+	}
+}
+
+func TestCheckRuntimeRowRuby(t *testing.T) {
+	if err := checkRuntimeRow(rubyRow()); err != nil {
+		t.Fatal(err)
+	}
+	noGemrc := rubyRow()
+	noGemrc.GemrcSHA256 = ""
+	if err := checkRuntimeRow(noGemrc); err != nil {
+		t.Errorf("a row of an image without a gemrc: %v", err)
+	}
+	for name, mod := range map[string]func(*RuntimeSpec){
+		"no rubygems":               func(r *RuntimeSpec) { r.RubyGems = "" },
+		"rubygems not a version":    func(r *RuntimeSpec) { r.RubyGems = "3.6" },
+		"rubygems with suffix":      func(r *RuntimeSpec) { r.RubyGems = "3.6.9.dev" },
+		"gemrc too short":           func(r *RuntimeSpec) { r.GemrcSHA256 = "abc" },
+		"gemrc upper case":          func(r *RuntimeSpec) { r.GemrcSHA256 = strings.ToUpper(r.GemrcSHA256) },
+		"gemrc not hex":             func(r *RuntimeSpec) { r.GemrcSHA256 = strings.Repeat("g", 64) },
+		"other image":               func(r *RuntimeSpec) { r.Image = "node" },
+		"version of another series": func(r *RuntimeSpec) { r.Version = "3.3.14" },
+		"pip":                       func(r *RuntimeSpec) { r.Pip = "24.0" },
+	} {
+		r := rubyRow()
+		mod(&r)
+		if err := checkRuntimeRow(r); err == nil && name != "pip" {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// A row without an image carries neither of the two fields; and no other
+	// kind carries them.
+	gone := RuntimeSpec{ID: "ruby3.2", Kind: KindRuby, Series: "3.2", Support: "end_of_life", EOL: "2026-03-31", Checked: "2026-12-05"}
+	if err := checkRuntimeRow(gone); err != nil {
+		t.Errorf("a series out of support: %v", err)
+	}
+	for _, f := range []func(*RuntimeSpec){func(r *RuntimeSpec) { r.RubyGems = "3.6.9" }, func(r *RuntimeSpec) { r.GemrcSHA256 = strings.Repeat("a", 64) }} {
+		r := gone
+		f(&r)
+		if err := checkRuntimeRow(r); err == nil {
+			t.Errorf("a row without an image carrying %+v accepted", r)
+		}
+	}
+	node := RuntimeSpec{ID: "node24", Kind: KindNode, Series: "24", Support: "lts", EOL: "2028-04-30", Checked: "2026-12-05", RubyGems: "3.6.9"}
+	if err := checkRuntimeRow(node); err == nil {
+		t.Error("a Node.js row with a RubyGems version accepted")
+	}
+}
+
+func TestRubyRuntimeJob(t *testing.T) {
+	r := rubyRow()
+	if got := r.JobRuntime(); got != (Runtime{ID: "ruby3.4", Version: "3.4.13", RubyGems: "3.6.9", GemrcSHA256: r.GemrcSHA256}) {
+		t.Errorf("job runtime %+v", got)
+	}
+	if got := RubyDefaultGemDir("3.4"); got != "/usr/local/lib/ruby/gems/3.4.0" {
+		t.Errorf("default gem dir %q", got)
+	}
+	if got := RubyDefaultGemDir("4.0"); got != "/usr/local/lib/ruby/gems/4.0.0" {
+		t.Errorf("default gem dir %q", got)
+	}
+	if !slices.Contains(ImageCoverPaths(), RubyGemHome) {
+		t.Error("the gem directory of the ruby image is not one a container covers")
 	}
 }

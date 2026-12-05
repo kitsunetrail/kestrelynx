@@ -16,9 +16,12 @@ import (
 // run reads the unit's files and carries out the update of its manager.
 func (r *updateRun) run(ctx context.Context) *updateFailure {
 	if r.it.Manager == ManagerBundler {
-		// The targets are chosen (see rubySelectTargets); the update of
-		// Gemfile.lock itself is not made yet.
-		return failedFailure(ReasonUpdateInputInvalid, "bundler updates are not supported yet: the target versions were chosen, but the update of Gemfile.lock is not made")
+		// A Bundler project's Gemfile.lock is read again from the blob the plan
+		// recorded, and a work container only updates it, with a Gemfile this
+		// program wrote from it.
+		out := r.runBundlerUpdate(ctx)
+		r.upd.Notes = uniqueSorted(r.upd.Notes)
+		return out
 	}
 	if r.it.Manager == ManagerMaven {
 		// A Maven reactor is read, edited and checked by this program alone.

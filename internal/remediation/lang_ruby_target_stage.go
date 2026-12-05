@@ -73,9 +73,8 @@ func (r *rubyRun) info(ctx context.Context, idx GemIndex, name string) ([]GemInd
 }
 
 // runBundler is the update of a Bundler item. It chooses the version each
-// gem is to be taken to (see rubySelectTargets) and then stops: the update of
-// Gemfile.lock itself is not made, so an item with a target ends as a failure
-// that says so.
+// gem is to be taken to (see rubySelectTargets) and then updates Gemfile.lock to
+// them (see runBundlerUpdate).
 func (u *LangUpdater) runBundler(ctx context.Context, it *LanguageItem, n int) {
 	run := newRubyRun()
 	var upd []int
@@ -86,13 +85,7 @@ func (u *LangUpdater) runBundler(ctx context.Context, it *LanguageItem, n int) {
 	}
 	if fail := u.rubySelectTargets(ctx, it, run); fail != nil {
 		fail.apply(it, upd)
-		if w := fail.wait; w != nil {
-			// The item is put off until its youngest version is old enough;
-			// the wait is kept with the pass's other waits.
-			retry := w.RetryAfter
-			it.RetryAfter = &retry
-			it.waitIntent = &langWaitIntent{Kind: w.Kind, RetryAfter: w.RetryAfter}
-		}
+		applyBundlerWait(it, fail)
 		return
 	}
 	if it.Count(ActionUpdate) == 0 {
@@ -107,7 +100,23 @@ func (u *LangUpdater) runBundler(ctx context.Context, it *LanguageItem, n int) {
 	}
 	res := &updateRun{u: u, it: it, n: n, set: set, full: set, upd: &LanguageUpdate{}, ruby: run}
 	if fail := res.run(ctx); fail != nil {
+		it.Update = res.upd
+		it.SourceCheck = res.check
 		fail.apply(it, set.idx)
+		applyBundlerWait(it, fail)
+		return
+	}
+	res.succeed()
+}
+
+// applyBundlerWait records a wait the failure carries: the item is put off
+// until its youngest version is old enough, and the wait is kept with the
+// pass's other waits.
+func applyBundlerWait(it *LanguageItem, fail *updateFailure) {
+	if w := fail.wait; w != nil {
+		retry := w.RetryAfter
+		it.RetryAfter = &retry
+		it.waitIntent = &langWaitIntent{Kind: w.Kind, RetryAfter: w.RetryAfter}
 	}
 }
 
@@ -146,14 +155,11 @@ func (u *LangUpdater) rubySelectTargets(ctx context.Context, it *LanguageItem, r
 		}
 		return manualFailure(ReasonUnparsableSource, "%v", err)
 	}
-	var rubygems string
-	ok := false
-	if cfg.RubyRuntime != nil {
-		rubygems, ok = cfg.RubyRuntime(it.Ruby.RubyVersion)
-	}
+	rt, ok := rubyRuntimeFor(it.Ruby.RubyVersion)
 	if !ok {
 		return manualFailure(ReasonRubyRuntimeUnavailable, "the runtime table has no Ruby runtime for %s, the series of Ruby %s", rubySeries(it.Ruby.RubyVersion), it.Ruby.RubyVersion)
 	}
+	rubygems := rt.RubyGems
 
 	pkgs := append([]LanguagePackage(nil), it.Packages...)
 	var inputs []gemTargetInput

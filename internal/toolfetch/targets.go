@@ -12,12 +12,16 @@ const (
 	ManagerNpm  Manager = "npm"
 	ManagerPnpm Manager = "pnpm"
 	ManagerUv   Manager = "uv"
+	// ManagerBundler is the bundler gem of rubygems.org, which runs on the
+	// ruby of the work image and needs no Node.js version.
+	ManagerBundler Manager = "bundler"
 )
 
 // Archive formats of the files handed out.
 const (
 	FormatNpmTgz = "npm-tgz"
 	FormatWheel  = "wheel"
+	FormatGem    = "gem"
 )
 
 // Platforms the files are fetched for.
@@ -116,7 +120,7 @@ type target struct {
 
 // source names one file in a registry.
 type source struct {
-	registry string // "npm" or "pypi"
+	registry string // "npm", "pypi" or "rubygems"
 	name     string // package name
 	// filePick selects the PyPI file by platform; unused for npm.
 	platform string
@@ -175,6 +179,11 @@ func resolve(req Request) (target, *Error) {
 		t.main = source{registry: "pypi", name: "uv", platform: req.Platform}
 		t.format = FormatWheel
 		t.entry = fmt.Sprintf("uv-%s.data/scripts/uv", req.Version)
+	case ManagerBundler:
+		// The release of the bundler gem the lockfile names (BUNDLED WITH),
+		// run by the ruby of the job's image.
+		t.main = source{registry: "rubygems", name: "bundler"}
+		t.format, t.entry = FormatGem, "exe/bundle"
 	default:
 		return t, manual(CodeVersionUnsupported, "manager %q is not fetched", req.Manager)
 	}

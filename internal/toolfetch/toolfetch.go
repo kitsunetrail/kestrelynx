@@ -1,5 +1,5 @@
-// Package toolfetch fetches the package managers (npm, pnpm, uv) that update
-// jobs run, checks them against the registry and the project's declaration,
+// Package toolfetch fetches the package managers (npm, pnpm, uv, and the
+// bundler gem) that update jobs run, checks them against the registry and the project's declaration,
 // and keeps them in a content-addressed cache. It never unpacks an archive:
 // the file it hands out is the registry's, unchanged.
 package toolfetch
@@ -32,11 +32,17 @@ type Request struct {
 	Manager  Manager
 	Version  string // exact version
 	Platform string // PlatformAmd64 or PlatformArm64
-	// NodeVersion is the exact Node.js version the job runs on; "" for uv.
+	// NodeVersion is the exact Node.js version the job runs on; "" for uv and
+	// bundler, which take none.
 	NodeVersion string
 	// SpecHash is the hash the project declared with the version, written
 	// "<algorithm>.<hex>", or "".
 	SpecHash string
+	// ExpectSHA256 is the sha256 (lowercase hex) the file must have. bundler
+	// requires it: it must be the checksum the compact index lists and the
+	// sha256 of the file, on a fetch and on a cache hit. Every other manager
+	// leaves it empty.
+	ExpectSHA256 string
 }
 
 // Wrapper describes the second file fetched for pnpm 12, the package that a
@@ -52,7 +58,7 @@ type Wrapper struct {
 type Artifact struct {
 	Manager Manager
 	Version string
-	Format  string // FormatNpmTgz or FormatWheel
+	Format  string // FormatNpmTgz, FormatWheel or FormatGem
 	Path    string // absolute path of the cached file
 	Size    int64
 	SHA256  string // hex
@@ -100,6 +106,14 @@ type Provider struct {
 	now     func() time.Time
 	npmBase string
 	pypi    string
+	// gemsIndex is the compact index of rubygems.org and gems the address its
+	// gem files are served from.
+	gemsIndex string
+	gems      string
+	// gemIndexNet fetches the compact index and never follows a redirect;
+	// gemFileNet fetches the gem file.
+	gemIndexNet *fetcher
+	gemFileNet  *fetcher
 	// reserve is the room kept for one file whose size is not known before
 	// it is downloaded.
 	reserve int64
@@ -135,15 +149,19 @@ func New(cfg Config) (*Provider, error) {
 		return nil, fmt.Errorf("toolfetch: %w", err)
 	}
 	return &Provider{
-		cache:     c,
-		net:       newFetcher(cfg.Transport, defaultNetPolicy),
-		minAge:    cfg.MinReleaseAge,
-		now:       cfg.Now,
-		npmBase:   "https://registry.npmjs.org",
-		pypi:      "https://pypi.org",
-		reserve:   maxArtifact,
-		keyLocks:  map[string]*sync.Mutex{},
-		cycleTime: cycleTime,
+		cache:       c,
+		net:         newFetcher(cfg.Transport, defaultNetPolicy),
+		minAge:      cfg.MinReleaseAge,
+		now:         cfg.Now,
+		npmBase:     "https://registry.npmjs.org",
+		pypi:        "https://pypi.org",
+		gemIndexNet: newFetcherOpt(cfg.Transport, gemIndexPolicy, true),
+		gemFileNet:  newFetcher(cfg.Transport, gemFilePolicy),
+		gemsIndex:   "https://index.rubygems.org",
+		gems:        "https://rubygems.org",
+		reserve:     maxArtifact,
+		keyLocks:    map[string]*sync.Mutex{},
+		cycleTime:   cycleTime,
 	}, nil
 }
 
@@ -213,17 +231,24 @@ func (p *Provider) provide(ctx context.Context, req Request) (Artifact, *Error) 
 	if e != nil {
 		return Artifact{}, e
 	}
-	if algo != "" && t.manager == ManagerUv {
-		return Artifact{}, manual(CodeHashUnsupported, "uv takes no declared hash")
+	if algo != "" && (t.manager == ManagerUv || t.manager == ManagerBundler) {
+		return Artifact{}, manual(CodeHashUnsupported, "%s takes no declared hash", t.manager)
+	}
+	if t.manager == ManagerBundler {
+		if !sha256Hex(req.ExpectSHA256) {
+			return Artifact{}, manual(CodeHashUnsupported, "bundler needs the expected sha256 as 64 lowercase hex digits")
+		}
+	} else if req.ExpectSHA256 != "" {
+		return Artifact{}, manual(CodeHashUnsupported, "%s takes no expected sha256", t.manager)
 	}
 	var node version
-	if t.manager != ManagerUv {
+	if t.manager == ManagerNpm || t.manager == ManagerPnpm {
 		var ok bool
 		if node, ok = parseExact(req.NodeVersion); !ok {
 			return Artifact{}, manual(CodeVersionUnsupported, "the Node.js version %q is not an exact version", req.NodeVersion)
 		}
 	}
-	in := input{t: t, node: node, algo: algo, wantHex: wantHex, platform: req.Platform}
+	in := input{t: t, node: node, algo: algo, wantHex: wantHex, platform: req.Platform, expect: req.ExpectSHA256}
 	key := strings.Join([]string{string(t.manager), t.version, req.Platform}, "/")
 
 	mu := p.lockFor(key)
@@ -256,4 +281,6 @@ type input struct {
 	algo     string
 	wantHex  string
 	platform string
+	// expect is the sha256 the file must have; "" when none is required.
+	expect string
 }

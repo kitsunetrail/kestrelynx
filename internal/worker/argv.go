@@ -131,6 +131,13 @@ func Argv(j Job, s Step) ([]string, error) {
 		for _, p := range s.Packages {
 			a = append(a, "-p", p.Name+"@"+p.From)
 		}
+	case OpBundlerPin, OpBundlerRelock:
+		// The ruby of the image and the Bundler of the job's tool, both by
+		// their absolute paths: no gem command and no Bundler of the image.
+		if j.Tool == nil || j.Tool.Entry != BundlerEntry {
+			return nil, fmt.Errorf("a %s job needs the Bundler gem as its tool", ManagerBundler)
+		}
+		a = bundlerArgv(spec.Interpreter(), s)
 	case OpPipDryRun:
 		a = []string{spec.InterpreterName(), "-m", "pip", "--isolated", "install", "--dry-run", "--ignore-installed",
 			"--only-binary=:all:", "--disable-pip-version-check", "--no-input",

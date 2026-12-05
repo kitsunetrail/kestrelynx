@@ -217,7 +217,7 @@ func checkRowSize(r RuntimeSpec) error {
 		return errors.New("it lists too many paths, volumes or platforms")
 	}
 	strs := []string{
-		r.ID, string(r.Kind), r.Series, r.Version, r.Pip, r.JDK, r.Image, r.Tag, r.ExactTag, r.IndexDigest,
+		r.ID, string(r.Kind), r.Series, r.Version, r.Pip, r.JDK, r.RubyGems, r.GemrcSHA256, r.Image, r.Tag, r.ExactTag, r.IndexDigest,
 		r.Support, r.EOL, r.LTSFrom, r.Checked,
 	}
 	strs = append(strs, r.CoveredPaths...)

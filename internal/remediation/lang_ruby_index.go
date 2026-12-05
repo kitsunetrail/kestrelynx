@@ -1,6 +1,7 @@
 package remediation
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -20,6 +21,20 @@ type GemIndex interface {
 	// index has no such gem; a file of more than limit bytes is not read to
 	// its end, and the error then wraps errGemIndexOverLimit.
 	Info(ctx context.Context, name string, limit int64) ([]GemIndexRow, int64, error)
+	// Yanks reads the list of versions of the index, which records the
+	// distributions that were withdrawn, and returns those of the named gems
+	// (a gem the list has no record for has no key), and the bytes of the list
+	// it read. A list of more than limit bytes is not read to its end, and the
+	// error then wraps errGemIndexOverLimit.
+	Yanks(ctx context.Context, names []string, limit int64) (map[string][]GemYank, int64, error)
+}
+
+// GemYank is a distribution of a gem that the list of versions records as
+// withdrawn.
+type GemYank struct {
+	Version string
+	// Platform is "" for ruby.
+	Platform string
 }
 
 // errGemIndexOverLimit is an index file larger than the bytes it was asked
@@ -124,6 +139,192 @@ func (c *GemIndexClient) Info(ctx context.Context, name string, limit int64) ([]
 	}
 	rows, err := parseGemIndex(body, name)
 	return rows, n, err
+}
+
+// maxGemVersionsBytes bounds the list of versions of the whole index, which is
+// the file of every gem there is and some tens of megabytes long.
+const maxGemVersionsBytes = 256 << 20
+
+// maxGemVersionsLine bounds one line of the list of versions: a gem and all
+// the versions it has had.
+const maxGemVersionsLine = 8 << 20
+
+// Yanks implements GemIndex with GET <base>/versions, read as a stream. The
+// file starts with its own header lines and "---", and then has a line
+// "<gem> <version>[,<version>...] <checksum>" for each time a gem was written to
+// it: a gem may have more than one line, and a version that is withdrawn is
+// written after the gem's other versions as "-<version>" and, for a platform,
+// "-<version>_<platform>". Only the lines of the named gems are read; one of
+// them that is not of that form refuses the whole answer. Nothing is cached.
+func (c *GemIndexClient) Yanks(ctx context.Context, names []string, limit int64) (map[string][]GemYank, int64, error) {
+	if limit <= 0 || limit > maxGemVersionsBytes {
+		limit = maxGemVersionsBytes
+	}
+	want := make(map[string]bool, len(names))
+	for _, n := range names {
+		if !gemNameRE.MatchString(n) {
+			return nil, 0, fmt.Errorf("%q is not a gem name this client looks up", clip(n, 40))
+		}
+		want[n] = true
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base()+"/versions", nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("User-Agent", "kestrelynx")
+	hc := *boundedClient(c.HTTP)
+	if hc.Timeout < 5*time.Minute {
+		hc.Timeout = 5 * time.Minute
+	}
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return errors.New("a redirect of the index is refused")
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("rubygems index request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, 0, fmt.Errorf("%s answered %s", req.URL.Host, resp.Status)
+	}
+	cr := &countingReader{r: io.LimitReader(resp.Body, limit+1)}
+	out, err := parseGemVersions(cr, want, limit)
+	if cr.n > limit && err == nil {
+		err = fmt.Errorf("%s sent more than %d bytes: %w", req.URL.Host, limit, errGemIndexOverLimit)
+	}
+	if err != nil {
+		return nil, cr.n, err
+	}
+	return out, cr.n, nil
+}
+
+// readListLine reads one line of the list of versions. A line longer than the
+// buffer is read whole when keep, given its first part, says it is wanted, and
+// is skipped to its end when it is not (line is then nil).
+func readListLine(br *bufio.Reader, keep func(first []byte) bool) (line []byte, err error) {
+	chunk, err := br.ReadSlice('\n')
+	if !errors.Is(err, bufio.ErrBufferFull) {
+		return chunk, err
+	}
+	if !keep(chunk) {
+		for errors.Is(err, bufio.ErrBufferFull) {
+			_, err = br.ReadSlice('\n')
+		}
+		return nil, err
+	}
+	line = append([]byte(nil), chunk...)
+	for errors.Is(err, bufio.ErrBufferFull) {
+		chunk, err = br.ReadSlice('\n')
+		line = append(line, chunk...)
+		if len(line) > maxGemVersionsLine {
+			return nil, fmt.Errorf("a line of the list of versions is over %d bytes: %w", maxGemVersionsLine, errGemIndexOverLimit)
+		}
+	}
+	return line, err
+}
+
+// parseGemVersions reads the list of versions for the gems in want. limit is
+// the bytes the list may have; the reader gives one more.
+func parseGemVersions(r *countingReader, want map[string]bool, limit int64) (map[string][]GemYank, error) {
+	br := bufio.NewReaderSize(r, 1<<20)
+	out := map[string][]GemYank{}
+	started := false
+	keep := func(first []byte) bool {
+		name, _, _ := bytes.Cut(first, []byte(" "))
+		return !started || want[string(name)]
+	}
+	for lineNo := 1; ; lineNo++ {
+		line, err := readListLine(br, keep)
+		eof := errors.Is(err, io.EOF)
+		if err != nil && !eof {
+			return nil, fmt.Errorf("read the list of versions: %w", err)
+		}
+		if r.n > limit {
+			return nil, fmt.Errorf("the list of versions is over %d bytes: %w", limit, errGemIndexOverLimit)
+		}
+		if line != nil {
+			if len(line) == 0 {
+				break
+			}
+			if line[len(line)-1] != '\n' {
+				return nil, errors.New("the list of versions does not end with a newline")
+			}
+			if err := readVersionsLine(line[:len(line)-1], lineNo, &started, want, out); err != nil {
+				return nil, err
+			}
+		}
+		if eof {
+			break
+		}
+	}
+	if !started {
+		return nil, errors.New("the list of versions does not have its --- line")
+	}
+	return out, nil
+}
+
+// readVersionsLine reads one line of the list: the header lines up to "---",
+// then a gem's line, which is read only for a gem that is wanted.
+func readVersionsLine(line []byte, lineNo int, started *bool, want map[string]bool, out map[string][]GemYank) error {
+	if !*started {
+		switch {
+		case string(line) == "---":
+			*started = true
+		case lineNo > 16:
+			return errors.New("the list of versions does not have its --- line")
+		}
+		return nil
+	}
+	name, rest, ok := bytes.Cut(line, []byte(" "))
+	if !ok {
+		return fmt.Errorf("line %d of the list of versions has no versions", lineNo)
+	}
+	if !want[string(name)] {
+		return nil
+	}
+	versions, sum, ok := bytes.Cut(rest, []byte(" "))
+	if !ok || len(sum) == 0 || bytes.ContainsAny(sum, " ,") {
+		return fmt.Errorf("the line of %s in the list of versions is not a gem, versions and a checksum", clip(string(name), 40))
+	}
+	for _, tok := range strings.Split(string(versions), ",") {
+		rec, yanked, err := parseGemVersionsToken(tok)
+		if err != nil {
+			return fmt.Errorf("the line of %s in the list of versions: %w", clip(string(name), 40), err)
+		}
+		if !yanked {
+			continue
+		}
+		dup := false
+		for _, y := range out[string(name)] {
+			dup = dup || y == rec
+		}
+		if !dup {
+			out[string(name)] = append(out[string(name)], rec)
+		}
+	}
+	return nil
+}
+
+// parseGemVersionsToken reads one version of a line of the list of versions:
+// "<version>[-<platform>]", or when it was withdrawn "-<version>[_<platform>]".
+func parseGemVersionsToken(tok string) (y GemYank, yanked bool, err error) {
+	body, yanked := strings.CutPrefix(tok, "-")
+	version, platform := body, ""
+	if yanked {
+		version, platform, _ = strings.Cut(body, "_")
+	} else if m := gemIndexTokenRE.FindStringSubmatch(body); m != nil {
+		version, platform = m[1], m[2]
+	}
+	if _, ok := parseGemVersion(version); !ok {
+		return GemYank{}, false, fmt.Errorf("%q is not a version", clip(tok, 60))
+	}
+	if platform != "" && !gemPlatformRE.MatchString(platform) {
+		return GemYank{}, false, fmt.Errorf("%q is not a platform", clip(platform, 60))
+	}
+	if platform == "ruby" {
+		return GemYank{}, false, fmt.Errorf("%q names the ruby platform, which no platform is", clip(tok, 60))
+	}
+	return GemYank{Version: version, Platform: platform}, yanked, nil
 }
 
 var (

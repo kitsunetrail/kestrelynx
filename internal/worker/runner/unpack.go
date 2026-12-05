@@ -263,3 +263,86 @@ func unpackWheel(archive, root, entry string, limits unpackLimits) error {
 	}
 	return u.finish()
 }
+
+// gemDataName is the member of a .gem file that holds the files of the gem.
+const gemDataName = "data.tar.gz"
+
+// unpackGem unpacks a .gem file, which is a tar of its own that holds the
+// gem's files as data.tar.gz (next to metadata.gz and checksums.yaml.gz, which
+// are not read). Every member of the outer tar must be a regular file of a
+// plain name; only data.tar.gz is unpacked, and it must be there exactly once.
+// Its entries are files and directories below root as they are named.
+func unpackGem(archive, root, entry string, limits unpackLimits) error {
+	f, _, err := regularFile(archive)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	outer := tar.NewReader(f)
+	found := false
+	for {
+		h, err := outer.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if h.Typeflag != tar.TypeReg {
+			return fmt.Errorf("%q is not a regular file", h.Name)
+		}
+		if h.Name == "" || strings.ContainsAny(h.Name, "/\\") || h.Name == "." || h.Name == ".." {
+			return fmt.Errorf("%q is not a plain name", h.Name)
+		}
+		if h.Name != gemDataName {
+			continue
+		}
+		if found {
+			return fmt.Errorf("%q is listed twice", gemDataName)
+		}
+		found = true
+		if err := unpackGemData(outer, root, entry, limits); err != nil {
+			return err
+		}
+	}
+	if !found {
+		return fmt.Errorf("the gem has no %q", gemDataName)
+	}
+	return nil
+}
+
+// unpackGemData unpacks the data.tar.gz of a gem read from r.
+func unpackGemData(r io.Reader, root, entry string, limits unpackLimits) error {
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	// The unpacked stream is bounded by the limit, with the headers' share.
+	tr := tar.NewReader(io.LimitReader(gz, limits.Bytes+int64(limits.Files)*2048+1<<20))
+	u := newUnpacker(root, entry, limits)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		name := strings.TrimSuffix(h.Name, "/")
+		switch h.Typeflag {
+		case tar.TypeXGlobalHeader:
+			continue
+		case tar.TypeDir:
+			err = u.addDir(name)
+		case tar.TypeReg:
+			err = u.addFile(name, h.Size, tr)
+		default:
+			return fmt.Errorf("%q is not a regular file or directory", h.Name)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return u.finish()
+}

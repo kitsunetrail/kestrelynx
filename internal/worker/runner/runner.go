@@ -47,6 +47,12 @@ type Config struct {
 	// rustBin is the directory of the cargo and the rustc a Cargo job runs
 	// (worker.CargoToolchainBin). Run sets it from the job.
 	rustBin string
+	// rubyGemDir is the directory of the default gems of the ruby a Bundler job
+	// runs (worker.RubyDefaultGemDir); Run sets it from the job.
+	rubyGemDir string
+	// bundleGemfile is the Gemfile the Bundler command of the step that is
+	// running reads (BUNDLE_GEMFILE); execute sets it for each step.
+	bundleGemfile string
 	// FileSizeLimit is RLIMIT_FSIZE for the children, in bytes (0 leaves it
 	// and the core file limit alone); core files are turned off with it. It is lowered for this process too, hard limit included, so a
 	// child cannot raise it again; this program itself never writes a larger
@@ -138,10 +144,11 @@ func Run(cfg Config, jobPath string) error {
 		return reject("%v", err)
 	}
 	if cfg.Environment != nil && !cfg.Environment.SkipSelfCheck && cfg.Environment.SelfCheck.Kubernetes == nil {
-		// In a Docker container the Rust image runs with a read-only root, and
-		// only it: the toolchain directories of that image are writable by
-		// everyone, and the volume for the input exists only in that layout.
-		if (job.Manager == worker.ManagerCargo) != readOnlyRoot {
+		// In a Docker container the Rust and the Ruby images run with a
+		// read-only root, and only they: the toolchain directories of the one
+		// and the gem directory of the other are writable by everyone, and
+		// the volume for the input exists only in that layout.
+		if needsReadOnlyRoot(job.Manager) != readOnlyRoot {
 			return finish(&worker.Result{Status: worker.StatusEnvironmentRejected,
 				Error: sanitize(fmt.Sprintf("a %s job and a container with a read-only root (%v) do not go together", job.Manager, readOnlyRoot))})
 		}
@@ -154,6 +161,10 @@ func Run(cfg Config, jobPath string) error {
 			return finish(&worker.Result{Status: worker.StatusEnvironmentRejected, Error: sanitize(err.Error())})
 		}
 		cfg.rustBin = bin
+	}
+	if job.Manager == worker.ManagerBundler {
+		spec, _ := worker.RuntimeFromID(job.Runtime.ID)
+		cfg.rubyGemDir = worker.RubyDefaultGemDir(spec.Series)
 	}
 	if cfg.Environment != nil {
 		if err := cfg.prepareEnvironment(job); err != nil {
@@ -174,6 +185,13 @@ func Run(cfg Config, jobPath string) error {
 
 	res := execute(cfg, job, base, files, start)
 	return finish(res)
+}
+
+// needsReadOnlyRoot reports whether the jobs of a manager run in a container
+// whose root filesystem is read only: the image of its runtime leaves places
+// writable by everyone that the job must not change.
+func needsReadOnlyRoot(m worker.Manager) bool {
+	return m == worker.ManagerCargo || m == worker.ManagerBundler
 }
 
 // malformedError means job.json was read but is not a well-formed job. It is
@@ -274,6 +292,13 @@ func execute(cfg Config, job *worker.Job, base string, files map[string][]byte, 
 			return fail(worker.StatusEnvironmentRejected, "%v", err)
 		}
 	}
+	if job.Manager == worker.ManagerBundler {
+		// The children get gem, home and settings directories of their own,
+		// empty.
+		if err := cfg.prepareRubyDirs(); err != nil {
+			return fail(worker.StatusEnvironmentRejected, "%v", err)
+		}
+	}
 	// The working tree holds the job's outputs, the inputs it declared and
 	// nothing else: a settings file the job did not carry is not allowed to
 	// appear.
@@ -324,8 +349,22 @@ func execute(cfg Config, job *worker.Job, base string, files map[string][]byte, 
 		if len(worker.StepReports(step.Op)) > 0 {
 			keep = worker.MaxGradleReportBytes
 		}
+		var pin *bundlerPin
+		if job.Manager == worker.ManagerBundler {
+			var err error
+			if pin, err = beginBundlerStep(&cfg, step, tree); err != nil {
+				stepCancel()
+				return fail(worker.StatusStepFailed, "step %q: %v", step.ID, err)
+			}
+		}
 		pr := runProcKeeping(stepCtx, &cfg, job.Manager, argv, tree, keep)
 		stepCancel()
+		var pinErr error
+		if pin != nil {
+			// The lockfile Bundler wrote is put back, or removed when the step
+			// failed, whatever else happens to the step.
+			pinErr = pin.finish(pr.err == nil && !pr.timedOut && pr.exitCode == 0)
+		}
 
 		sr := worker.StepResult{
 			ID: step.ID, Op: step.Op, Scratch: step.Scratch, Argv: argv,
@@ -351,6 +390,10 @@ func execute(cfg Config, job *worker.Job, base string, files map[string][]byte, 
 		}
 		if pr.err != nil || pr.exitCode != 0 {
 			return fail(worker.StatusStepFailed, "step %q failed", step.ID)
+		}
+		if pinErr != nil {
+			last.Error = sanitize(pinErr.Error())
+			return fail(worker.StatusStepFailed, "step %q: %v", step.ID, pinErr)
 		}
 		if name, err := changedSettings(tree, job); err != nil || name != "" {
 			last.Reason = worker.ReasonInputModified

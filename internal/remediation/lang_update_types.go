@@ -223,6 +223,9 @@ type LanguageUpdate struct {
 	// CargoDependents records the runs of a Cargo update that moved the
 	// crates on the way of the crates it is for.
 	CargoDependents *CargoDependentsUpdate `json:"cargo_dependents,omitempty"`
+	// Bundler records what a Bundler update did to Gemfile.lock besides moving
+	// its targets.
+	Bundler *BundlerLockChange `json:"bundler,omitempty"`
 }
 
 // Outcomes of ChainUpdate.

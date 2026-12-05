@@ -66,6 +66,10 @@ const (
 	// ManagerCargo updates Cargo.lock with the cargo of the image the job runs
 	// in.
 	ManagerCargo Manager = "cargo"
+	// ManagerBundler updates Gemfile.lock with the Bundler release of the
+	// job's tool, run by the ruby of the image the job runs in. The Gemfile it
+	// reads is one the main process wrote, never the project's.
+	ManagerBundler Manager = "bundler"
 )
 
 // Op is one fixed operation. The program turns it into a command line itself;
@@ -98,6 +102,16 @@ const (
 	// again within what Cargo.toml allows. It rewrites Cargo.lock and nothing
 	// else.
 	OpCargoUnlock Op = "cargo.unlock"
+	// OpBundlerPin is one bundle lock --update of the gems of the step with
+	// --conservative, run with the Gemfile that pins each of them to the
+	// version of the step (RoleGemfilePin). It rewrites Gemfile.lock and
+	// nothing else.
+	OpBundlerPin Op = "bundler.pin"
+	// OpBundlerRelock is one bundle lock, without --update, run with the
+	// Gemfile without the pins (RoleGemfile), which puts the DEPENDENCIES of
+	// Gemfile.lock back as they were. It rewrites Gemfile.lock and nothing
+	// else.
+	OpBundlerRelock Op = "bundler.relock"
 )
 
 // PipReportName is the file pip.dry_run writes its install report to, in the
@@ -134,6 +148,12 @@ const (
 	// MaxCargoPathElements is the most elements a path of a Cargo job's input
 	// has.
 	MaxCargoPathElements = 8
+	// MaxBundlerInputs is the most files a Bundler job carries: Gemfile,
+	// Gemfile.pin, Gemfile.lock and one stand-in gemspec for each gem of a
+	// GIT or PATH section.
+	MaxBundlerInputs = 128
+	// MaxBundlerPin is the most gems one bundler.pin step names.
+	MaxBundlerPin = 64
 	// MaxInputPathBytes bounds a path in the archive of the input, which
 	// starts with the directory of the inputs.
 	MaxInputPathBytes  = 256
@@ -166,6 +186,9 @@ const (
 const (
 	FormatNpmTgz = "npm-tgz"
 	FormatWheel  = "wheel"
+	// FormatGem is a .gem file of rubygems.org: a tar that holds the gem's
+	// files in data.tar.gz.
+	FormatGem = "gem"
 )
 
 // Limits on the package manager archive the program unpacks.
@@ -182,7 +205,7 @@ type Tool struct {
 	// Name is the manager the tool is the release of.
 	Name    Manager `json:"name"`
 	Version string  `json:"version"`
-	// Format is FormatNpmTgz or FormatWheel.
+	// Format is FormatNpmTgz, FormatWheel or FormatGem.
 	Format string `json:"format"`
 	Path   string `json:"path"`
 	Size   int64  `json:"size"`
@@ -202,6 +225,11 @@ type Runtime struct {
 	ID      string `json:"id"`
 	Version string `json:"version"`
 	Pip     string `json:"pip,omitempty"`
+	// RubyGems is the version of the RubyGems of a Ruby image, and
+	// GemrcSHA256 the SHA-256 of the image's system-wide gemrc, or "" when
+	// the image has none (Ruby only).
+	RubyGems    string `json:"rubygems,omitempty"`
+	GemrcSHA256 string `json:"gemrc_sha256,omitempty"`
 }
 
 // Job is /work/job.json.
@@ -243,6 +271,24 @@ const (
 	RoleEmpty = "empty"
 )
 
+// Roles of the input files of a Bundler job. Gemfile.lock at the root has
+// RoleLockfile.
+const (
+	// RoleGemfile is the Gemfile at the root, which bundler.relock reads.
+	RoleGemfile = "gemfile"
+	// RoleGemfilePin is Gemfile.pin at the root, the Gemfile with the pins,
+	// which bundler.pin reads.
+	RoleGemfilePin = "gemfile_pin"
+	// RoleStubGemspec is the gemspec of a stand-in gem, at
+	// kl-stubs/<n>/<name>.gemspec: a gem of no files that declares the
+	// dependencies a gem of a GIT or PATH section has in Gemfile.lock.
+	RoleStubGemspec = "stub_gemspec"
+)
+
+// BundlerStubsDir is the directory of a Bundler job that holds the stand-in
+// gems, one directory for each GIT or PATH section.
+const BundlerStubsDir = "kl-stubs"
+
 // EmptySHA256 is the SHA-256 of a file of no content.
 const EmptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
@@ -251,8 +297,8 @@ type Input struct {
 	Path   string `json:"path"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
-	// Role says what the file is to a Cargo job (the Role constants) and is
-	// empty for the other managers.
+	// Role says what the file is to a Cargo or Bundler job (the Role
+	// constants) and is empty for the other managers.
 	Role string `json:"role,omitempty"`
 }
 
@@ -267,7 +313,9 @@ type Step struct {
 	// a name and a version (uv.upgrade_chain: a version, a lowest version or
 	// neither), the modules of go.get, each a module path and a version, and
 	// the one crate of cargo.update, with the version it has and the one it
-	// moves to, and the crates of cargo.unlock, each with the version it has.
+	// moves to, and the crates of cargo.unlock, each with the version it has,
+	// and the gems of bundler.pin, each with the version it has (From) and the
+	// one it is pinned to (Version).
 	Packages []Package `json:"packages,omitempty"`
 	// RequireHashes and Target are for pip.dry_run.
 	RequireHashes bool    `json:"require_hashes,omitempty"`

@@ -123,7 +123,7 @@ func itSetup(t *testing.T) *itEnv {
 			ExpectEnv: map[string]string{spec.VersionEnv(): spec.Version},
 			// The Rust image leaves its toolchain directories writable by
 			// everyone, which only a read-only root keeps a job from changing.
-			ReadOnlyRoot:   spec.Kind == worker.KindRust,
+			ReadOnlyRoot:   spec.Kind == worker.KindRust || spec.Kind == worker.KindRuby,
 			Entrypoint:     []string{worker.ProgramPath, "run", worker.JobFile},
 			Env:            []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + worker.HomeDir},
 			AllowedEnvKeys: []string{"PATH", "HOME"},
@@ -228,6 +228,9 @@ func (e *itEnv) config(cfg LangUpdateConfig) LangUpdateConfig {
 	}
 	if cfg.Cargo == nil {
 		cfg.Cargo = &CargoIndexClient{}
+	}
+	if cfg.GemIndex == nil {
+		cfg.GemIndex = &GemIndexClient{}
 	}
 	return cfg
 }

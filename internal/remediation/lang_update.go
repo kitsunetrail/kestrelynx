@@ -41,11 +41,7 @@ type LangUpdateConfig struct {
 	// GemIndex reads the compact index of rubygems.org; a Bundler item fails
 	// without it.
 	GemIndex GemIndex
-	// RubyRuntime tells the RubyGems version of the work image for the Ruby
-	// version of a project (x.y.z), and false when the runtime table has no
-	// image for its series. A Bundler item is manual without it.
-	RubyRuntime func(rubyVersion string) (rubygems string, ok bool)
-	GitHub      GitHubReader
+	GitHub   GitHubReader
 	// Prepared are the cycle's scan conditions (Plan.Conditions). The stage's
 	// scans are valid only under them.
 	Prepared scanner.ScanConditions
@@ -789,6 +785,11 @@ type updateRun struct {
 	cargoLocks     [2]*cargoLock
 	cargoRoles     map[string]string
 	cargoArtifacts []ArtifactFile
+	// bundlerLocks are the Gemfile.lock files before and after (the original
+	// GIT and PATH sections back in place), and bundlerArtifacts the file a
+	// Bundler update changed. cargoRoles holds the roles of its files too.
+	bundlerLocks     [2]*bundlerLock
+	bundlerArtifacts []ArtifactFile
 	// depRec records the dependents runs of a Cargo update, depRun is the run
 	// being judged by the source check, depAdopted what the adopted run made
 	// of the crates fixed only in other series (by package index), and
@@ -857,6 +858,10 @@ func (r *updateRun) succeed() {
 	case ManagerGradle:
 		// A Gradle update changes the files its edits are in and gradle.lockfile.
 		it.Artifacts = r.gradleArtifacts
+		return
+	case ManagerBundler:
+		// A Bundler update changes Gemfile.lock and nothing else.
+		it.Artifacts = r.bundlerArtifacts
 		return
 	case ManagerCargo:
 		// A Cargo update changes Cargo.lock and nothing else. A crate fixed

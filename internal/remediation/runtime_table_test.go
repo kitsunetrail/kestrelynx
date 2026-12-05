@@ -71,6 +71,8 @@ func checkDefaultManagers(t *testing.T) {
 			managers = []toolfetch.Manager{toolfetch.ManagerUv}
 		case worker.KindGolang, worker.KindGradle, worker.KindRust:
 			// The go command, gradle and cargo come with the image.
+		case worker.KindRuby:
+			// Bundler is the release that wrote Gemfile.lock, so it has no default.
 		default:
 			t.Errorf("%s is of the kind %q, which has no managers listed here", r.ID, r.Kind)
 		}

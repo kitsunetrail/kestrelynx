@@ -245,3 +245,130 @@ func TestGemIndexClient(t *testing.T) {
 		t.Error("default base")
 	}
 }
+
+func TestGemIndexClientYanks(t *testing.T) {
+	list := "created_at: 2026-12-05T00:00:00+00:00\n---\n" +
+		"rack 3.2.7,3.2.8,-3.2.6,3.2.9 aaaa\n" +
+		"nokogiri 1.19.7,1.19.7-x86_64-linux-gnu,-1.19.6,-1.19.6_x86_64-linux-gnu,-1.19.5_java bbbb\n" +
+		"other 1.0.0,-1.0.0 cccc\n" +
+		"rack -3.2.5,-3.2.6 dddd\n" +
+		"clean 1.0.0 eeee\n"
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		switch r.URL.Path {
+		case "/versions":
+			w.Write([]byte(list))
+		default:
+			w.WriteHeader(http.StatusTeapot)
+		}
+	}))
+	defer srv.Close()
+	c := &GemIndexClient{BaseURL: srv.URL}
+	ctx := context.Background()
+	got, n, err := c.Yanks(ctx, []string{"rack", "nokogiri", "clean", "absent"}, 0)
+	if err != nil || n != int64(len(list)) {
+		t.Fatalf("yanks: %d bytes, %v", n, err)
+	}
+	if len(got) != 2 || len(got["rack"]) != 2 || len(got["nokogiri"]) != 3 {
+		t.Fatalf("yanks = %+v", got)
+	}
+	// A withdrawal written on two lines is one.
+	if y := got["rack"]; y[0] != (GemYank{"3.2.6", ""}) || y[1] != (GemYank{"3.2.5", ""}) {
+		t.Errorf("rack yanks = %+v", y)
+	}
+	if y := got["nokogiri"]; y[0] != (GemYank{"1.19.6", ""}) || y[1] != (GemYank{"1.19.6", "x86_64-linux-gnu"}) || y[2] != (GemYank{"1.19.5", "java"}) {
+		t.Errorf("nokogiri yanks = %+v", y)
+	}
+	if _, has := got["other"]; has {
+		t.Error("a gem that was not asked for was kept")
+	}
+	// The size bound.
+	if _, _, err := c.Yanks(ctx, []string{"rack"}, int64(len(list))-1); !errors.Is(err, errGemIndexOverLimit) {
+		t.Errorf("over the limit: %v", err)
+	}
+	if _, _, err := c.Yanks(ctx, []string{"rack"}, int64(len(list))); err != nil {
+		t.Errorf("at the limit: %v", err)
+	}
+	// Names that are not gem names are not looked up.
+	before := atomic.LoadInt32(&hits)
+	if _, _, err := c.Yanks(ctx, []string{"a b"}, 0); err == nil || atomic.LoadInt32(&hits) != before {
+		t.Error("a bad name was looked up")
+	}
+}
+
+func TestGemIndexClientYanksRefusesWhatItDoesNotRead(t *testing.T) {
+	for name, list := range map[string]string{
+		"no header line":           "rack 1.0.0 aaaa\n",
+		"a bad version":            "---\nrack 1.0.0,-x.y aaaa\n",
+		"a bad platform":           "---\nrack -1.0.0_X@ aaaa\n",
+		"a platform named ruby":    "---\nrack -1.0.0_ruby aaaa\n",
+		"no checksum":              "---\nrack 1.0.0\n",
+		"a space in the checksum":  "---\nrack 1.0.0 aa bb\n",
+		"no final newline":         "---\nrack 1.0.0 aaaa",
+		"an unrelated line broken": "---\nbroken\nrack 1.0.0 aaaa\n",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(list)) }))
+		_, _, err := (&GemIndexClient{BaseURL: srv.URL}).Yanks(context.Background(), []string{"rack"}, 0)
+		srv.Close()
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// A line of a gem that was not asked for is not read, whatever it holds.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("---\nother -x@y!\nrack -1.0.0 aaaa\n"))
+	}))
+	defer srv.Close()
+	got, _, err := (&GemIndexClient{BaseURL: srv.URL}).Yanks(context.Background(), []string{"rack"}, 0)
+	if err != nil || len(got["rack"]) != 1 {
+		t.Errorf("an unrelated line: %v %+v", err, got)
+	}
+	// A server error and a redirect.
+	for _, h := range []http.HandlerFunc{
+		func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+		func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "http://other.invalid/versions", http.StatusFound)
+		},
+		func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNotFound) },
+	} {
+		srv := httptest.NewServer(h)
+		_, _, err := (&GemIndexClient{BaseURL: srv.URL}).Yanks(context.Background(), []string{"rack"}, 0)
+		srv.Close()
+		if err == nil {
+			t.Error("a bad answer was accepted")
+		}
+	}
+}
+
+// A line longer than the buffer is read whole when the gem is asked for and
+// skipped to its end when not.
+func TestGemIndexClientYanksLongLines(t *testing.T) {
+	var long strings.Builder
+	for i := 0; i < 200000; i++ {
+		long.WriteString("1.0." + strings.Repeat("1", 2) + ",")
+	}
+	long.WriteString("-9.9.9")
+	list := "---\nbig " + long.String() + " aaaa\nrack -1.0.0 bbbb\nbig2 " + long.String() + " cccc\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(list)) }))
+	defer srv.Close()
+	c := &GemIndexClient{BaseURL: srv.URL}
+	got, _, err := c.Yanks(context.Background(), []string{"rack", "big2"}, 0)
+	if err != nil || len(got["rack"]) != 1 || len(got["big2"]) != 1 || got["big2"][0].Version != "9.9.9" {
+		t.Errorf("long lines: %v %v", err, got)
+	}
+	if _, _, err := c.Yanks(context.Background(), []string{"nothing"}, 0); err != nil {
+		t.Errorf("skipping long lines: %v", err)
+	}
+}
+
+func TestGemIndexClientYanksLineOverItsLimit(t *testing.T) {
+	big := strings.Repeat("1.0.1,", maxGemVersionsLine/6+10)
+	list := "---\nbig " + big + "1.0.2 aaaa\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(list)) }))
+	defer srv.Close()
+	_, _, err := (&GemIndexClient{BaseURL: srv.URL}).Yanks(context.Background(), []string{"big"}, 0)
+	if !errors.Is(err, errGemIndexOverLimit) {
+		t.Errorf("err = %v", err)
+	}
+}

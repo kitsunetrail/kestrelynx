@@ -290,8 +290,8 @@ func TestLoadIgnoresASavedTableItCannotUse(t *testing.T) {
 func TestRefreshLeavesOutRowsAndTakesNewOnes(t *testing.T) {
 	reg := &fakeRegistry{raw: published(t, time.Hour, func(rows map[string]map[string]any) {
 		// One row of a kind this build does not have, in place of a row it has.
-		rows["python3.11"]["kind"] = "ruby"
-		rows["python3.11"]["id"] = "ruby3.5"
+		rows["python3.11"]["kind"] = "php"
+		rows["python3.11"]["id"] = "php8.5"
 	})}
 	m := newManager(t, reg, filepath.Join(t.TempDir(), "runtimes"), true)
 	m.Load()

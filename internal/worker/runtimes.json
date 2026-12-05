@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-11-30T14:18:01Z",
+  "updated": "2026-12-05T02:40:09Z",
   "runtimes": [
     {
       "id": "node20",
@@ -332,6 +332,104 @@
       "checked": "2026-11-26",
       "tested": {
         "linux/amd64": "sha256:6014030547c3168bb80e700b7aaf653fbb92e5ac1e2712c49a1c9ec1beea49d8"
+      }
+    },
+    {
+      "id": "ruby3.2",
+      "kind": "ruby",
+      "series": "3.2",
+      "support": "end_of_life",
+      "eol": "2026-03-31",
+      "checked": "2026-12-05"
+    },
+    {
+      "id": "ruby3.3",
+      "kind": "ruby",
+      "series": "3.3",
+      "version": "3.3.14",
+      "rubygems": "3.5.22",
+      "gemrc_sha256": "77b1c36ae6f91bedf08b99e662a971b02f7e66e0d65267805d068d30ff118aba",
+      "image": "ruby",
+      "tag": "3.3-slim-trixie",
+      "exact_tag": "3.3.14-slim-trixie",
+      "index_digest": "sha256:cda9dadf8f3f78c2e0021dc2932170ddf461ff1269ab96e0f931320a315c7b7c",
+      "platforms": {
+        "linux/amd64": "sha256:bf267183e1982e6d6a0f6798cc2b8391c15a3b029573d1db2cb9835842c594b5",
+        "linux/arm64": "sha256:653233c47351fc8869c43773af81d64895ca82671723174d905532e0505b9ca9"
+      },
+      "covered_paths": [
+        "/tmp",
+        "/var/tmp",
+        "/run/lock",
+        "/usr/local/bundle"
+      ],
+      "volumes_empty": true,
+      "healthcheck": false,
+      "support": "supported",
+      "eol": "2027-03-31",
+      "checked": "2026-12-05",
+      "tested": {
+        "linux/amd64": "sha256:bf267183e1982e6d6a0f6798cc2b8391c15a3b029573d1db2cb9835842c594b5"
+      }
+    },
+    {
+      "id": "ruby3.4",
+      "kind": "ruby",
+      "series": "3.4",
+      "version": "3.4.13",
+      "rubygems": "3.6.9",
+      "gemrc_sha256": "77b1c36ae6f91bedf08b99e662a971b02f7e66e0d65267805d068d30ff118aba",
+      "image": "ruby",
+      "tag": "3.4-slim-trixie",
+      "exact_tag": "3.4.13-slim-trixie",
+      "index_digest": "sha256:d1495ff8630c2f86d61f9bda1b8951851f90274aa840c7e62e97876f7c4b3130",
+      "platforms": {
+        "linux/amd64": "sha256:11278cafbf751f443b516c977f5bc6c88da86e32b386a57323a9cf3137f56b0b",
+        "linux/arm64": "sha256:b71c76968772c0faafb18b4b80c4bb27cb09b74ff0f1f686be7d6bcdeb348361"
+      },
+      "covered_paths": [
+        "/tmp",
+        "/var/tmp",
+        "/run/lock",
+        "/usr/local/bundle"
+      ],
+      "volumes_empty": true,
+      "healthcheck": false,
+      "support": "supported",
+      "eol": "2028-03-31",
+      "checked": "2026-12-05",
+      "tested": {
+        "linux/amd64": "sha256:11278cafbf751f443b516c977f5bc6c88da86e32b386a57323a9cf3137f56b0b"
+      }
+    },
+    {
+      "id": "ruby4.0",
+      "kind": "ruby",
+      "series": "4.0",
+      "version": "4.0.10",
+      "rubygems": "4.0.20",
+      "gemrc_sha256": "77b1c36ae6f91bedf08b99e662a971b02f7e66e0d65267805d068d30ff118aba",
+      "image": "ruby",
+      "tag": "4.0-slim-trixie",
+      "exact_tag": "4.0.10-slim-trixie",
+      "index_digest": "sha256:ccc3afdcf3fdf474e7faea6b82ee071e5744c1c045bbf126cc9ecd407f8ce0df",
+      "platforms": {
+        "linux/amd64": "sha256:ccc1edd476db7b9ac55a25140cbb31b9f8a2cd0499e83077244833dc82a20c36",
+        "linux/arm64": "sha256:7aa77ba25c1e47629dee79e876c49de23f2b0c90238d1349b2cbe080bfd09219"
+      },
+      "covered_paths": [
+        "/tmp",
+        "/var/tmp",
+        "/run/lock",
+        "/usr/local/bundle"
+      ],
+      "volumes_empty": true,
+      "healthcheck": false,
+      "support": "supported",
+      "eol": "2029-03-31",
+      "checked": "2026-12-05",
+      "tested": {
+        "linux/amd64": "sha256:ccc1edd476db7b9ac55a25140cbb31b9f8a2cd0499e83077244833dc82a20c36"
       }
     },
     {

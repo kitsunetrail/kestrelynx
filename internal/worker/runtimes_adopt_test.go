@@ -195,26 +195,26 @@ func TestAdoptRuntimeTableRefusesBadRows(t *testing.T) {
 			for i := 0; i < maxCoveredPaths; i++ {
 				notes = append(notes, []any{strings.Repeat("x", maxRuntimeString), strings.Repeat("y", maxRuntimeString), strings.Repeat("z", maxRuntimeString), strings.Repeat("w", maxRuntimeString), strings.Repeat("v", maxRuntimeString)})
 			}
-			d["runtimes"] = append(docRows(d), map[string]any{"id": "ruby3.5", "kind": "ruby", "notes": notes})
+			d["runtimes"] = append(docRows(d), map[string]any{"id": "php8.5", "kind": "php", "notes": notes})
 		},
 		"a row of an unknown kind with a long value": func(t *testing.T, d map[string]any) {
-			d["runtimes"] = append(docRows(d), map[string]any{"id": "ruby3.5", "kind": "ruby", "note": strings.Repeat("x", maxRuntimeString+1)})
+			d["runtimes"] = append(docRows(d), map[string]any{"id": "php8.5", "kind": "php", "note": strings.Repeat("x", maxRuntimeString+1)})
 		},
 		"a row of an unknown kind with too many paths": func(t *testing.T, d map[string]any) {
-			d["runtimes"] = append(docRows(d), map[string]any{"id": "ruby3.5", "kind": "ruby", "covered_paths": many(maxCoveredPaths + 1)})
+			d["runtimes"] = append(docRows(d), map[string]any{"id": "php8.5", "kind": "php", "covered_paths": many(maxCoveredPaths + 1)})
 		},
 		"a row of an unknown kind with too many volumes": func(t *testing.T, d map[string]any) {
-			d["runtimes"] = append(docRows(d), map[string]any{"id": "ruby3.5", "kind": "ruby", "volumes": many(maxVolumes + 1)})
+			d["runtimes"] = append(docRows(d), map[string]any{"id": "php8.5", "kind": "php", "volumes": many(maxVolumes + 1)})
 		},
 		"a row of an unknown kind with too many platforms": func(t *testing.T, d map[string]any) {
-			d["runtimes"] = append(docRows(d), map[string]any{"id": "ruby3.5", "kind": "ruby", "tested": map[string]any{"a": "", "b": "", "c": "", "d": "", "e": ""}})
+			d["runtimes"] = append(docRows(d), map[string]any{"id": "php8.5", "kind": "php", "tested": map[string]any{"a": "", "b": "", "c": "", "d": "", "e": ""}})
 		},
 		"a row of an unknown kind that nests deep": func(t *testing.T, d map[string]any) {
 			var v any = "x"
 			for i := 0; i < maxRowDepth+2; i++ {
 				v = []any{v}
 			}
-			d["runtimes"] = append(docRows(d), map[string]any{"id": "ruby3.5", "kind": "ruby", "deep": v})
+			d["runtimes"] = append(docRows(d), map[string]any{"id": "php8.5", "kind": "php", "deep": v})
 		},
 		"too many paths": func(t *testing.T, d map[string]any) {
 			docRow(t, d, "node24")["covered_paths"] = many(maxCoveredPaths + 1)
@@ -269,7 +269,7 @@ func TestAdoptRuntimeTableLeavesOutWhatTheBuildCannotRun(t *testing.T) {
 	doc := tableDoc(t)
 	built := len(docRows(doc))
 
-	future := map[string]any{"id": "ruby3.5", "kind": "ruby", "series": map[string]any{"shape": "unknown"}, "image": 7}
+	future := map[string]any{"id": "php8.5", "kind": "php", "series": map[string]any{"shape": "unknown"}, "image": 7}
 	py4 := copyRow(t, doc, "python3.13")
 	py4["id"], py4["series"], py4["version"] = "python4.0", "4.0", "4.0.1"
 	uncovered := copyRow(t, doc, "node24")
@@ -286,8 +286,8 @@ func TestAdoptRuntimeTableLeavesOutWhatTheBuildCannotRun(t *testing.T) {
 	}
 	want := []DroppedRuntime{
 		{ID: "node30", Reason: "a path this build does not cover"},
+		{ID: "php8.5", Reason: "a kind this build does not have"},
 		{ID: "python4.0", Reason: "an id this build cannot read"},
-		{ID: "ruby3.5", Reason: "a kind this build does not have"},
 	}
 	if !reflect.DeepEqual(dropped, want) {
 		t.Errorf("left out %v, want %v", dropped, want)
@@ -430,6 +430,8 @@ func TestRuntimeFromID(t *testing.T) {
 		"golang1.26":        {ID: "golang1.26", Kind: KindGolang, Series: "1.26"},
 		"gradle9.8.2-jdk21": {ID: "gradle9.8.2-jdk21", Kind: KindGradle, Series: "9", Version: "9.8.2", JDK: "21"},
 		"gradle8.14-jdk17":  {ID: "gradle8.14-jdk17", Kind: KindGradle, Series: "8", Version: "8.14", JDK: "17"},
+		"ruby3.4":           {ID: "ruby3.4", Kind: KindRuby, Series: "3.4"},
+		"ruby4.0":           {ID: "ruby4.0", Kind: KindRuby, Series: "4.0"},
 	}
 	for id, want := range good {
 		if got, ok := RuntimeFromID(id); !ok || !reflect.DeepEqual(got, want) {
@@ -439,7 +441,7 @@ func TestRuntimeFromID(t *testing.T) {
 	for _, id := range []string{
 		"", "node", "node024", "node22.23", "node24 ", "Node24", "nodejs24", "python3", "python4.0", "python3.013", "python3.13.1",
 		"golang2.0", "golang1", "go1.26", "gradle9.8.2", "gradle9-jdk21", "gradle9.8.2-jdk", "gradle9.8.2-jdk021", "gradle9.8.2-jdk21-alpine",
-		"gradle-jdk21", "ruby3.5", "node24\n", strings.Repeat("node2", 20),
+		"gradle-jdk21", "php8.5", "ruby3", "ruby3.04", "ruby03.4", "ruby3.4.1", "ruby3.4 ", "Ruby3.4", "node24\n", strings.Repeat("node2", 20),
 	} {
 		if got, ok := RuntimeFromID(id); ok {
 			t.Errorf("%q is read as %+v", id, got)

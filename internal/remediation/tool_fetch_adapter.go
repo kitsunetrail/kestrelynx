@@ -18,7 +18,7 @@ func NewToolProvider(p *toolfetch.Provider) ToolProvider { return fetchedTools{p
 func (f fetchedTools) Provide(ctx context.Context, req ToolRequest) (ToolArtifact, error) {
 	a, err := f.p.Provide(ctx, toolfetch.Request{
 		Manager: toolfetch.Manager(req.Manager), Version: req.Version, Platform: req.Platform,
-		NodeVersion: req.NodeVersion, SpecHash: req.SpecHash,
+		NodeVersion: req.NodeVersion, SpecHash: req.SpecHash, ExpectSHA256: req.ExpectSHA256,
 	})
 	if err != nil {
 		return ToolArtifact{}, toolError(err)

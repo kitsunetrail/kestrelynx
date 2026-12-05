@@ -40,18 +40,56 @@ func (c *Config) cargoHome() string { return filepath.Join(c.HomeDir, "cargo-hom
 // prepareCargoHome creates the empty CARGO_HOME. A directory that is already
 // there must be empty.
 func (c *Config) prepareCargoHome() error {
-	dir := c.cargoHome()
+	return prepareEmptyDir(c.cargoHome(), "CARGO_HOME")
+}
+
+// prepareEmptyDir creates the directory dir. One that is already there must be
+// an empty directory, not a link to one.
+func prepareEmptyDir(dir, what string) error {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		if !errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("create CARGO_HOME: %w", err)
+			return fmt.Errorf("create %s: %w", what, err)
 		}
 		li, lerr := os.Lstat(dir)
 		entries, rerr := os.ReadDir(dir)
 		if lerr != nil || !li.IsDir() || rerr != nil || len(entries) != 0 {
-			return fmt.Errorf("CARGO_HOME %s is not an empty directory", dir)
+			return fmt.Errorf("%s %s is not an empty directory", what, dir)
 		}
 	}
 	return nil
+}
+
+// The empty directories of a Bundler job, in the tmpfs of the home: the home
+// of the children, the gem directory (GEM_HOME) the image's own is left
+// untouched for, and the places Bundler keeps its cache and its settings.
+const (
+	rubyHomeName       = "ruby-home"
+	rubyGemHomeName    = "ruby-gem-home"
+	bundleUserHomeName = "bundle-user-home"
+	bundleConfigName   = "bundle-config"
+)
+
+func (c *Config) rubyDir(name string) string { return filepath.Join(c.HomeDir, name) }
+
+// prepareRubyDirs creates the directories of a Bundler job, empty when it
+// starts.
+func (c *Config) prepareRubyDirs() error {
+	for _, name := range []string{rubyHomeName, rubyGemHomeName, bundleUserHomeName, bundleConfigName} {
+		if err := prepareEmptyDir(c.rubyDir(name), "the directory "+name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rubyGemPath is the GEM_PATH of a Bundler job: its own empty gem directory
+// and the default gems of the image's Ruby, which the image leaves read only.
+func (c *Config) rubyGemPath() string {
+	path := c.rubyDir(rubyGemHomeName)
+	if c.rubyGemDir != "" {
+		path += ":" + c.rubyGemDir
+	}
+	return path
 }
 
 // checkCargoConfigs requires that cargo finds no configuration file: it reads
@@ -172,6 +210,25 @@ func (c *Config) childEnv(m worker.Manager) []string {
 		env["RUSTC"] = filepath.Join(c.rustBin, "rustc")
 		env["CARGO_REGISTRIES_CRATES_IO_PROTOCOL"] = "sparse"
 		env["CARGO_TERM_COLOR"] = "never"
+	case worker.ManagerBundler:
+		// The ruby of the image runs the Bundler of the job with a gem
+		// directory, a home and the places of Bundler's cache and settings of
+		// its own, all empty and in the tmpfs, so neither the image's
+		// /usr/local/bundle, nor a gemrc, nor a setting of the project or the
+		// image is read, and a mirror, a credential, a proxy, RUBYOPT,
+		// RUBYLIB and the settings that freeze or redirect the lockfile do not
+		// reach the command. Bundler is started through the ruby executable,
+		// so RubyGems loads no plugin.
+		env["HOME"] = c.rubyDir(rubyHomeName)
+		env["GEM_HOME"] = c.rubyDir(rubyGemHomeName)
+		env["GEM_PATH"] = c.rubyGemPath()
+		env["BUNDLE_USER_HOME"] = c.rubyDir(bundleUserHomeName)
+		env["BUNDLE_APP_CONFIG"] = c.rubyDir(bundleConfigName)
+		env["GEMRC"] = "/dev/null"
+		env["BUNDLE_SILENCE_ROOT_WARNING"] = "1"
+		if c.bundleGemfile != "" {
+			env["BUNDLE_GEMFILE"] = c.bundleGemfile
+		}
 	case worker.ManagerGo:
 		// Only these go settings reach the command: modules come from the
 		// public proxy and are checked against the public checksum database,

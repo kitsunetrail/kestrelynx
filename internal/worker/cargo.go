@@ -165,13 +165,14 @@ func (j *Job) validateCargoInputs() error {
 	return nil
 }
 
-// validateCargoResult checks that what the job asks to have returned fits in a
-// result: every path under steps/<id>/ and final/ is short enough, the entries
+// validateResultFits checks, for a job that names its inputs at paths of its own
+// and returns them (Cargo, Bundler), that what the job asks to have returned
+// fits in a result: every path under steps/<id>/ and final/ is short enough, the entries
 // of the result (files and directories) are no more than a result may hold, and
 // the declared sizes of the copies are within the total of a result. The
 // program fails such a job at its first step anyway; this refuses it before
 // anything runs.
-func (j *Job) validateCargoResult() error {
+func (j *Job) validateResultFits() error {
 	copies := len(j.Steps) + 1
 	var size int64
 	sizeOf := map[string]int64{}

@@ -21,6 +21,10 @@ var inputNames = map[Manager][]string{
 	// A Cargo job names its files at any relative path (see
 	// ValidCargoInputPath); these two are the ones every job has, at the root.
 	ManagerCargo: {"Cargo.lock", "Cargo.toml"},
+	// A Bundler job names the stand-in gemspecs at paths of their own (see
+	// ValidBundlerInputPath); these three are the ones every job has, at the
+	// root.
+	ManagerBundler: {"Gemfile.lock", "Gemfile", "Gemfile.pin"},
 }
 
 // optionalInputNames are the files a job may carry besides the required ones.
@@ -60,6 +64,8 @@ var opManager = map[Op]Manager{
 	OpGradleUpdateLocks: ManagerGradle,
 	OpCargoUpdate:       ManagerCargo,
 	OpCargoUnlock:       ManagerCargo,
+	OpBundlerPin:        ManagerBundler,
+	OpBundlerRelock:     ManagerBundler,
 }
 
 // RequiredInputNames returns the file names a job for m must carry.
@@ -84,9 +90,9 @@ func InputNames(m Manager) []string {
 // change, and the others come back as they were after the run, for the caller
 // to compare.
 //
-// A Cargo job names its inputs at any relative path, so the names here are only
-// the two files every job has; Job.Validate accepts any declared input as an
-// output of a Cargo job.
+// A Cargo or Bundler job names its inputs at paths of its own, so the names
+// here are only the files every job has; Job.Validate accepts any declared
+// input as an output of such a job.
 func OutputNames(m Manager) []string {
 	out := RequiredInputNames(m)
 	switch m {
@@ -251,7 +257,7 @@ func (j *Job) Validate() error {
 		return fmt.Errorf("no outputs")
 	}
 	allowed := OutputNames(j.Manager)
-	if j.Manager == ManagerCargo {
+	if j.Manager == ManagerCargo || j.Manager == ManagerBundler {
 		allowed = nil
 		for _, in := range j.Inputs {
 			allowed = append(allowed, in.Path)
@@ -267,8 +273,13 @@ func (j *Job) Validate() error {
 		}
 		outSeen[o] = true
 	}
-	if j.Manager == ManagerCargo {
-		if err := j.validateCargoResult(); err != nil {
+	if j.Manager == ManagerCargo || j.Manager == ManagerBundler {
+		if err := j.validateResultFits(); err != nil {
+			return err
+		}
+	}
+	if j.Manager == ManagerBundler {
+		if err := j.validateBundlerSteps(); err != nil {
 			return err
 		}
 	}
@@ -290,8 +301,11 @@ var sha512Re = regexp.MustCompile(`^[0-9a-f]{128}$`)
 // placed. It follows from the tool alone.
 func ToolPath(t Tool) string {
 	ext := ".tgz"
-	if t.Format == FormatWheel {
+	switch t.Format {
+	case FormatWheel:
 		ext = ".whl"
+	case FormatGem:
+		ext = ".gem"
 	}
 	return ToolsDirName + "/" + string(t.Name) + "-" + t.Version + ext
 }
@@ -310,6 +324,9 @@ func (j *Job) validateRuntime() error {
 	if spec.Kind != KindFor(j.Manager) {
 		return fmt.Errorf("runtime %q is not one %s runs in", j.Runtime.ID, j.Manager)
 	}
+	if spec.Kind != KindRuby && (j.Runtime.RubyGems != "" || j.Runtime.GemrcSHA256 != "") {
+		return fmt.Errorf("a %s runtime has no RubyGems version or gemrc", spec.Kind)
+	}
 	if spec.Kind == KindGradle {
 		// The runtime is one version of Gradle on one JDK, so the job names
 		// exactly the version of its row.
@@ -320,6 +337,18 @@ func (j *Job) validateRuntime() error {
 	}
 	if !ValidSemver(j.Runtime.Version) || !strings.HasPrefix(j.Runtime.Version, spec.Series+".") {
 		return fmt.Errorf("runtime version %q is not a version of %s", j.Runtime.Version, j.Runtime.ID)
+	}
+	if spec.Kind == KindRuby {
+		if j.Runtime.Pip != "" {
+			return fmt.Errorf("a %s runtime has no pip", spec.Kind)
+		}
+		if !ValidRubyGemsVersion(j.Runtime.RubyGems) {
+			return fmt.Errorf("invalid RubyGems version %q", j.Runtime.RubyGems)
+		}
+		if j.Runtime.GemrcSHA256 != "" && !ValidSHA256(j.Runtime.GemrcSHA256) {
+			return fmt.Errorf("invalid gemrc sha256 %q", j.Runtime.GemrcSHA256)
+		}
+		return nil
 	}
 	if spec.Kind == KindPython {
 		if j.Manager == ManagerPip && !ValidPythonVersion(j.Runtime.Pip) {
@@ -360,9 +389,10 @@ func (j *Job) validateTool() error {
 		return fmt.Errorf("invalid tool version %q", t.Version)
 	}
 	switch {
-	case t.Format == FormatNpmTgz && t.Name != ManagerUv && t.RunWithNode && !pnpmIsExecutable(t):
+	case t.Format == FormatNpmTgz && t.Name != ManagerUv && t.Name != ManagerBundler && t.RunWithNode && !pnpmIsExecutable(t):
 	case t.Format == FormatNpmTgz && t.Name == ManagerPnpm && !t.RunWithNode && pnpmIsExecutable(t):
 	case t.Format == FormatWheel && t.Name == ManagerUv && !t.RunWithNode:
+	case t.Format == FormatGem && t.Name == ManagerBundler && !t.RunWithNode && t.Entry == BundlerEntry:
 	default:
 		return fmt.Errorf("tool format %q (run with node: %v) does not fit %s", t.Format, t.RunWithNode, t.Name)
 	}
@@ -411,8 +441,11 @@ func ValidEntry(p string) error {
 }
 
 func (j *Job) validateInputs() error {
-	if j.Manager == ManagerCargo {
+	switch j.Manager {
+	case ManagerCargo:
 		return j.validateCargoInputs()
+	case ManagerBundler:
+		return j.validateBundlerInputs()
 	}
 	if len(j.Inputs) > MaxInputs {
 		return fmt.Errorf("%d inputs exceed %d", len(j.Inputs), MaxInputs)
@@ -425,7 +458,7 @@ func (j *Job) validateInputs() error {
 			return fmt.Errorf("input %q is not an input of %s", in.Path, j.Manager)
 		}
 		if in.Role != "" {
-			return fmt.Errorf("input %q has a role, which only a %s job uses", in.Path, ManagerCargo)
+			return fmt.Errorf("input %q has a role, which only a %s or %s job uses", in.Path, ManagerCargo, ManagerBundler)
 		}
 		if seen[in.Path] {
 			return fmt.Errorf("duplicate input %q", in.Path)
@@ -541,7 +574,7 @@ func (s *Step) Validate(m Manager) error {
 	if len(s.Packages) > MaxPackages {
 		return fmt.Errorf("%d packages exceed %d", len(s.Packages), MaxPackages)
 	}
-	needPkgs := s.Op == OpUvUpgrade || s.Op == OpUvUpgradeChain || s.Op == OpGoGet || s.Op == OpGradleUpdateLocks || s.Op == OpCargoUpdate || s.Op == OpCargoUnlock
+	needPkgs := s.Op == OpUvUpgrade || s.Op == OpUvUpgradeChain || s.Op == OpGoGet || s.Op == OpGradleUpdateLocks || s.Op == OpCargoUpdate || s.Op == OpCargoUnlock || s.Op == OpBundlerPin
 	if needPkgs != (len(s.Packages) > 0) {
 		if needPkgs {
 			return fmt.Errorf("%s needs packages", s.Op)
@@ -564,6 +597,14 @@ func (s *Step) Validate(m Manager) error {
 		if s.Scratch {
 			return fmt.Errorf("%s changes the working tree and is not a scratch step", s.Op)
 		}
+	}
+	if s.Op == OpBundlerPin || s.Op == OpBundlerRelock {
+		if s.Scratch {
+			return fmt.Errorf("%s changes the working tree and is not a scratch step", s.Op)
+		}
+	}
+	if s.Op == OpBundlerPin && len(s.Packages) > MaxBundlerPin {
+		return fmt.Errorf("%s takes at most %d gems, not %d", s.Op, MaxBundlerPin, len(s.Packages))
 	}
 	if (s.RequireHashes || s.Target != nil) && s.Op != OpPipDryRun {
 		return fmt.Errorf("require_hashes and target are only for %s", OpPipDryRun)
@@ -591,7 +632,7 @@ func (s *Step) Validate(m Manager) error {
 }
 
 // validatePackage checks a package of a uv.upgrade, uv.upgrade_chain, go.get,
-// gradle.update_locks or cargo.update step. For gradle.update_locks it is a group:artifact name
+// gradle.update_locks, cargo.update, cargo.unlock or bundler.pin step. For gradle.update_locks it is a group:artifact name
 // alone. For go.get it is a module path and an exact version. For uv it is a
 // Python project name and normalized versions. uv.upgrade needs a version and
 // takes no lowest version; uv.upgrade_chain takes a version, a lowest version
@@ -600,7 +641,7 @@ func validatePackage(op Op, p Package) error {
 	if strings.HasPrefix(p.Name, "-") || strings.HasPrefix(p.Version, "-") || strings.HasPrefix(p.AtLeast, "-") || strings.HasPrefix(p.From, "-") {
 		return fmt.Errorf("value starting with '-' is refused")
 	}
-	if p.From != "" && op != OpCargoUpdate && op != OpCargoUnlock {
+	if p.From != "" && op != OpCargoUpdate && op != OpCargoUnlock && op != OpBundlerPin {
 		return fmt.Errorf("%s takes no current version", op)
 	}
 	if op == OpCargoUpdate {
@@ -608,6 +649,9 @@ func validatePackage(op Op, p Package) error {
 	}
 	if op == OpCargoUnlock {
 		return validateCargoUnlockPackage(p)
+	}
+	if op == OpBundlerPin {
+		return validateBundlerPackage(p)
 	}
 	if op == OpGradleUpdateLocks {
 		if !ValidGradleDependency(p.Name) {

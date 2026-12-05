@@ -19,8 +19,14 @@ func TestDockerCoverPathsAreTheOnesTheContainerDoesNotCoverForEveryRuntime(t *te
 	}
 	for _, id := range remediation.DefaultRuntimeIDs() {
 		spec, _ := worker.LookupRuntime(id)
-		if got := dockerCoverPaths(spec); len(got) != 0 {
-			t.Errorf("%s: %v", id, got)
+		// The GEM_HOME of an official ruby image is writable by everyone, so its
+		// container covers it with a tmpfs; no other row has such a path.
+		var want []string
+		if spec.Kind == worker.KindRuby {
+			want = []string{"/usr/local/bundle"}
+		}
+		if got := dockerCoverPaths(spec); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", id, got, want)
 		}
 	}
 }
@@ -84,5 +90,22 @@ func TestOnDemandRuntimeTakesOnlyGradleRowsTestedOnThePlatform(t *testing.T) {
 		if _, err := onDemandRuntime(id, "linux/amd64"); err == nil {
 			t.Errorf("%s was taken as an on-demand runtime", id)
 		}
+	}
+}
+
+func TestReadOnlyRootForRustAndRubyRows(t *testing.T) {
+	seen := map[worker.RuntimeKind]bool{}
+	for _, r := range worker.Runtimes() {
+		if !r.HasImage() {
+			continue
+		}
+		want := r.Kind == worker.KindRust || r.Kind == worker.KindRuby
+		if got := readOnlyRootFor(r); got != want {
+			t.Errorf("%s: read-only root = %v, want %v", r.ID, got, want)
+		}
+		seen[r.Kind] = true
+	}
+	if !seen[worker.KindRuby] || !seen[worker.KindRust] {
+		t.Errorf("kinds seen: %v", seen)
 	}
 }

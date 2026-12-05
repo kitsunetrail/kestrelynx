@@ -23,6 +23,29 @@ type fakeGemIndex struct {
 	files map[string][]GemIndexRow
 	err   map[string]error
 	calls []string
+	// yanks are the withdrawn distributions the list of versions records by
+	// gem, and yankErr is returned by a read of the list.
+	yanks      map[string][]GemYank
+	yankErr    error
+	yankReads  [][]string
+	yankLimits []int64
+}
+
+func (f *fakeGemIndex) Yanks(_ context.Context, names []string, limit int64) (map[string][]GemYank, int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.yankReads = append(f.yankReads, append([]string(nil), names...))
+	f.yankLimits = append(f.yankLimits, limit)
+	if f.yankErr != nil {
+		return nil, 0, f.yankErr
+	}
+	out := map[string][]GemYank{}
+	for _, n := range names {
+		if y, ok := f.yanks[n]; ok {
+			out[n] = y
+		}
+	}
+	return out, 100, nil
 }
 
 func (f *fakeGemIndex) Info(_ context.Context, name string, limit int64) ([]GemIndexRow, int64, error) {
@@ -44,7 +67,7 @@ func (f *fakeGemIndex) Info(_ context.Context, name string, limit int64) ([]GemI
 func gemRowsAt(at time.Time, versions ...string) []GemIndexRow {
 	var rows []GemIndexRow
 	for _, v := range versions {
-		rows = append(rows, GemIndexRow{Version: v, CreatedOK: true, CreatedAt: at})
+		rows = append(rows, GemIndexRow{Version: v, CreatedOK: true, CreatedAt: at, Checksum: sha256Hex([]byte("gem " + v))})
 	}
 	return rows
 }
@@ -76,6 +99,16 @@ type rubyFlow struct {
 	// inject may add to the report of a scan.
 	inject func(run int, rep *scanner.ImageScan)
 	scans  [][]string
+	// The scans of whole lockfiles, which the update makes before and after
+	// (the search for targets scans lockfiles of one gem): fullVulns, when set,
+	// gives their vulnerabilities in place of vulns, fullInject changes their
+	// report, and fullWarn, fullUnread and fullTruncated say what the scan
+	// reported of itself.
+	fullVulns     map[string][]string
+	fullInject    func(rep *scanner.ImageScan)
+	fullWarn      bool
+	fullUnread    bool
+	fullTruncated bool
 }
 
 // gemTargetScanned is a result the fake scanner gives for a lockfile.
@@ -100,14 +133,14 @@ func newRubyFlow(t *testing.T, files map[string]string, idx *fakeGemIndex, fs ..
 	if f.item.Category != CategoryDependencyUpdateCandidate {
 		t.Fatalf("the plan gave %s %s (%s)", f.item.Category, f.item.Reason, f.item.Detail)
 	}
+	// The tests of the search for targets end where the container is asked to
+	// run: its first step fails.
 	f.work = &fakeWork{script: func(n int, job worker.Job, src map[string][]byte) fakeOutcome {
-		t.Errorf("a work container ran (job %d)", n)
-		return fakeOutcome{}
+		return fakeOutcome{failStep: stepBundlerPin}
 	}}
 	f.fs = &fakeFS{fn: f.scan}
 	f.cfg = LangUpdateConfig{Scanner: f.fs, Work: f.work, PyPI: &fakePyPI{}, Npm: &fakeNpm{}, GemIndex: idx, GitHub: f.gh,
-		RubyRuntime: func(string) (string, bool) { return "3.6.9", true },
-		Prepared:    fsConds, MaxJobs: 5, Now: func() time.Time { return rubyNow }}
+		Prepared: fsConds, MaxJobs: 5, Now: func() time.Time { return rubyNow }}
 	f.cfg = withTestTools(t, f.cfg)
 	return f
 }
@@ -128,10 +161,38 @@ func (f *rubyFlow) scan(n int, files map[string][]byte) (scanner.FSScan, error) 
 	var packages []scanner.ResultPackages
 	var findings []scanner.Finding
 	var seen []string
+	full := false
 	for _, name := range names {
 		l, err := parseBundlerLock(files[name])
 		if err != nil {
 			return scanner.FSScan{}, err
+		}
+		if len(l.Sources) > 0 || len(l.Gem.Specs) != 1 {
+			// A lockfile of a whole project: a result of type bundler with every
+			// gem of it, and the vulnerabilities the test gives each.
+			rp := scanner.ResultPackages{Target: name, Class: inventory.ClassLang, Type: "bundler"}
+			seen := map[string]bool{}
+			for _, src := range append([]*bundlerSource{l.Gem}, l.Sources...) {
+				for _, sp := range src.Specs {
+					key := sp.Name + " " + sp.Version
+					if seen[key] {
+						continue
+					}
+					seen[key] = true
+					rp.Packages = append(rp.Packages, scanner.Package{Name: sp.Name, Version: sp.Version})
+					ids := f.vulns[key]
+					if f.fullVulns != nil {
+						ids = f.fullVulns[key]
+					}
+					for _, id := range ids {
+						findings = append(findings, scanner.Finding{Class: inventory.ClassLang, Type: "bundler", Target: name, Package: sp.Name,
+							InstalledVer: sp.Version, VulnID: id, Status: scanner.StatusFixed, Severity: scanner.SeverityHigh})
+					}
+				}
+			}
+			packages = append(packages, rp)
+			full = true
+			continue
 		}
 		sp := l.Gem.Specs[0]
 		seen = append(seen, sp.Name+" "+sp.Version)
@@ -157,7 +218,16 @@ func (f *rubyFlow) scan(n int, files map[string][]byte) (scanner.FSScan, error) 
 	if f.inject != nil {
 		f.inject(n, &rep)
 	}
-	return scanner.FSScan{Conditions: fsConds, LogRead: !f.logUnread, Warned: f.warn != nil && f.warn(n), Report: rep}, nil
+	scan := scanner.FSScan{Conditions: fsConds, LogRead: !f.logUnread, Warned: f.warn != nil && f.warn(n), Report: rep}
+	if full {
+		if f.fullInject != nil {
+			f.fullInject(&scan.Report)
+		}
+		scan.LogRead = scan.LogRead && !f.fullUnread
+		scan.Warned = scan.Warned || f.fullWarn
+		scan.Report.PackagesTruncated = scan.Report.PackagesTruncated || f.fullTruncated
+	}
+	return scan, nil
 }
 
 func (f *rubyFlow) run() LanguageItem {
@@ -195,13 +265,15 @@ func miniIndex() *fakeGemIndex {
 		"activesupport": gemRowsAt(rubyLongAgo, "8.0.5", "8.0.5.1", "8.0.5.2", "8.1.0", "9.0.0"),
 		"rack":          gemRowsAt(rubyLongAgo, "3.2.8", "3.2.9", "3.2.10", "3.3.0"),
 		"rexml":         gemRowsAt(rubyLongAgo, "3.4.1", "3.4.2"),
+		"bundler":       gemRowsAt(rubyLongAgo, "2.6.9", "4.0.20"),
 	}}
 }
 
-// wantRubyStop requires the item to have ended where the stage stops for now.
+// wantRubyStop requires the item to have ended where the tests of the search
+// for targets let it end: the update is made, and its first step fails.
 func wantRubyStop(t *testing.T, it LanguageItem) {
 	t.Helper()
-	if it.Category != CategoryFailed || it.Reason != ReasonUpdateInputInvalid || !strings.Contains(it.Detail, "bundler updates are not supported yet") {
+	if it.Category != CategoryManual || it.Reason != ReasonUpdateStepFailed {
 		t.Fatalf("item = %s %s (%s)", it.Category, it.Reason, it.Detail)
 	}
 }
@@ -218,7 +290,7 @@ func wantRubyManual(t *testing.T, p LanguagePackage, reason Reason, detail strin
 // The target of each gem is the lowest version of its series whose lockfile
 // shows none of its vulnerabilities, however the findings word the fixes: the
 // gem that is still vulnerable at the first version the fixes name is taken
-// further. The stage ends there: no work container runs.
+// further. The container is then asked to run the update.
 func TestRubyUpdateChoosesTargets(t *testing.T) {
 	f := miniFlow(t, miniIndex(), gemFindings()...)
 	f.vulns = map[string][]string{
@@ -233,8 +305,8 @@ func TestRubyUpdateChoosesTargets(t *testing.T) {
 	if p := f.pkg(it, "rack"); p.SelectionLowerBound != "3.2.10" {
 		t.Errorf("rack target = %q", p.SelectionLowerBound)
 	}
-	if f.work.calls != 0 || it.UpdateExecuted {
-		t.Errorf("work calls = %d, executed = %v", f.work.calls, it.UpdateExecuted)
+	if f.work.calls != 1 {
+		t.Errorf("work calls = %d", f.work.calls)
 	}
 	// The scans were of the log-reading kind, under the cycle's conditions.
 	if len(f.fs.opts) == 0 {
@@ -538,27 +610,32 @@ func TestRubyUpdateInputs(t *testing.T) {
 		}
 	})
 	t.Run("there is no Ruby runtime for the project", func(t *testing.T) {
-		for _, fn := range []func(string) (string, bool){nil, func(string) (string, bool) { return "", false }} {
-			f := miniFlow(t, miniIndex(), gemFindings()[0])
-			f.cfg.RubyRuntime = fn
+		// Ruby 3.2 is past its support, and a series the table does not know has no
+		// row either.
+		for _, v := range []string{"3.2.5p208", "2.7.8p225", "9.9.1p1"} {
+			lock := strings.Replace(rubyMiniLock, "ruby 3.4.4p34", "ruby "+v, 1)
+			f := newRubyFlow(t, map[string]string{"Gemfile": rubyMiniGemfile, "Gemfile.lock": lock}, miniIndex(), gemFindings()[0])
 			it := f.run()
-			if it.Category != CategoryManual || it.Reason != ReasonRubyRuntimeUnavailable || !strings.Contains(it.Detail, "3.4") {
-				t.Errorf("item = %s %s (%s)", it.Category, it.Reason, it.Detail)
+			series := rubySeries(strings.SplitN(v, "p", 2)[0])
+			if it.Category != CategoryManual || it.Reason != ReasonRubyRuntimeUnavailable || !strings.Contains(it.Detail, series) {
+				t.Errorf("%s: item = %s %s (%s)", v, it.Category, it.Reason, it.Detail)
 			}
-			wantRubyManual(t, f.pkg(it, "activesupport"), ReasonRubyRuntimeUnavailable, "3.4")
-			if len(f.idx.calls) != 0 {
-				t.Errorf("the index was read: %v", f.idx.calls)
+			wantRubyManual(t, f.pkg(it, "activesupport"), ReasonRubyRuntimeUnavailable, series)
+			if len(f.idx.calls) != 0 || f.work.calls != 0 {
+				t.Errorf("%s: the index was read (%v) or a container ran (%d)", v, f.idx.calls, f.work.calls)
 			}
 		}
 	})
-	t.Run("the runtime is asked for the Ruby of the project", func(t *testing.T) {
+	t.Run("the update runs in the row of the Ruby of the project", func(t *testing.T) {
 		f := miniFlow(t, miniIndex(), gemFindings()[0])
-		var asked string
-		f.cfg.RubyRuntime = func(v string) (string, bool) { asked = v; return "3.6.9", true }
 		f.vulns = map[string][]string{"activesupport 8.0.5": {"GHSA-AS"}}
 		f.run()
-		if asked != "3.4.4" {
-			t.Errorf("asked for %q", asked)
+		if f.work.calls != 1 {
+			t.Fatalf("work calls = %d", f.work.calls)
+		}
+		rt := f.work.jobs[0].Runtime
+		if rt.ID != "ruby3.4" || rt.RubyGems == "" || rt.Version == "" || !strings.HasPrefix(rt.Version, "3.4.") {
+			t.Errorf("runtime = %+v", rt)
 		}
 	})
 	t.Run("there is no index client", func(t *testing.T) {
@@ -690,19 +767,6 @@ func TestRubyUpdateKeepsIndexFiles(t *testing.T) {
 	}
 }
 
-// An item whose update the stage cannot make yet stops the same way whatever
-// the manager does elsewhere: Bundler's update is refused by name.
-func TestRubyUpdateIsRefusedAfterTargets(t *testing.T) {
-	f := miniFlow(t, miniIndex(), gemFindings()[0])
-	f.vulns = map[string][]string{"activesupport 8.0.5": {"GHSA-AS"}}
-	it := f.run()
-	wantRubyStop(t, it)
-	p := f.pkg(it, "activesupport")
-	if p.Action != ActionManual || p.Reason != ReasonUpdateInputInvalid || p.AdoptedVersion != "" || len(it.Artifacts) != 0 || it.UpdateExecuted || it.PostUpdateCheckExecuted {
-		t.Errorf("package = %+v item executed %v", p, it.UpdateExecuted)
-	}
-}
-
 // The branches that used to fall to a default for a manager they do not know
 // say so for Bundler: its update is not made by the general path of the
 // stage.
@@ -722,8 +786,10 @@ func TestBundlerIsNotUpdatedByTheGeneralPath(t *testing.T) {
 	if got := sourceScanTypes[ManagerBundler]; got != "bundler" {
 		t.Errorf("scan type = %q", got)
 	}
-	run := &updateRun{u: up, it: &f.item}
-	if fail := run.run(context.Background()); fail == nil || fail.category != CategoryFailed || !strings.Contains(fail.detail, "not supported yet") {
+	// An update run that was not set up by the stage for a Bundler item stops
+	// before anything is run.
+	run := &updateRun{u: up, it: &f.item, upd: &LanguageUpdate{}}
+	if fail := run.run(context.Background()); fail == nil || fail.category != CategoryFailed || !strings.Contains(fail.detail, "no record of the Bundler project") {
 		t.Errorf("fail = %+v", fail)
 	}
 	if f.work.calls != 0 {

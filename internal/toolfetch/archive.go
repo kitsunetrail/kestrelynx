@@ -137,3 +137,102 @@ func inspectWheel(file, entry string) (archiveInfo, error) {
 	}
 	return info, nil
 }
+
+// inspectGem lists a .gem file without writing anything out: its outer tar
+// holds regular files of plain names, and data.tar.gz, once, which expands
+// within the limits, holds only files and directories at clean relative paths
+// and has the entry as a regular file.
+func inspectGem(file, entry string) (archiveInfo, error) {
+	var info archiveInfo
+	f, err := os.Open(file)
+	if err != nil {
+		return info, err
+	}
+	defer f.Close()
+	outer := tar.NewReader(f)
+	seen := false
+	for {
+		h, err := outer.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return info, fmt.Errorf("not a tar stream: %w", err)
+		}
+		if h.Typeflag != tar.TypeReg {
+			return info, fmt.Errorf("%q is not a regular file", h.Name)
+		}
+		if h.Name == "" || strings.ContainsAny(h.Name, "/\\") || h.Name == "." || h.Name == ".." {
+			return info, fmt.Errorf("%q is not a plain name", h.Name)
+		}
+		if h.Name != "data.tar.gz" {
+			continue
+		}
+		if seen {
+			return info, fmt.Errorf("%q appears twice", h.Name)
+		}
+		seen = true
+		if info, err = inspectGemData(outer, entry); err != nil {
+			return info, err
+		}
+	}
+	if !seen {
+		return info, fmt.Errorf("has no %q", "data.tar.gz")
+	}
+	return info, nil
+}
+
+// inspectGemData lists the data.tar.gz of a gem read from r.
+func inspectGemData(r io.Reader, entry string) (archiveInfo, error) {
+	var info archiveInfo
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return info, fmt.Errorf("data.tar.gz is not a gzip stream: %w", err)
+	}
+	defer zr.Close()
+	tr := tar.NewReader(&countLimit{r: zr, n: maxExpanded})
+	found := false
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if errors.Is(err, errTooLarge) {
+			return info, fmt.Errorf("expands to more than %d bytes", int64(maxExpanded))
+		}
+		if err != nil {
+			return info, fmt.Errorf("data.tar.gz is not a tar stream: %w", err)
+		}
+		if info.files++; info.files > maxArchiveFile {
+			return info, fmt.Errorf("holds more than %d files", maxArchiveFile)
+		}
+		switch h.Typeflag {
+		case tar.TypeReg, tar.TypeDir:
+		case tar.TypeXGlobalHeader:
+			continue
+		default:
+			return info, fmt.Errorf("%q is neither a file nor a directory", h.Name)
+		}
+		name := strings.TrimSuffix(h.Name, "/")
+		if name == "" || path.Clean(name) != name || path.IsAbs(name) || name == "." || strings.HasPrefix(name, "../") {
+			return info, fmt.Errorf("%q is not a clean relative path", h.Name)
+		}
+		if h.Size < 0 {
+			return info, fmt.Errorf("%q has a negative size", h.Name)
+		}
+		info.expanded += h.Size
+		if info.expanded > maxExpanded {
+			return info, fmt.Errorf("expands to more than %d bytes", int64(maxExpanded))
+		}
+		if h.Typeflag == tar.TypeReg && name == entry {
+			if found {
+				return info, fmt.Errorf("%q appears twice", entry)
+			}
+			found = true
+		}
+	}
+	if !found {
+		return info, fmt.Errorf("has no %q", entry)
+	}
+	return info, nil
+}

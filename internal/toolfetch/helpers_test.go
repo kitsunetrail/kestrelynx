@@ -216,6 +216,9 @@ func (f *fakeRegistry) provider(t *testing.T, dir string, mod func(*Config)) *Pr
 	u, _ := url.Parse(f.srv.URL)
 	p.net.policy = netPolicy{hosts: map[string]bool{u.Hostname(): true}, port: u.Port()}
 	p.npmBase, p.pypi = f.srv.URL, f.srv.URL
+	p.gemsIndex, p.gems = f.srv.URL, f.srv.URL
+	p.gemIndexNet.policy = p.net.policy
+	p.gemFileNet.policy = p.net.policy
 	return p
 }
 

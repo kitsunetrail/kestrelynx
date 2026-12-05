@@ -15,6 +15,9 @@ type ToolRequest struct {
 	NodeVersion string
 	// SpecHash is "<algo>.<hex>" from the project's packageManager, or "".
 	SpecHash string
+	// ExpectSHA256 is the sha256 the file must have; Bundler's is the checksum
+	// the compact index lists for the release, and no other manager sets it.
+	ExpectSHA256 string
 }
 
 // ToolArtifact is a verified release file in the main process's cache.

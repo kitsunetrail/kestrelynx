@@ -25,7 +25,7 @@ const (
 // was fetched now or found in the cache: the versions of the files allow the
 // job's Node.js, and they were published long enough ago.
 func (p *Provider) checkPolicy(in input, published time.Time, engines []string) *Error {
-	if in.t.manager != ManagerUv {
+	if in.t.manager == ManagerNpm || in.t.manager == ManagerPnpm {
 		for _, r := range engines {
 			ok, valid := rangeAllows(r, in.node)
 			switch {
@@ -99,6 +99,9 @@ func (p *Provider) fromCache(key string, in input, e entry) (Artifact, cacheStat
 		if specWrap, err = p.cache.verify(*e.Wrapper, in.wrapperAlgo()); err != nil {
 			return Artifact{}, cachePartial, nil
 		}
+	}
+	if in.expect != "" && e.Main.SHA256 != in.expect {
+		return Artifact{}, cacheMiss, manual(CodeHashMismatch, "the cached %s %s is not the file with the expected sha256", in.t.manager, in.t.version)
 	}
 	if e := p.checkPolicy(in, e.PublishedAt, e.Engines); e != nil {
 		return Artifact{}, cacheMiss, e
@@ -180,6 +183,9 @@ func (p *Provider) fetchWithin(ctx context.Context, key string, in input, have *
 	if e != nil {
 		return Artifact{}, e
 	}
+	if in.expect != "" && (mainMeta.algo != "sha256" || mainMeta.sum != in.expect) {
+		return Artifact{}, manual(CodeHashMismatch, "the registry lists another sha256 for %s %s than the expected one", t.manager, t.version)
+	}
 	published, engines := mainMeta.published, nonEmpty(mainMeta.engines)
 	var wrapMeta *meta
 	if t.wrapper != nil {
@@ -235,6 +241,10 @@ func (p *Provider) fetchWithin(ctx context.Context, key string, in input, have *
 			p.discard(pt)
 			return Artifact{}, manual(CodeHashMismatch, "%s %s does not match the declared hash", t.manager, t.version)
 		}
+		if in.expect != "" && pt.SHA256 != in.expect {
+			p.discard(pt)
+			return Artifact{}, manual(CodeHashMismatch, "%s %s is not the file with the expected sha256", t.manager, t.version)
+		}
 		ent.Main = pt
 	}
 	switch {
@@ -273,6 +283,15 @@ func (p *Provider) discard(pt part) {
 	}
 }
 
+// sha256Hex reports whether s is 64 lowercase hex digits.
+func sha256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil && s == strings.ToLower(s)
+}
+
 func nonEmpty(s string) []string {
 	if strings.TrimSpace(s) == "" {
 		return nil
@@ -293,7 +312,7 @@ func (p *Provider) acquire(ctx context.Context, m meta, specAlgo string, t targe
 	err = retry(ctx, func() error {
 		os.Remove(tmp)
 		var derr error
-		d, derr = p.net.download(ctx, m.url, tmp, maxArtifact, specAlgo)
+		d, derr = p.fetcherFor(t).download(ctx, m.url, tmp, maxArtifact, specAlgo)
 		return derr
 	})
 	if err != nil {
@@ -310,8 +329,11 @@ func (p *Provider) acquire(ctx context.Context, m meta, specAlgo string, t targe
 	}
 	if main {
 		inspect := inspectTgz
-		if t.format == FormatWheel {
+		switch t.format {
+		case FormatWheel:
 			inspect = inspectWheel
+		case FormatGem:
+			inspect = inspectGem
 		}
 		if _, err := inspect(tmp, t.entry); err != nil {
 			os.Remove(tmp)
@@ -323,6 +345,15 @@ func (p *Provider) acquire(ctx context.Context, m meta, specAlgo string, t targe
 		return part{}, "", deferred(CodeFetchFailed, "the tool cache could not be written: %v", err)
 	}
 	return part{Name: m.name, Size: d.size, SHA256: d.sha256, SHA512: d.sha512, Integrity: m.algo + "-" + m.sum}, d.spec, nil
+}
+
+// fetcherFor returns the fetcher whose policy the files of the target come
+// under.
+func (p *Provider) fetcherFor(t target) *fetcher {
+	if t.manager == ManagerBundler {
+		return p.gemFileNet
+	}
+	return p.net
 }
 
 func (p *Provider) downloadError(err error, m meta) *Error {
@@ -339,8 +370,11 @@ func (p *Provider) downloadError(err error, m meta) *Error {
 // metadata reads the registry's document for the version and the time it was
 // published.
 func (p *Provider) metadata(ctx context.Context, src source, ver string) (meta, *Error) {
-	if src.registry == "pypi" {
+	switch src.registry {
+	case "pypi":
 		return p.pypiMeta(ctx, src, ver)
+	case "rubygems":
+		return p.rubygemsMeta(ctx, src, ver)
 	}
 	return p.npmMeta(ctx, src, ver)
 }
@@ -473,6 +507,91 @@ func (p *Provider) pypiMeta(ctx context.Context, src source, ver string) (meta, 
 		}
 	}
 	return m, nil
+}
+
+// rubygemsMeta reads the compact index of the gem for the line of exactly this
+// version: the one with no platform suffix and no content address after the
+// version. It gives the sha256 of the .gem file and the time the release was
+// created; the file is served by rubygems.org itself.
+func (p *Provider) rubygemsMeta(ctx context.Context, src source, ver string) (meta, *Error) {
+	what := src.name + " " + ver
+	var doc []byte
+	err := retry(ctx, func() error {
+		var gerr error
+		doc, gerr = p.gemIndexNet.getText(ctx, p.gemsIndex+"/info/"+url.PathEscape(src.name), maxIndexDoc)
+		return gerr
+	})
+	if err != nil {
+		return meta{}, p.lookupError(err, what)
+	}
+	line, e := compactIndexLine(doc, ver)
+	if e != nil {
+		return meta{}, e
+	}
+	fileName := src.name + "-" + ver + ".gem"
+	m := meta{name: fileName, url: p.gems + "/gems/" + url.PathEscape(fileName), algo: "sha256", sum: line.checksum, published: line.created}
+	if u, err := url.Parse(m.url); err != nil || p.gemFileNet.policy.check(u) != nil {
+		return meta{}, manual(CodeMetadataInvalid, "the registry lists a file address for %s that is not allowed", fileName)
+	}
+	return m, nil
+}
+
+// indexLine is the line of a compact index for one release.
+type indexLine struct {
+	checksum string // sha256, lower case hex; "" when the line has none
+	created  time.Time
+}
+
+// compactIndexLine finds the line of the exact version in the compact index
+// document of a gem. Each line is "<version>[-<platform or content address>]
+// <dependencies>|<name>:<value>,..."; the line wanted starts with the version
+// and a space, so a release for a platform or with a content address, whose
+// version is followed by a suffix, is not taken. Exactly one such line must be
+// there.
+func compactIndexLine(doc []byte, ver string) (indexLine, *Error) {
+	what := "bundler " + ver
+	var found []string
+	for _, l := range strings.Split(string(doc), "\n") {
+		if rest, ok := strings.CutPrefix(l, ver+" "); ok {
+			found = append(found, rest)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return indexLine{}, manual(CodeVersionNotFound, "%s is not in the registry", what)
+	case 1:
+	default:
+		return indexLine{}, manual(CodeMetadataInvalid, "the registry lists %s %d times", what, len(found))
+	}
+	_, attrs, ok := strings.Cut(found[0], "|")
+	if !ok {
+		return indexLine{}, manual(CodeMetadataInvalid, "the registry's line for %s cannot be read", what)
+	}
+	var out indexLine
+	for _, a := range strings.Split(attrs, ",") {
+		key, val, _ := strings.Cut(a, ":")
+		switch key {
+		case "checksum":
+			sum := strings.ToLower(val)
+			if b, err := hex.DecodeString(sum); err != nil || len(b) != 32 || sum != val {
+				return indexLine{}, manual(CodeMetadataInvalid, "the registry lists no sha256 for %s", what)
+			}
+			out.checksum = sum
+		case "created_at":
+			if t, err := time.Parse(time.RFC3339, val); err == nil {
+				out.created = t
+			}
+		case "platform":
+			// A release for a platform is another file than the one taken.
+			if val != "ruby" {
+				return indexLine{}, manual(CodeMetadataInvalid, "the registry's line for %s is for the platform %q", what, clip(val))
+			}
+		}
+	}
+	if out.checksum == "" {
+		return indexLine{}, manual(CodeMetadataInvalid, "the registry lists no sha256 for %s", what)
+	}
+	return out, nil
 }
 
 // wheelName is the platform tag set the wheel for a platform must have.

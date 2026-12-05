@@ -361,6 +361,10 @@ func rubyMatch(lock *bundlerLock, direct map[string]bool, lockPath string, g *fi
 		manualPackage(&p, ReasonNotFoundInSource, "Gemfile.lock does not list the gem")
 		return p
 	case !versionsEqual(schemeRubyGems, version, g.Installed):
+		// The file has the gem at another version: that is kept, as for the
+		// other managers, so that the difference is shown.
+		p.Occurrences = []SourceOccurrence{{Path: lockPath, Version: version, Direct: direct[g.Name]}}
+		p.Relation = relationOf(p.Occurrences)
 		manualPackage(&p, ReasonNotFoundInSource, fmt.Sprintf("Gemfile.lock lists the gem at %s, not %s", version, g.Installed))
 		return p
 	case !lock.inGemSection(g.Name):

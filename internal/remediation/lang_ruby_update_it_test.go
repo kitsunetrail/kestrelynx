@@ -8,6 +8,14 @@ import (
 	"github.com/kitsunetrail/kestrelynx/internal/worker"
 )
 
+// itBundlerFiles are the files of the project itBundlerUpdate updates, in the
+// directory of the unit.
+func itBundlerFiles(rt worker.RuntimeSpec) map[string]string {
+	lock := "GEM\n  remote: https://rubygems.org/\n  specs:\n    rexml (3.2.5)\n\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n  rexml\n\n" +
+		"RUBY VERSION\n   ruby " + rt.Version + "\n\nBUNDLED WITH\n   2.6.9\n"
+	return map[string]string{"Gemfile": "source \"https://rubygems.org\"\n\ngem \"rexml\"\n", "Gemfile.lock": lock}
+}
+
 // itBundlerUpdate runs the update of rexml 3.2.5, the single gem of a small
 // project, in the work container of the Ruby image of the row, with the real
 // compact index, the real Bundler gem and a real Trivy, and requires it to be a
@@ -15,10 +23,8 @@ import (
 // vulnerability.
 func itBundlerUpdate(t *testing.T, e *itEnv, rt worker.RuntimeSpec) LanguageItem {
 	t.Helper()
-	lock := "GEM\n  remote: https://rubygems.org/\n  specs:\n    rexml (3.2.5)\n\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n  rexml\n\n" +
-		"RUBY VERSION\n   ruby " + rt.Version + "\n\nBUNDLED WITH\n   2.6.9\n"
 	gh := newFakeGitHub()
-	rubyRepo(gh, "svc", map[string]string{"Gemfile": "source \"https://rubygems.org\"\n\ngem \"rexml\"\n", "Gemfile.lock": lock})
+	rubyRepo(gh, "svc", itBundlerFiles(rt))
 	in := langInput("shop", "api", gemFinding("CVE-2024-49761", "rexml", "3.2.5", "3.3.9", appGemDir+"rexml-3.2.5.gemspec"))
 	it := rubyItem(t, rubyPlan(t, gh, in))
 	if it.Category != CategoryDependencyUpdateCandidate {

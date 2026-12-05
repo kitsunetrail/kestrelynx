@@ -1,11 +1,11 @@
 name: Runtime table
 
 # Moves the pins of internal/worker/runtimes.json (the official Node.js, Python,
-# Go, Gradle and Rust images the update containers run in) to the images the series tags
+# Go, Gradle, Rust and Ruby images the update containers run in) to the images the series tags
 # point at now, and opens a pull request when something changed. The pull
 # request is made only after the new images pass every check:
 #   - the tags are resolved to image index digests, and both platforms are run
-#     to read the exact versions of Node.js, Python, pip and Go
+#     to read the exact versions of Node.js, Python, pip, Go, Ruby and RubyGems
 #   - the image configuration declares no volumes and no health check
 #   - the final filesystem of each platform holds exactly the paths the table
 #     says are covered by a tmpfs as writable by the job user
@@ -28,6 +28,11 @@ name: Runtime table
 #     scan: it is replaced when a newer release is out and the official image
 #     has both of its tags, and its image configuration has to give the Rust
 #     version and the toolchain directories the work program relies on
+#   - the Ruby rows (one for each series endoflife.date lists as in support) are
+#     made like the Node.js, Python and Go ones; the run also reads the places of
+#     the ruby executable, the default gem directory and the system-wide gemrc
+#     that the work program fixes, records the sha256 of that gemrc, and stops
+#     when it holds more than default arguments of the gem command
 # After the pull request is merged, runtimes-publish.yml publishes the table to
 # GHCR and running instances fetch it; the container image carries it from its
 # next build on.
@@ -106,6 +111,15 @@ jobs:
           KESTRELYNX_DOCKER_IT: "1"
           KESTRELYNX_IT_TESTED_RUNTIMES: ${{ runner.temp }}/tested-runtimes.txt
         run: go test ./internal/docker -run 'TestIntegrationCargoUpdate$' -count=1 -timeout 30m
+
+      # The ruby images are also run by the Bundler test, which adds the runtimes
+      # it ran and passed to the same file.
+      - name: Bundler update test against the new images
+        if: steps.changed.outputs.changed == 'true'
+        env:
+          KESTRELYNX_DOCKER_IT: "1"
+          KESTRELYNX_IT_TESTED_RUNTIMES: ${{ runner.temp }}/tested-runtimes.txt
+        run: go test ./internal/docker -run 'TestIntegrationBundlerPinAndRelock$' -count=1 -timeout 30m
 
       # The test writes the runtimes its cases ran in and passed; a row no case
       # ran in (a series just added, for instance) is checked by the steps above

@@ -1491,6 +1491,9 @@ func (b *planBuilder) packageLines(e *planEntry, tag planTag, label, file string
 				groups = append(groups, g)
 			}
 			g.bullets = append(g.bullets, bullet)
+			if cmd := bundlerCommandLine(x); cmd != "" {
+				g.bullets = append(g.bullets, cmd)
+			}
 			continue
 		}
 		name, from, target := litMrkdwn(x.name), litMrkdwn(x.from), litMrkdwn(x.target)
@@ -1521,6 +1524,9 @@ func (b *planBuilder) packageLines(e *planEntry, tag planTag, label, file string
 				note = b.msg.PlanLockfileUnchanged
 			}
 			line = fmt.Sprintf(b.msg.PlanPackageReason, name, from, target, b.reason(x.reason)+b.holdClause(x), note+b.bomRaise(x))
+		}
+		if cmd := bundlerCommandLine(x); cmd != "" {
+			hints = append(hints, cmd)
 		}
 		e.line(tag, kv(label, line))
 		for _, h := range hints {
@@ -1748,6 +1754,18 @@ func packagesOfReason(li remediation.LanguageItem) []remediation.LanguagePackage
 // ofItemReason reports whether p is one of the packages of packagesOfReason.
 func ofItemReason(li remediation.LanguageItem, p remediation.LanguagePackage) bool {
 	return li.Reason != "" && p.Action == remediation.ActionManual && (p.Reason == li.Reason || chainPackageReason(p.Reason))
+}
+
+// bundlerCommandLine is the command a person runs to take a gem of
+// Gemfile.lock to a newer version a step at a time, on a line of its own under
+// the gem; "" for a package that is not a gem the file lists (a gem Ruby
+// itself bundles or one found where it is not known whether the file manages
+// it has no place in the file).
+func bundlerCommandLine(x pkgLine) string {
+	if x.manager != remediation.ManagerBundler || !x.inFile {
+		return ""
+	}
+	return "    " + codeSpan("bundle update --conservative "+x.name)
 }
 
 // lockVersions are the versions the files list for a package that is listed

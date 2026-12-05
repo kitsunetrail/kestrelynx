@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update internal/worker/runtimes.json from the official Node.js, Python, Go, Gradle and Rust images.
+"""Update internal/worker/runtimes.json from the official Node.js, Python, Go, Gradle, Rust and Ruby images.
 
 The update containers run in the official images the table pins by digest. This
 script moves the pins forward and checks that the new images are still safe to
@@ -22,6 +22,13 @@ use. It needs the docker CLI (with buildx); Trivy runs from its container image.
                The Rust row is made the same way: it is the newest stable
                release, which static.rust-lang.org names, and it is replaced
                when a newer one is out and its official image has both tags.
+               The Ruby rows (one for each series endoflife.date lists as in
+               support) are made like the Node.js, Python and Go ones; the run
+               also reads the RubyGems version, the places the work program
+               fixes (the ruby executable, the default gem directory and the
+               system configuration directory of RubyGems) and the sha256 of
+               the system-wide gemrc, which may hold nothing but default
+               arguments of the gem command.
   mark-tested  record the manifest digest of a platform for the runtimes named
                with --only, the ones whose fixtures passed on it; no other row
                is recorded
@@ -46,6 +53,7 @@ import urllib.request
 
 TABLE = "internal/worker/runtimes.json"
 JOB_UID = 10001
+JOB_USER = "10001:10001"
 PLATFORMS = ("linux/amd64", "linux/arm64")
 TRIVY_IMAGE = "aquasec/trivy:0.71.2"
 EOL_API = "https://endoflife.date/api/%s.json"
@@ -56,15 +64,17 @@ KINDS = {
     "node": {"product": "nodejs", "image": "node", "tag": "%s-trixie-slim", "prefix": ""},
     "python": {"product": "python", "image": "python", "tag": "%s-slim-trixie", "prefix": "3."},
     "golang": {"product": "go", "image": "golang", "tag": "%s-trixie", "prefix": "1."},
+    "ruby": {"product": "ruby", "image": "ruby", "tag": "%s-slim-trixie", "prefix": ""},
 }
 # The environment variable of the image that holds the exact version.
-VERSION_ENV = {"node": "NODE_VERSION", "python": "PYTHON_VERSION", "golang": "GOLANG_VERSION"}
+VERSION_ENV = {"node": "NODE_VERSION", "python": "PYTHON_VERSION", "golang": "GOLANG_VERSION", "ruby": "RUBY_VERSION"}
 # Paths the official images leave writable by everyone; a new row starts from
 # them and the scan of the image has to agree.
 STANDARD_COVERED_PATHS = ["/tmp", "/var/tmp", "/run/lock"]
-# The Go image also leaves its GOPATH writable by everyone.
-EXTRA_COVERED_PATHS = {"golang": ["/go"]}
-FIELD_ORDER = ["id", "kind", "series", "version", "jdk", "pip", "image", "tag", "exact_tag", "index_digest", "platforms",
+# The Go image also leaves its GOPATH writable by everyone, and the Ruby images
+# their gem directory.
+EXTRA_COVERED_PATHS = {"golang": ["/go"], "ruby": ["/usr/local/bundle"]}
+FIELD_ORDER = ["id", "kind", "series", "version", "jdk", "pip", "rubygems", "gemrc_sha256", "image", "tag", "exact_tag", "index_digest", "platforms",
                "covered_paths", "volumes_empty", "volumes", "healthcheck", "support", "eol", "eol_month_only", "lts_from",
                "checked", "tested"]
 
@@ -161,12 +171,15 @@ def resolve_index(image, tag):
 
 # ---- running the image ----
 
-def docker_run(pinned, platform, *args):
-    return run("docker", "run", "--rm", "--platform", platform, "--network", "none", "--entrypoint", args[0], pinned, *args[1:]).stdout.decode().strip()
+def docker_run(pinned, platform, *args, user=None):
+    """Run args[0] of the image with no network, as user ("uid:gid") when given."""
+    who = ["--user", user] if user else []
+    return run("docker", "run", "--rm", "--platform", platform, "--network", "none", *who, "--entrypoint", args[0], pinned, *args[1:]).stdout.decode().strip()
 
 
 def exact_versions(row, pinned, platform):
-    """Return (language version, pip version) the image reports for a platform."""
+    """Return (language version, pip version) the image reports for a platform;
+    for a Ruby image the second is the RubyGems version."""
     if row["kind"] == "node":
         out = docker_run(pinned, platform, "node", "--version")
         if not out.startswith("v"):
@@ -178,6 +191,8 @@ def exact_versions(row, pinned, platform):
         if len(f) != 4 or f[:2] != ["go", "version"] or not f[2].startswith("go") or f[3] != platform:
             raise Failure("go version printed %r" % out)
         return f[2][2:], ""
+    if row["kind"] == "ruby":
+        return ruby_versions(row, pinned, platform)
     if row["kind"] != "python":
         raise Failure("%s: no way to read the version of a %s image" % (row.get("id"), row["kind"]))
     py = "python" + row["series"]
@@ -188,6 +203,103 @@ def exact_versions(row, pinned, platform):
     if len(pip) < 2 or pip[0] != "pip":
         raise Failure("pip --version printed %r" % " ".join(pip))
     return out.split()[1], pip[1]
+
+
+# The places of the official ruby images the work program fixes: the ruby
+# executable, the default gem directory of a series and the directory of
+# RubyGems' system-wide gemrc.
+RUBY_EXECUTABLE = "/usr/local/bin/ruby"
+RUBY_DEFAULT_GEM_DIR = "/usr/local/lib/ruby/gems/%s.0"
+RUBY_SYSCONFDIR = "/usr/local/etc"
+RUBY_GEMRC = RUBY_SYSCONFDIR + "/gemrc"
+RUBY_FACTS_SCRIPT = ('require "etc"; puts RUBY_VERSION; puts Gem::VERSION; puts RbConfig.ruby; '
+                     'puts Gem.default_dir; puts Etc.sysconfdir; puts File.directory?(Gem.default_dir)')
+# The work program reads the gemrc as the job user and hashes at most this many
+# bytes of it.
+GEMRC_MAX_BYTES = 32 << 20
+# A system-wide gemrc is read as default arguments of the gem command only when
+# it is one line, "gem:", with these flags: the others change where gems come
+# from or go to.
+GEMRC_FLAGS = ("--no-document", "--document", "--no-rdoc", "--no-ri")
+GEMRC_LINE_RE = re.compile(r"^gem:[ \t]+(--[a-z-]+(?:[ \t]+--[a-z-]+)*)[ \t]*$")
+
+
+def ruby_versions(row, pinned, platform):
+    """Return (Ruby version, RubyGems version) the image reports for a
+    platform, after checking the places the work program fixes."""
+    out = docker_run(pinned, platform, RUBY_EXECUTABLE, "-e", RUBY_FACTS_SCRIPT, user=JOB_USER).split("\n")
+    if len(out) != 6:
+        raise Failure("ruby printed %r" % out)
+    version, rubygems, exe, default_dir, sysconfdir, default_dir_exists = out
+    if default_dir_exists != "true":
+        raise Failure("%s %s: the default gem directory %s is not a directory" % (row["id"], platform, default_dir))
+    want = (RUBY_EXECUTABLE, RUBY_DEFAULT_GEM_DIR % row["series"], RUBY_SYSCONFDIR)
+    if (exe, default_dir, sysconfdir) != want:
+        raise Failure("%s %s: the ruby executable, the default gem directory and the system configuration directory are %s, not %s"
+                      % (row["id"], platform, (exe, default_dir, sysconfdir), want))
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", rubygems):
+        raise Failure("ruby printed the versions %r and %r" % (version, rubygems))
+    return version, rubygems
+
+
+def check_gemrc(content):
+    """Refuse a system-wide gemrc that holds more than default arguments of the
+    gem command."""
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Failure("the gemrc of the image is not UTF-8")
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        m = GEMRC_LINE_RE.match(line)
+        if m is None:
+            raise Failure("the gemrc of the image holds %r, which is not a default argument of the gem command" % line)
+        bad = [f for f in m.group(1).split() if f not in GEMRC_FLAGS]
+        if bad:
+            raise Failure("the gemrc of the image holds the argument(s) %s the table does not allow" % bad)
+
+
+# Run by the image's ruby as the job user: the path is looked at before it is
+# opened, so a FIFO or a device is not read, and only a path that does not exist
+# (ENOENT) is reported as absent; any other failure ends the script with an error.
+GEMRC_READ_SCRIPT = (
+    'f, max = ARGV[0], ARGV[1].to_i\n'
+    'begin\n  st = File.lstat(f)\nrescue Errno::ENOENT\n  exit 4\nend\n'
+    'puts "#{st.ftype}|#{st.nlink}|#{st.size}"\n'
+    'exit 0 unless st.file?\n'
+    'File.open(f, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) { |io| print io.read(max) }\n')
+
+
+def gemrc_content(row, pinned, platform):
+    """Return the bytes of the image's system-wide gemrc, or None when the
+    path does not exist. The file has to be what the work program can read: a
+    regular file with one link that the job user can read, within the size the
+    program hashes. Its content is checked too."""
+    rid = row["id"]
+    probe = run("docker", "run", "--rm", "--platform", platform, "--network", "none", "--user", JOB_USER,
+                "--entrypoint", RUBY_EXECUTABLE, pinned, "-e", GEMRC_READ_SCRIPT, RUBY_GEMRC, str(GEMRC_MAX_BYTES + 1), check=False)
+    if probe.returncode == 4:
+        return None
+    if probe.returncode != 0:
+        raise Failure("%s %s: %s cannot be looked at or read by the job user (%d)" % (rid, platform, RUBY_GEMRC, probe.returncode))
+    head, _, content = probe.stdout.partition(b"\n")
+    fields = head.decode(errors="replace").split("|")
+    if len(fields) != 3 or fields[0] != "file":
+        raise Failure("%s %s: %s is not a regular file (%s)" % (rid, platform, RUBY_GEMRC, head.decode(errors="replace")))
+    if fields[1] != "1":
+        raise Failure("%s %s: %s has %s links, not one" % (rid, platform, RUBY_GEMRC, fields[1]))
+    if not fields[2].isdigit() or int(fields[2]) > GEMRC_MAX_BYTES or len(content) != int(fields[2]):
+        raise Failure("%s %s: %s is larger than %d bytes or changed while it was read" % (rid, platform, RUBY_GEMRC, GEMRC_MAX_BYTES))
+    check_gemrc(content)
+    return content
+
+
+def gemrc_sha256(row, pinned, platform):
+    """Return the sha256 of the image's system-wide gemrc, or "" when it has
+    none."""
+    content = gemrc_content(row, pinned, platform)
+    return "" if content is None else hashlib.sha256(content).hexdigest()
 
 
 def image_config(pinned, platform):
@@ -318,9 +430,10 @@ def support_state(kind, entry, today):
     """The maintenance state of a cycle on the date today (ISO date)."""
     if is_date(entry.get("eol")) and entry["eol"] < today:
         return "end_of_life"
-    if kind in ("golang", "rust"):
-        # Go supports a series until two newer ones are released, and Rust
-        # supports the newest release only.
+    if kind in ("golang", "rust", "ruby"):
+        # Go supports a series until two newer ones are released, Rust
+        # supports the newest release only, and Ruby supports a series until
+        # the date endoflife.date gives as its end.
         return "supported"
     if kind == "node":
         in_support = is_date(entry.get("support")) and today < entry["support"]
@@ -398,23 +511,39 @@ def support_facts(kind, entry, today):
     return facts
 
 
+def kind_support_dates(kind, today, out):
+    """Add the facts of every series of kind that endoflife.date lists to out."""
+    k = KINDS[kind]
+    for series, entry in cycles_of(kind).items():
+        entry = with_estimated_eol(kind, entry)
+        if series.startswith(k["prefix"]) and (kind != "node" or series.isdigit()) and entry.get("eol") is not None and not isinstance(entry["eol"], bool):
+            try:
+                out[kind + series] = support_facts(kind, entry, today)
+            except Failure as e:
+                print("support dates of %s%s skipped: %s" % (kind, series, e), file=sys.stderr)
+
+
 def support_dates(today):
     """Return {runtime id: facts} from endoflife.date. The dates are refreshed
     when they can be read; a failure to read them is reported and leaves the
-    rows as they are."""
+    rows as they are. Node.js, Python and Go are refreshed together: when any of
+    them cannot be read none is. Ruby is read on its own, so a failure of one
+    side leaves the other as it is."""
     out = {}
     try:
-        for kind, k in KINDS.items():
-            for series, entry in cycles_of(kind).items():
-                entry = with_estimated_eol(kind, entry)
-                if series.startswith(k["prefix"]) and (kind != "node" or series.isdigit()) and entry.get("eol") is not None and not isinstance(entry["eol"], bool):
-                    try:
-                        out[kind + series] = support_facts(kind, entry, today)
-                    except Failure as e:
-                        print("support dates of %s%s skipped: %s" % (kind, series, e), file=sys.stderr)
+        for kind in KINDS:
+            if kind != "ruby":
+                kind_support_dates(kind, today, out)
     except Exception as e:
         print("support dates not refreshed: %s" % e, file=sys.stderr)
-        return {}
+        out = {}
+    ruby = {}
+    try:
+        kind_support_dates("ruby", today, ruby)
+    except Exception as e:
+        print("support dates of ruby not refreshed: %s" % e, file=sys.stderr)
+        ruby = {}
+    out.update(ruby)
     return out
 
 
@@ -899,7 +1028,7 @@ def cmd_resolve_rust(table, only, today, report, registry=None, stable=None, fac
 
 # ---- the commands ----
 
-IMAGE_FIELDS = ("version", "pip", "exact_tag", "index_digest", "platforms")
+IMAGE_FIELDS = ("version", "pip", "rubygems", "gemrc_sha256", "exact_tag", "index_digest", "platforms")
 
 
 def add_new_series(table, only, today, report):
@@ -941,7 +1070,7 @@ def resolve_row(row, facts, today, report):
     # Docker engine without the containerd image store keeps one image per
     # reference, so the index digest cannot name both platforms locally.
     pinned = {plat: "%s@%s" % (row["image"], manifests[plat]) for plat in PLATFORMS}
-    versions = set()
+    versions, gemrcs = set(), set()
     for plat in PLATFORMS:
         run("docker", "pull", "--quiet", "--platform", plat, pinned[plat])
         versions.add(exact_versions(row, pinned[plat], plat))
@@ -954,28 +1083,35 @@ def resolve_row(row, facts, today, report):
         key = VERSION_ENV[row["kind"]]
         if env.get(key) != next(iter(versions))[0]:
             raise Failure("%s %s: %s is %r, the executable reports %r" % (rid, plat, key, env.get(key), next(iter(versions))[0]))
+        if row["kind"] == "ruby":
+            gemrcs.add(gemrc_sha256(row, pinned[plat], plat))
         writable = scan_image(pinned[plat], plat)
         if sorted(writable) != sorted(row["covered_paths"]):
             raise Failure("%s %s: the job user could write %s, the table covers %s" % (rid, plat, writable, row["covered_paths"]))
     if len(versions) != 1:
         raise Failure("%s: the platforms report different versions: %s" % (rid, sorted(versions)))
+    if len(gemrcs) > 1:
+        raise Failure("%s: the platforms have different gemrc files: %s" % (rid, sorted(gemrcs)))
     version, pip = versions.pop()
     findings = trivy(pinned["linux/amd64"], "linux/amd64")
+    extra = ("rubygems " if row["kind"] == "ruby" else "pip ") + (pip or "-")
     new = dict(row)
     new.update(version=version, index_digest=index, platforms=manifests, exact_tag=version + row["tag"][len(row["series"]):])
     if row["kind"] == "python":
         new["pip"] = pip
+    if row["kind"] == "ruby":
+        new["rubygems"], new["gemrc_sha256"] = pip, gemrcs.pop()
     if facts:
         refresh_facts(new, facts)
     image_changed = any(new.get(f) != row.get(f) for f in IMAGE_FIELDS)
     if image_changed:
         new["tested"] = {}
-        report.append("- %s: %s (pip %s) %s -> %s" % (rid, version, pip or "-", row.get("index_digest", "")[:19], index[:19]))
+        report.append("- %s: %s (%s) %s -> %s" % (rid, version, extra, row.get("index_digest", "")[:19], index[:19]))
     elif new != row:
         report.append("- %s: support dates refreshed (end of support %s, %s)" % (rid, new["eol"], new["support"]))
     else:
         # The findings below belong to a row too when its image stays.
-        report.append("- %s: unchanged, %s (pip %s)" % (rid, version, pip or "-"))
+        report.append("- %s: unchanged, %s (%s)" % (rid, version, extra))
     new["checked"] = today
     report.append("  - Trivy (HIGH, CRITICAL, fixed): %d finding(s)%s" % (len(findings), "".join("\n    - %s %s %s -> %s" % (f[0], f[1], f[2], f[3]) for f in findings[:20])))
     return new

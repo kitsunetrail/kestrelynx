@@ -93,12 +93,6 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		return u
 	}
 
-	if it.Manager == ManagerBundler {
-		// The pull request of a Bundler update is not made yet: nothing is
-		// written, and the item stays in the plan with this outcome.
-		return manual(ReasonArtifactsUnusable, "a pull request for an update of %s is not made yet", it.Manager.LockfileName())
-	}
-
 	var lockPaths []string
 	for _, f := range it.Source.Files {
 		if f.Repository != "" {
@@ -144,12 +138,17 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		// A Cargo update changes Cargo.lock and nothing else.
 		return manual(ReasonArtifactsUnusable, "a Cargo update changes %s only, and the item lists %d file(s)", ld.lockPath, len(it.Artifacts))
 	}
+	if it.Manager == ManagerBundler && (len(it.Artifacts) != 1 || it.Artifacts[0].Path != ld.lockPath) {
+		// A Bundler update changes Gemfile.lock and nothing else.
+		return manual(ReasonArtifactsUnusable, "a Bundler update changes %s only, and the item lists %d file(s)", ld.lockPath, len(it.Artifacts))
+	}
 
 	rec := LangRecord{Manager: string(it.Manager), InputFingerprint: LanguageInputFingerprint(*it)}
 	ld.legacyFP = legacyCargoFingerprint(*it)
-	if it.Manager == ManagerCargo {
+	if it.Manager == ManagerCargo || it.Manager == ManagerBundler {
 		// The SHA-256 the update recorded, which a plan read back from its
-		// file still has (the content is not kept there).
+		// file still has (the content is not kept there). Both managers move
+		// more than the targets, so the same targets can make another file.
 		rec.LockSHA256 = it.Artifacts[0].SHA256
 	}
 	seen := map[string]bool{}
@@ -210,6 +209,23 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 				continue
 			}
 			rec.Remaining = append(rec.Remaining, LangRemaining{Ecosystem: p.Ecosystem, Name: p.matchName(), From: cargoFrom(p), Reason: p.Reason, Planned: true, Detail: clipRunes(p.Detail, maxRemainingDetail)})
+			ld.view.Remaining = append(ld.view.Remaining, PRLanguageRemaining{
+				Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed,
+				Target: p.SelectionLowerBound, Reason: p.Reason, Detail: p.Detail, Planned: true,
+			})
+		}
+	}
+	if it.Manager == ManagerBundler {
+		// A gem the plan matched to Gemfile.lock for which the search for a
+		// target found none stays with a person, with the reason it was left
+		// for; the pull request says so, and a plan that ties its item to the
+		// pull request gives the gem that reason again.
+		for i := range it.Packages {
+			p := it.Packages[i]
+			if p.Action != ActionManual || !bundlerPlannedGem(p) {
+				continue
+			}
+			rec.Remaining = append(rec.Remaining, LangRemaining{Ecosystem: p.Ecosystem, Name: p.matchName(), Reason: p.Reason, Planned: true, Detail: clipRunes(p.Detail, maxRemainingDetail)})
 			ld.view.Remaining = append(ld.view.Remaining, PRLanguageRemaining{
 				Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed,
 				Target: p.SelectionLowerBound, Reason: p.Reason, Detail: p.Detail, Planned: true,

@@ -92,7 +92,10 @@ func DefaultKubernetesCheck() *KubernetesCheck {
 		DefaultTerminationPath: "/dev/termination-log",
 		TokenDir:               "/var/run/secrets/kubernetes.io",
 		WriteProbes: []string{"/.kestrelynx-selfcheck", worker.WorkDir + "/.kestrelynx-selfcheck",
-			"/home/gradle/.gradle/.kestrelynx-selfcheck"},
+			"/home/gradle/.gradle/.kestrelynx-selfcheck",
+			// The gem directory of the ruby images is open to everyone and
+			// only the read-only root keeps it from being written.
+			"/usr/local/bundle/.kestrelynx-selfcheck"},
 	}
 }
 

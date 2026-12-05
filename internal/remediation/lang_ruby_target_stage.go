@@ -91,6 +91,7 @@ func (u *LangUpdater) runBundler(ctx context.Context, it *LanguageItem, n int) {
 	if it.Count(ActionUpdate) == 0 {
 		// Every package ended up with a reason of its own.
 		classify(it)
+		clearBundlerWait(it)
 		return
 	}
 	set, fail := newUpdateSet(it)
@@ -107,6 +108,7 @@ func (u *LangUpdater) runBundler(ctx context.Context, it *LanguageItem, n int) {
 		return
 	}
 	res.succeed()
+	clearBundlerWait(it)
 }
 
 // applyBundlerWait records a wait the failure carries: the item is put off
@@ -117,6 +119,18 @@ func applyBundlerWait(it *LanguageItem, fail *updateFailure) {
 		retry := w.RetryAfter
 		it.RetryAfter = &retry
 		it.waitIntent = &langWaitIntent{Kind: w.Kind, RetryAfter: w.RetryAfter}
+		return
+	}
+	if fail.category != CategoryDeferred {
+		clearBundlerWait(it)
+	}
+}
+
+// clearBundlerWait says the item's wait is over, when the pass did not put it
+// off again: the item was run, whatever came of it.
+func clearBundlerWait(it *LanguageItem) {
+	if it.waitIntent == nil {
+		it.waitIntent = &langWaitIntent{Clear: true}
 	}
 }
 

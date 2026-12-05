@@ -25,6 +25,9 @@ type BundlerLockChange struct {
 	// MaxRubyGems is the highest RubyGems version the distributions the
 	// update brings in ask for, "" when none asks for one.
 	MaxRubyGems string `json:"max_rubygems,omitempty"`
+	// MaxRubyGemsOp is the operator of the requirement that sets it (">",
+	// ">=", "=" or "~>"), "" in a record made before it was kept.
+	MaxRubyGemsOp string `json:"max_rubygems_op,omitempty"`
 }
 
 // BundlerGemChange is a gem whose version changed, appeared or went away.
@@ -277,24 +280,36 @@ func specRowName(name string, sp bundlerSpec) string {
 // gemRequirementFloor is the highest version the requirements ask for at
 // least, "" when none of them asks for a lowest version.
 func gemRequirementFloor(list []string) string {
+	v, _ := gemRequirementFloorOp(list)
+	return v
+}
+
+// gemRequirementFloorOp is gemRequirementFloor with the operator of the
+// requirement that sets it (">", ">=", "=" or "~>"); at the same version the
+// one that leaves out more (">") is the one given.
+func gemRequirementFloorOp(list []string) (version, op string) {
 	reqs, ok := parseGemRequirements(list)
 	if !ok {
-		return ""
+		return "", ""
 	}
 	var best gemVersion
 	have := false
 	for _, r := range reqs {
 		switch r.op {
 		case ">=", ">", "=", "~>":
-			if !have || r.v.compare(best) > 0 {
-				best, have = r.v, true
+			c := 0
+			if have {
+				c = r.v.compare(best)
+			}
+			if !have || c > 0 || (c == 0 && r.op == ">") {
+				best, op, have = r.v, r.op, true
 			}
 		}
 	}
 	if !have {
-		return ""
+		return "", ""
 	}
-	return best.String()
+	return best.String(), op
 }
 
 // exactRequirement is the version a list of requirements asks for with "=".
@@ -337,7 +352,7 @@ type bundlerCheckRun struct {
 	rows map[string][]GemIndexRow
 	// maxRubyGems is the highest RubyGems version the distributions the
 	// update brings in ask for.
-	maxRubyGems string
+	maxRubyGems, maxRubyGemsOp string
 }
 
 func (r *bundlerCheckRun) run() (*bundlerChecked, *updateFailure) {
@@ -533,7 +548,7 @@ func (r *bundlerCheckRun) index() *updateFailure {
 	}
 
 	var missing []missingRow
-	var maxRubyGems string
+	var maxRubyGems, maxRubyGemsOp string
 	for _, n := range gemSetKeys(r.after.gem) {
 		for _, sp := range r.after.rows[n] {
 			row, found := findIndexRow(r.rows[n], sp.Version, sp.Platform)
@@ -554,12 +569,14 @@ func (r *bundlerCheckRun) index() *updateFailure {
 			if fail := r.requirements(n, sp, row); fail != nil {
 				return fail
 			}
-			if f := gemRequirementFloor(row.RubyGems); f != "" && (maxRubyGems == "" || compareGem(f, maxRubyGems) > 0) {
-				maxRubyGems = f
+			if f, op := gemRequirementFloorOp(row.RubyGems); f != "" {
+				if maxRubyGems == "" || compareGem(f, maxRubyGems) > 0 || (compareGem(f, maxRubyGems) == 0 && op == ">") {
+					maxRubyGems, maxRubyGemsOp = f, op
+				}
 			}
 		}
 	}
-	r.maxRubyGems = maxRubyGems
+	r.maxRubyGems, r.maxRubyGemsOp = maxRubyGems, maxRubyGemsOp
 	// The rows of the gems the update changed or took out, as they were.
 	for _, n := range gemSetKeys(r.changed, r.removed) {
 		for _, sp := range r.before.rows[n] {
@@ -1037,7 +1054,7 @@ func (r *bundlerCheckRun) cooldown() *updateFailure {
 
 // change describes the update.
 func (r *bundlerCheckRun) change() *BundlerLockChange {
-	ch := &BundlerLockChange{MaxRubyGems: r.maxRubyGems}
+	ch := &BundlerLockChange{MaxRubyGems: r.maxRubyGems, MaxRubyGemsOp: r.maxRubyGemsOp}
 	target := map[string]bool{}
 	for _, t := range r.in.Targets {
 		target[t.Name] = true

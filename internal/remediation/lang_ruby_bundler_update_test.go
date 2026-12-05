@@ -217,21 +217,23 @@ func TestBundlerUpdateScansTheLockfilesAlone(t *testing.T) {
 	}
 }
 
-// A successful update does not become a pull request yet.
-func TestBundlerUpdateDoesNotReachAPullRequest(t *testing.T) {
+// A successful update becomes a unit that is written: it has the record of its
+// packages, and a marker with the manager can be made of it.
+func TestBundlerUpdateReachesAPullRequest(t *testing.T) {
 	b := newBundlerRun(t, 0)
 	it := b.run()
 	if it.Category != CategoryPRCandidate {
 		t.Fatalf("item = %s %s", it.Category, it.Reason)
 	}
 	units := buildLanguageUnits(Plan{LanguageItems: []LanguageItem{it}})
-	if len(units) != 1 || !units[0].manual || units[0].manualReason != ReasonArtifactsUnusable || units[0].lang.record != nil {
+	if len(units) != 1 || units[0].manual || units[0].lang.record == nil || units[0].lang.record.Manager != "bundler" {
 		t.Fatalf("units = %+v", units)
 	}
-	// Its marker cannot be written: bundler is not among the managers a
-	// marker has.
-	if err := (LangRecord{Manager: string(ManagerBundler), Packages: []LangKeyEntry{{Ecosystem: typeGemspec, Name: "activesupport", Adopted: "8.0.5.2"}}}).wellFormed(); err == nil {
-		t.Error("a marker of a Bundler update is well formed")
+	if err := units[0].lang.record.wellFormed(); err != nil {
+		t.Errorf("the record of the update is not well formed: %v", err)
+	}
+	if ft := units[0].lang.fixTargets; len(ft) != 1 || ft[0].VulnID != "GHSA-AS" {
+		t.Errorf("fix targets = %+v", ft)
 	}
 }
 

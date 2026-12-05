@@ -417,6 +417,9 @@ type messages struct {
 	CardLangNotAutomatic     string
 	CardLangItemFailed       string
 	CardLangItemLater        string
+	CardLangRubySide         string // "the copy Ruby itself bundles stays (%s)" (the reason)
+	CardLangUnknownSideFile  string // "whether updating %[1]s also fixes the copy found in another place cannot be told (%[2]s)" (the file, the reason)
+	CardLangUnknownSide      string // "whether this pull request fixes the copy found elsewhere cannot be told (%s)" (the reason)
 	CardLangUnconfirmed      string
 	// The pull request clause of an action line. %[1]s names the pull
 	// requests, or is the reason of a clause that names none; %[2]s of
@@ -955,6 +958,9 @@ var enMessages = messages{
 	CardLangNotAutomatic:     "it could not be fixed automatically through %s",
 	CardLangItemFailed:       "%s could not be updated",
 	CardLangItemLater:        "updating %s is deferred to a later run",
+	CardLangRubySide:         "the copy Ruby itself bundles stays (%s)",
+	CardLangUnknownSideFile:  "whether updating %[1]s also fixes the copy found in another place cannot be told (%[2]s)",
+	CardLangUnknownSide:      "whether this pull request fixes the copy found in another place cannot be told (%s)",
 	CardLangUnconfirmed:      "the update to %s could not be confirmed",
 
 	CardPR:              "Pull Request %s",
@@ -1476,6 +1482,9 @@ var jaMessages = messages{
 	CardLangNotAutomatic:     "%s では自動修正できない",
 	CardLangItemFailed:       "%s を更新できない",
 	CardLangItemLater:        "%s の更新は次回以降",
+	CardLangRubySide:         "Ruby 本体に同梱の写しは残る(%s)",
+	CardLangUnknownSideFile:  "%[1]s の更新で別の場所の写しも直るかは分からない(%[2]s)",
+	CardLangUnknownSide:      "別の場所にある写しをこの PR が直すかは分からない(%s)",
 	CardLangUnconfirmed:      "%s の更新内容を確認できない",
 
 	CardPR:              "Pull Request %s",

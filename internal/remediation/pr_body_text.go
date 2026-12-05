@@ -140,7 +140,11 @@ type prText struct {
 	LCargoRustMax, LCargoRustNone                                                                                                string
 	LCargoRemovedLine, LCargoRemovedWithLine, LCargoPkgWithLine, LCargoMove, LCargoChainIntro, LCargoChainLine, LCargoOthersNote string
 	LCargoPlannedRemaining, LCargoTargetRemoved, LCargoTargetRemained, LCargoCheckedMoved, LCargoCheckedListed                   string
-	RelDirect, RelTransitive, RelMixed, RelUnknown                                                                               string
+	// Bundler bodies.
+	RegistryRubyGems, LBundlerBuildCheck, LBundlerHead, LBundlerRan, LBundlerChecked, LBundlerRuby, LBundlerCooldown                   string
+	LBundlerRubyGemsMax, LBundlerTargetsTitle, LBundlerTarget, LBundlerOthersTitle, LBundlerChanged, LBundlerAdded                     string
+	LBundlerRemoved, LBundlerRubySideTitle, LBundlerRubySideIntro, LBundlerRubySideLine, LBundlerPlannedRemaining, LBundlerPlannedLine string
+	RelDirect, RelTransitive, RelMixed, RelUnknown                                                                                     string
 }
 
 // textFor returns the wording of l; any unknown value falls back to English,
@@ -399,6 +403,25 @@ var enPRText = prText{
 	LCargoChainIntro:          "These crates the workspace uses directly were updated within the requirements of %s so that Cargo could choose the versions above. The crates they bring in may have moved to the newest releases of their series.\n\n",
 	LCargoChainLine:           "- %[1]s: %[2]s to %[3]s\n",
 	LCargoPlannedRemaining:    "\nCrates fixed only in other series that this pull request does not count among its fixes (the reason is in parentheses):\n\n",
+	RegistryRubyGems:          "rubygems.org",
+	LBundlerBuildCheck:        "- Before merging, run a CI job that installs from Gemfile.lock as it is\n  - Set `BUNDLE_FROZEN=true` before the first Bundler start, so that Bundler stops when Gemfile.lock would have to change\n  - After `bundle install`, check that the lockfile the same Bundler uses (in Bundler 4.0.24, `Bundler.definition.lockfile`) is the Gemfile.lock of this pull request: `BUNDLE_GEMFILE` or a setting in the Gemfile can select another one\n  - Check that Gemfile.lock is unchanged\n  - For example:\n\n%s",
+	LBundlerHead:              "\n**Bundler update**\n\n",
+	LBundlerRan:               "- Only Bundler was run, in a work container\n  - The Gemfile of the project was not sent; a Gemfile written from Gemfile.lock was used\n  - No gem was installed, and no code of the project or of a gem was run\n",
+	LBundlerChecked:           "- KestreLynx checked what came back\n  - Only Gemfile.lock changed\n  - The PLATFORMS, DEPENDENCIES, RUBY VERSION and BUNDLED WITH sections are as they were\n  - Every gem at a version Gemfile.lock did not have before is a release the %[1]s index lists, with the dependencies the index gives\n  - Every dependency Gemfile.lock lists for its platforms is met, and no gem went to a lower version\n",
+	LBundlerRuby:              "  - The Ruby version of the project, %[1]s, meets what each of those releases requires\n",
+	LBundlerCooldown:          "  - Each of those releases is at least %[1]d days old, the cooldown the Gemfile sets\n",
+	LBundlerRubyGemsMax:       "- The highest RubyGems requirement of those releases is %[1]s; the environment that installs them has to meet it\n",
+	LBundlerTargetsTitle:      "Gems the update was asked to move",
+	LBundlerTarget:            "- %[1]s: %[2]s to %[3]s\n",
+	LBundlerOthersTitle:       "Other gems whose version changed, or that were added or removed",
+	LBundlerChanged:           "- %[1]s: %[2]s to %[3]s\n",
+	LBundlerAdded:             "- %[1]s: added at %[2]s\n",
+	LBundlerRemoved:           "- %[1]s: %[2]s removed\n",
+	LBundlerRubySideTitle:     "Gems also bundled with Ruby",
+	LBundlerRubySideIntro:     "The image has a copy of these gems that Ruby itself bundles. This pull request does not change it, so its findings stay.\n\n",
+	LBundlerRubySideLine:      "- %[1]s: %[2]s\n",
+	LBundlerPlannedRemaining:  "\nGems this pull request does not update, because no version that fixes them was chosen (the reason is in parentheses):\n\n",
+	LBundlerPlannedLine:       "- %[1]s (%[2]s)\n",
 	RelDirect:                 "direct dependency",
 	RelTransitive:             "transitive dependency",
 	RelMixed:                  "direct and transitive dependency",
@@ -652,6 +675,25 @@ var jaPRText = prText{
 	LCargoChainIntro:          "上のパッケージの版を Cargo が選べるように、ワークスペースが直接使うこれらの crate を %s の要求の範囲内で更新しました。その下の crate も、系の最新の版まで動くことがあります。\n\n",
 	LCargoChainLine:           "- %[1]s: %[2]s から %[3]s へ\n",
 	LCargoPlannedRemaining:    "\nこの PR の修正対象には数えていない、他の系の版で直る crate です (括弧内は理由)。\n\n",
+	RegistryRubyGems:          "rubygems.org",
+	LBundlerBuildCheck:        "- マージ前に、CI で Gemfile.lock をそのまま使うインストールを実行してください\n  - Bundler を最初に起動する前に `BUNDLE_FROZEN=true` を設定すると、Gemfile.lock の変更が必要になった時点で Bundler が止まります\n  - `bundle install` の後に、同じ Bundler が使う lockfile(Bundler 4.0.24 では `Bundler.definition.lockfile`)がこの PR の Gemfile.lock であることを確かめてください。`BUNDLE_GEMFILE` や Gemfile の設定で別の lockfile が選ばれることがあります\n  - Gemfile.lock が変わっていないことを確かめてください\n  - 例:\n\n%s",
+	LBundlerHead:              "\n**Bundler の更新**\n\n",
+	LBundlerRan:               "- 作業用コンテナで実行したのは Bundler だけです\n  - プロジェクトの Gemfile は渡さず、Gemfile.lock から作った Gemfile を使いました\n  - gem のインストールはしておらず、プロジェクトや gem のコードも実行していません\n",
+	LBundlerChecked:           "- 返ってきた結果を KestreLynx が次のとおり検査しました\n  - 変わったのは Gemfile.lock だけ\n  - PLATFORMS・DEPENDENCIES・RUBY VERSION・BUNDLED WITH の節は元のまま\n  - 更新前の Gemfile.lock になかった版の gem はすべて、%[1]s の索引にある版で、依存は索引のものと一致する\n  - Gemfile.lock が platform ごとに載せているすべての依存が満たされ、版が下がった gem はない\n",
+	LBundlerRuby:              "  - プロジェクトの Ruby の版 %[1]s は、それらの版の要求を満たす\n",
+	LBundlerCooldown:          "  - それらの版はすべて、Gemfile の cooldown の %[1]d 日以上前に公開されたもの\n",
+	LBundlerRubyGemsMax:       "- それらの版の RubyGems の要求のうち最も高いのは %[1]s です。インストールする環境はそれを満たす必要があります\n",
+	LBundlerTargetsTitle:      "更新の対象にした gem",
+	LBundlerTarget:            "- %[1]s: %[2]s から %[3]s へ\n",
+	LBundlerOthersTitle:       "あわせて版が変わった、追加された、または削除された gem",
+	LBundlerChanged:           "- %[1]s: %[2]s から %[3]s へ\n",
+	LBundlerAdded:             "- %[1]s: %[2]s で追加\n",
+	LBundlerRemoved:           "- %[1]s: %[2]s を削除\n",
+	LBundlerRubySideTitle:     "Ruby 本体にも同梱されている gem",
+	LBundlerRubySideIntro:     "イメージには、Ruby 本体が同梱するこれらの gem の写しもあります。この PR はそれを変えないので、その所見は残ります。\n\n",
+	LBundlerRubySideLine:      "- %[1]s: %[2]s\n",
+	LBundlerPlannedRemaining:  "\nこの PR で更新しない gem です。修正する版を選べませんでした (括弧内は理由)。\n\n",
+	LBundlerPlannedLine:       "- %[1]s (%[2]s)\n",
 	RelDirect:                 "直接依存",
 	RelTransitive:             "間接依存",
 	RelMixed:                  "直接依存かつ間接依存",

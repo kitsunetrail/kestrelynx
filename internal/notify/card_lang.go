@@ -27,6 +27,9 @@ var langOutOfReach = map[remediation.Reason]bool{
 	remediation.ReasonNotFoundInSource: true,
 	remediation.ReasonJarBundled:       true,
 	remediation.ReasonGoStdlib:         true,
+	// A gem Ruby itself bundles is found by its gemspec's place, which every
+	// such finding has; Gemfile.lock does not hold that copy.
+	remediation.ReasonRubyBundledGem: true,
 }
 
 // outOfReach reports whether no change of the dependency files reaches the
@@ -53,22 +56,74 @@ func outOfReach(p *remediation.LanguagePackage) bool {
 // dependency files cannot reach, to be used when no other source has one.
 func (x *cardActionIndex) lang(entity string, g analyze.PackageGroup) (a *cardAction, last bool) {
 	vulns := fixedVulns(g)
-	var hit *langEntry
+	// sideBy holds, for each reason, the one gem found where Gemfile.lock does
+	// not manage it. The same name and version can be the application's, one of
+	// Ruby's own and one of a place that does not say, all in one image, told
+	// apart by where their gemspecs were found. Every finding of the group is
+	// matched first; what speaks for the card is chosen from all of them, so
+	// that the order of the findings does not matter.
+	sideBy := map[remediation.Reason]langEntry{}
+	var apps []langEntry
+	everyApp := true
 	for _, id := range vulns {
 		es := x.langs[actionKey{entity: entity, ecosystem: string(g.Ecosystem), class: string(g.Class), name: g.Package, version: g.InstalledVer, vuln: id}]
-		if len(es) != 1 || (hit != nil && *hit != es[0]) {
+		if len(es) == 0 {
 			return nil, false
 		}
-		hit = &es[0]
+		var app []langEntry
+		for _, e := range es {
+			if !rubySideGem(e.item, e.pkg) {
+				app = append(app, e)
+				continue
+			}
+			if have, ok := sideBy[e.pkg.Reason]; ok && have != e {
+				return nil, false
+			}
+			sideBy[e.pkg.Reason] = e
+		}
+		switch {
+		case len(app) > 1:
+			return nil, false
+		case len(app) == 1:
+			if len(apps) > 0 && apps[0] != app[0] {
+				return nil, false
+			}
+			apps = append(apps[:0], app[0])
+		default:
+			everyApp = false
+		}
+	}
+	var hit *langEntry
+	switch {
+	case len(apps) == 1 && everyApp:
+		hit = &apps[0]
+	case len(apps) == 0:
+		// Nothing of the application's: the copy of Ruby's own speaks first.
+		for _, r := range []remediation.Reason{remediation.ReasonRubyBundledGem, remediation.ReasonGemLocationUnknown} {
+			if e, ok := sideBy[r]; ok {
+				hit = &e
+				break
+			}
+		}
 	}
 	if hit == nil {
 		return nil, false
 	}
 	li, p := hit.item, hit.pkg
 	a = &cardAction{File: li.Manager.LockfileName()}
+	if li.Manager == remediation.ManagerBundler && li.Ruby != nil {
+		a.Days = li.Ruby.CooldownDays
+	}
+	// The other copies are named after what is said of the one that speaks.
+	for _, r := range []remediation.Reason{remediation.ReasonRubyBundledGem, remediation.ReasonGemLocationUnknown} {
+		if e, ok := sideBy[r]; ok && e.pkg != p {
+			a.Sides = append(a.Sides, r)
+		}
+	}
 	// The pull request of the item's update, when it has one, says what the
-	// update does to the package.
-	if u := languageUnitOf(*li, x.plan.PullRequests); u != nil && u.Number > 0 && pullRequestsOn(x.plan) {
+	// update does to the package. It does not speak of a copy of the gem that
+	// is Ruby's own, which it does not change.
+	if u := languageUnitOf(*li, x.plan.PullRequests); u != nil && u.Number > 0 && pullRequestsOn(x.plan) && !rubySideGem(li, p) {
 		if done := langInPullRequest(a, u, p); done {
 			return a, false
 		}
@@ -155,6 +210,14 @@ func (x *cardActionIndex) lang(entity string, g analyze.PackageGroup) (a *cardAc
 		return nil, false
 	}
 	return a, false
+}
+
+// rubySideGem reports whether a package of a Bundler item is a gem found where
+// Gemfile.lock does not manage it: one Ruby itself bundles, or one in a place
+// that does not say.
+func rubySideGem(li *remediation.LanguageItem, p *remediation.LanguagePackage) bool {
+	return li.Manager == remediation.ManagerBundler && p.Action == remediation.ActionManual &&
+		(p.Reason == remediation.ReasonRubyBundledGem || p.Reason == remediation.ReasonGemLocationUnknown)
 }
 
 // itemStopped reports whether the item as a whole could not be updated.

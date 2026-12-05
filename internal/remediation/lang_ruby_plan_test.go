@@ -271,6 +271,15 @@ func TestLanguagePlan_RubyPlacesAndMatching(t *testing.T) {
 			t.Errorf("%s %s = %s (%s)", c.name, c.ver, p.Reason, p.Detail)
 		}
 	}
+	// A gem the lock lists at another version keeps that version as a place the
+	// plan did not match, so that the difference is shown.
+	p := onePkg(t, it, "rack", "3.1.0", ActionManual)
+	if len(p.Occurrences) != 1 || p.Occurrences[0].Matched || p.Occurrences[0].Version == "3.1.0" || p.Occurrences[0].Path != "svc/Gemfile.lock" {
+		t.Errorf("rack occurrences = %+v", p.Occurrences)
+	}
+	if p := onePkg(t, it, "bundler", "2.4.0", ActionManual); len(p.Occurrences) != 0 {
+		t.Errorf("a gem the lock does not list has places: %+v", p.Occurrences)
+	}
 }
 
 // A gem of a place that does not say, or of Ruby, is not matched with the

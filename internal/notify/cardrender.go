@@ -133,6 +133,17 @@ func (rd renderer) actionLine(c pkgCard) string {
 				kept = append(kept, cl)
 			}
 		}
+		for _, r := range a.Sides {
+			why := planReasonText(msg.Lang, string(r))
+			switch {
+			case r != remediation.ReasonGemLocationUnknown:
+				kept = append(kept, fmt.Sprintf(msg.CardLangRubySide, why))
+			case len(a.PR.PRs) > 0:
+				kept = append(kept, fmt.Sprintf(msg.CardLangUnknownSide, why))
+			default:
+				kept = append(kept, fmt.Sprintf(msg.CardLangUnknownSideFile, litMrkdwn(a.File), why))
+			}
+		}
 		if len(kept) == 0 {
 			return kv(msg.LblAction, head)
 		}
@@ -153,6 +164,10 @@ func (rd renderer) actionLine(c pkgCard) string {
 	// why is the reason of a line that only gives one; decision is the
 	// clause of an update a person decides on, "" for any other.
 	why := planReasonText(msg.Lang, string(a.Why))
+	if a.Why == remediation.ReasonReleaseTooNew && a.Days > 0 {
+		// The wait of a Bundler item is for the cooldown of the project's Gemfile.
+		why = fmt.Sprintf(msg.PlanRubyCooldown, a.Days)
+	}
 	decision := ""
 	if a.Why != "" {
 		decision = fmt.Sprintf(msg.CardDecisionClause, why)

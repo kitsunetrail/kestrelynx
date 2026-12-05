@@ -1,7 +1,7 @@
 # An example NetworkPolicy for the work namespace: nothing may connect to a work
 # Pod, and a work Pod may reach DNS and, on port 443, addresses outside the
-# cluster's private ranges (the npm registry and PyPI are among them; so is every
-# other public HTTPS server). It takes a CNI that enforces NetworkPolicy. A
+# cluster's private ranges (the npm registry, PyPI and RubyGems are among them; so is
+# every other public HTTPS server). It takes a CNI that enforces NetworkPolicy. A
 # standard NetworkPolicy always lets a Pod and its node talk, and the ranges
 # below must be adjusted to the cluster's Pod, Service and node networks.
 apiVersion: networking.k8s.io/v1

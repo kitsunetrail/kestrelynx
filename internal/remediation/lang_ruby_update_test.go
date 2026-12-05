@@ -529,7 +529,7 @@ func TestRubyUpdateCooldown(t *testing.T) {
 		if p := f.pkg(it, "activesupport"); p.SelectionLowerBound != "8.0.5.1" {
 			t.Errorf("target = %q", p.SelectionLowerBound)
 		}
-		if it.waitIntent != nil || it.RetryAfter != nil {
+		if (it.waitIntent != nil && !it.waitIntent.Clear) || it.RetryAfter != nil {
 			t.Errorf("wait = %+v %v", it.waitIntent, it.RetryAfter)
 		}
 	})

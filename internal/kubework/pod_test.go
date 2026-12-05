@@ -243,3 +243,32 @@ func TestCheckPodGenerationInRequest(t *testing.T) {
 		t.Error("a changed generation was accepted")
 	}
 }
+
+// The Pod of a ruby image has no volume at the gem directory the image leaves
+// open to everyone: the read-only root is what keeps the job from writing
+// there, and the job's own gem, home and Bundler directories are under the
+// memory volume of the home.
+func TestBuildPodOfARubyImageMountsNothingAtTheGemDirectory(t *testing.T) {
+	p := testParams()
+	p.WorkImage = "docker.io/library/ruby@sha256:" + strings.Repeat("5", 64)
+	p.Env = append(p.Env, "GEM_HOME=/home/worker/ruby-gem-home", "HOME=/home/worker/ruby-home")
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	pod := BuildPod(p)
+	if mustJSON(normalized(pod)) == mustJSON(normalized(BuildPod(testParams()))) {
+		t.Error("the image and environment are not in the Pod")
+	}
+	work := workOf(pod)
+	if sec := secOf(work); sec["readOnlyRootFilesystem"] != true {
+		t.Errorf("security context: %+v", sec)
+	}
+	for _, m := range work["volumeMounts"].([]any) {
+		if path := m.(pm)["mountPath"].(string); strings.HasPrefix(path, "/usr/local") {
+			t.Errorf("a mount at %s", path)
+		}
+	}
+	if n := len(specOf(pod)["volumes"].([]any)); n != 5 {
+		t.Errorf("%d volumes", n)
+	}
+}

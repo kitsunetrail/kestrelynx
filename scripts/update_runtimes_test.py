@@ -286,6 +286,44 @@ class SupportTest(unittest.TestCase):
         finally:
             u.fetch_json = saved
 
+    def dates_with(self, failing):
+        saved = u.fetch_json
+        err = io.StringIO()
+        try:
+            def fake(url):
+                if any("/%s.json" % f in url for f in failing):
+                    raise OSError("offline")
+                if "nodejs" in url:
+                    return list(NODE_CYCLES.values())
+                if "/python.json" in url:
+                    return list(PYTHON_CYCLES.values())
+                if "/go.json" in url:
+                    return list(GO_CYCLES.values())
+                return list(RUBY_CYCLES.values())
+            u.fetch_json = fake
+            with contextlib.redirect_stderr(err):
+                return u.support_dates("2026-12-05"), err.getvalue()
+        finally:
+            u.fetch_json = saved
+
+    def test_node_python_and_go_are_refreshed_together_or_not_at_all(self):
+        got, err = self.dates_with(["go"])
+        self.assertFalse([k for k in got if not k.startswith("ruby")])
+        self.assertIn("support dates not refreshed: offline", err)
+        self.assertIn("ruby3.4", got)
+
+    def test_a_ruby_failure_leaves_the_other_kinds_and_the_ruby_rows_alone(self):
+        got, err = self.dates_with(["ruby"])
+        self.assertEqual(got["node26"]["lts_from"], "2026-10-28")
+        self.assertIn("python3.13", got)
+        self.assertIn("golang1.26", got)
+        self.assertFalse([k for k in got if k.startswith("ruby")])
+        self.assertIn("support dates of ruby not refreshed: offline", err)
+
+    def test_a_failure_of_the_other_kinds_does_not_stop_ruby(self):
+        got, _ = self.dates_with(["nodejs", "python", "go"])
+        self.assertEqual(sorted(got), ["ruby3.2", "ruby3.3", "ruby3.4", "ruby4.0", "ruby4.1"])
+
     def test_a_month_only_date_is_replaced_by_the_full_date(self):
         row = {"id": "python3.11", "eol": "2027-10-01", "eol_month_only": True, "support": "security"}
         u.refresh_facts(row, {"eol": "2027-10-31", "support": "security"})
@@ -1096,6 +1134,178 @@ class RustTest(unittest.TestCase):
                 self.assertEqual(u.cmd_resolve(args), 0)  # no docker command ran for the Rust row
             finally:
                 u.cmd_resolve_rust, u.support_dates, u.add_new_series, u.cmd_resolve_gradle = saved
+
+
+RUBY_CYCLES = {
+    "4.1": {"cycle": "4.1", "releaseDate": "2026-12-25", "eol": "2030-03-31"},
+    "4.0": {"cycle": "4.0", "releaseDate": "2025-12-25", "eol": "2029-03-31"},
+    "3.4": {"cycle": "3.4", "releaseDate": "2024-12-24", "eol": "2028-03-31"},
+    "3.3": {"cycle": "3.3", "releaseDate": "2023-12-25", "eol": "2027-03-31"},
+    "3.2": {"cycle": "3.2", "releaseDate": "2022-12-25", "eol": "2026-03-31"},
+}
+RUBY_GEMRC = b"gem: --no-document\n"
+
+
+def ruby_row(series="3.4", **over):
+    row = u.skeleton("ruby", series, {"eol": "2028-03-31", "support": "supported"}, "2026-12-05")
+    row.update(over)
+    return row
+
+
+class RubyTest(unittest.TestCase):
+    def facts_output(self, series="3.4", **over):
+        f = dict(version=series + ".13", rubygems="3.6.9", exe="/usr/local/bin/ruby", gem_dir="/usr/local/lib/ruby/gems/%s.0" % series,
+                 sysconf="/usr/local/etc", gem_dir_exists="true")
+        f.update(over)
+        return "\n".join([f["version"], f["rubygems"], f["exe"], f["gem_dir"], f["sysconf"], f["gem_dir_exists"]])
+
+    def read_versions(self, out, series="3.4"):
+        saved = u.docker_run
+        seen = []
+        try:
+            u.docker_run = lambda pinned, plat, *a, **k: seen.append((a, k)) or out
+            return u.exact_versions(ruby_row(series), "ruby@sha256:" + "a" * 64, "linux/amd64"), seen
+        finally:
+            u.docker_run = saved
+
+    def test_a_ruby_row_starts_from_the_standard_record_and_the_gem_directory(self):
+        row = ruby_row("3.3")
+        self.assertEqual((row["id"], row["image"], row["tag"]), ("ruby3.3", "ruby", "3.3-slim-trixie"))
+        self.assertEqual(row["covered_paths"], ["/tmp", "/var/tmp", "/run/lock", "/usr/local/bundle"])
+        keys = list(u.ordered(dict(reversed(list(row.items())), version="3.3.14", rubygems="3.5.22", gemrc_sha256="")))
+        self.assertEqual(keys, [k for k in u.FIELD_ORDER if k in keys])
+        self.assertLess(keys.index("version"), keys.index("rubygems"))
+        self.assertLess(keys.index("gemrc_sha256"), keys.index("image"))
+
+    def test_a_series_is_supported_until_its_end_date(self):
+        self.assertEqual(u.support_facts("ruby", RUBY_CYCLES["3.4"], "2026-12-05"), {"eol": "2028-03-31", "support": "supported"})
+        self.assertEqual(u.support_facts("ruby", RUBY_CYCLES["3.2"], "2026-12-05"), {"eol": "2026-03-31", "support": "end_of_life"})
+
+    def test_support_dates_list_every_ruby_series(self):
+        saved = u.cycles_of
+        try:
+            u.cycles_of = lambda kind: RUBY_CYCLES if kind == "ruby" else {}
+            got = u.support_dates("2026-12-05")
+        finally:
+            u.cycles_of = saved
+        self.assertEqual(sorted(got), ["ruby3.2", "ruby3.3", "ruby3.4", "ruby4.0", "ruby4.1"])
+        self.assertEqual(got["ruby3.2"]["support"], "end_of_life")
+
+    def test_series_newer_than_the_table_are_added_when_released_supported_and_tagged(self):
+        table = table_of({"id": "ruby3.2", "kind": "ruby", "series": "3.2"})
+        got = u.new_series(table, "ruby", RUBY_CYCLES, "2026-12-05", exists=lambda k, s: True)
+        self.assertEqual([s for s, _ in got], ["3.3", "3.4", "4.0"])  # 4.1 is not released yet
+        self.assertEqual(got[0][1], {"eol": "2027-03-31", "support": "supported"})
+        got = u.new_series(table, "ruby", RUBY_CYCLES, "2026-12-05", exists=lambda k, s: s != "4.0")
+        self.assertEqual([s for s, _ in got], ["3.3", "3.4"])
+
+    def test_the_versions_and_the_places_the_work_program_fixes_are_read_from_ruby(self):
+        got, seen = self.read_versions(self.facts_output())
+        self.assertEqual(got, ("3.4.13", "3.6.9"))
+        self.assertEqual(seen[0][0][:2], ("/usr/local/bin/ruby", "-e"))  # not whatever ruby is on PATH
+        self.assertEqual(seen[0][1], {"user": "10001:10001"})
+
+    def test_an_image_that_keeps_ruby_or_its_gems_elsewhere_is_a_failure(self):
+        for name, over in {
+            "executable": dict(exe="/opt/ruby/bin/ruby"),
+            "default gem directory": dict(gem_dir="/usr/local/lib/ruby/gems/3.3.0"),
+            "system configuration directory": dict(sysconf="/etc"),
+            "version": dict(version="3.4"),
+            "rubygems": dict(rubygems="3.6.9-rc1"),
+            "missing default gem directory": dict(gem_dir_exists="false"),
+        }.items():
+            with self.assertRaises(u.Failure, msg=name):
+                self.read_versions(self.facts_output(**over))
+        with self.assertRaises(u.Failure):
+            self.read_versions("3.4.13\n3.6.9")
+        with self.assertRaises(u.Failure):
+            self.read_versions(self.facts_output().rsplit("\n", 1)[0])
+
+    def test_a_gemrc_of_default_arguments_is_accepted(self):
+        for content in (b"gem: --no-document\n", b"# set by the image\n\ngem: --no-document --no-ri\n", b"gem:  --document \n", b""):
+            u.check_gemrc(content)
+
+    def test_a_gemrc_that_holds_more_than_default_arguments_is_refused(self):
+        for content in (b":sources:\n- https://mirror.example/\n", b"gem: --source https://mirror.example/\n", b"gem: --clear-sources\n",
+                        b"gem: --no-document --install-dir /tmp/x\n", b"install: --no-document\n", b"gem: --no-document\n:backtrace: true\n",
+                        b"gem: \xff\n", b"gem:\n"):
+            with self.assertRaises(u.Failure, msg=content):
+                u.check_gemrc(content)
+
+    def gemrc(self, code, out=b"", head=b"file|1|%d\n", content=RUBY_GEMRC):
+        saved = u.run
+        calls = []
+        stdout = (head % len(content) if b"%d" in head else head) + content if out is None else out
+        u.run = lambda *cmd, **kw: calls.append(cmd) or fake_process(code, stdout)
+        try:
+            return u.gemrc_sha256(ruby_row(), "ruby@sha256:" + "a" * 64, "linux/amd64"), calls
+        finally:
+            u.run = saved
+
+    def test_the_sha256_of_the_gemrc_is_the_one_of_its_bytes_and_none_is_empty(self):
+        got, calls = self.gemrc(0, None)
+        self.assertEqual(got, hashlib.sha256(RUBY_GEMRC).hexdigest())
+        self.assertIn("--network", calls[0])
+        self.assertEqual(calls[0][calls[0].index("--user") + 1], "10001:10001")  # read as the job user
+        self.assertEqual(calls[0][calls[0].index("--entrypoint") + 1], "/usr/local/bin/ruby")
+        self.assertEqual(self.gemrc(4)[0], "")
+
+    def test_a_gemrc_the_work_program_cannot_read_or_that_is_refused_is_a_failure(self):
+        bad = {
+            "no permission to look at it": dict(code=1),
+            "unreadable by the job user": dict(code=1, out=b"file|1|19\n"),
+            "a link": dict(code=0, out=None, head=b"link|1|%d\n"),
+            "a FIFO": dict(code=0, out=None, head=b"fifo|1|%d\n", content=b""),
+            "a directory": dict(code=0, out=None, head=b"directory|1|%d\n"),
+            "two links": dict(code=0, out=None, head=b"file|2|%d\n"),
+            "no stat line": dict(code=0, out=RUBY_GEMRC),
+            "size differs from what was read": dict(code=0, out=b"file|1|999\n" + RUBY_GEMRC),
+            "over the size limit": dict(code=0, out=b"file|1|%d\n" % (u.GEMRC_MAX_BYTES + 1) + b"x" * 10),
+            "content": dict(code=0, out=None, content=b":sources:\n- https://mirror.example/\n"),
+        }
+        for name, kw in bad.items():
+            with self.assertRaises(u.Failure, msg=name):
+                self.gemrc(**kw)
+
+    def resolve(self, gemrcs=("a" * 64, "a" * 64), report=None, row=None):
+        index, amd, arm = "sha256:" + "1" * 64, "sha256:" + "2" * 64, "sha256:" + "3" * 64
+        names = ("resolve_index", "run", "exact_versions", "gemrc_sha256", "image_config", "scan_image", "trivy")
+        saved = {n: getattr(u, n) for n in names}
+        sums = iter(gemrcs)
+        try:
+            u.resolve_index = lambda image, tag: (index, {"linux/amd64": amd, "linux/arm64": arm})
+            u.run = lambda *cmd, **kw: fake_process()
+            u.exact_versions = lambda row, ref, plat: ("3.4.13", "3.6.9")
+            u.gemrc_sha256 = lambda row, ref, plat: next(sums)
+            u.image_config = lambda ref, plat: {"Env": ["RUBY_VERSION=3.4.13"]}
+            u.scan_image = lambda ref, plat: ["/tmp", "/var/tmp", "/run/lock", "/usr/local/bundle"]
+            u.trivy = lambda ref, plat: []
+            return u.resolve_row(row or ruby_row(), {"eol": "2028-03-31", "support": "supported"}, "2026-12-05", [] if report is None else report)
+        finally:
+            for n, f in saved.items():
+                setattr(u, n, f)
+
+    def test_a_resolved_row_records_rubygems_the_gemrc_and_the_exact_tag(self):
+        report = []
+        new = self.resolve(report=report)
+        self.assertEqual((new["version"], new["rubygems"], new["gemrc_sha256"], new["exact_tag"]), ("3.4.13", "3.6.9", "a" * 64, "3.4.13-slim-trixie"))
+        self.assertNotIn("pip", new)
+        self.assertEqual(report[0], "- ruby3.4: 3.4.13 (rubygems 3.6.9)  -> sha256:111111111111")
+
+    def test_platforms_with_different_gemrc_files_are_a_failure(self):
+        with self.assertRaises(u.Failure):
+            self.resolve(gemrcs=("a" * 64, "b" * 64))
+
+    def test_an_image_without_a_gemrc_is_recorded_with_an_empty_hash(self):
+        self.assertEqual(self.resolve(gemrcs=("", ""))["gemrc_sha256"], "")
+
+    def test_a_row_whose_rubygems_or_gemrc_changed_loses_its_test_record(self):
+        tested = {"linux/amd64": "sha256:" + "2" * 64}
+        same = self.resolve()
+        row = dict(same, tested=tested)
+        self.assertEqual(self.resolve(row=row)["tested"], tested)
+        for field, value in (("rubygems", "3.6.8"), ("gemrc_sha256", "b" * 64)):
+            self.assertEqual(self.resolve(row=dict(row, **{field: value}))["tested"], {}, field)
 
 
 

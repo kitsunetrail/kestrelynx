@@ -59,7 +59,8 @@ type LangRemaining struct {
 	MavenBOM *MavenBOMRaise `json:"maven_bom,omitempty"`
 	// Planned says the plan left the package to a person before the update
 	// ran (a Cargo crate fixed only in other series that the update did not
-	// take); it was not left out of the update afterwards.
+	// take, or a gem of Gemfile.lock for which the search for a target found
+	// none); it was not left out of the update afterwards.
 	Planned bool `json:"planned,omitempty"`
 	// CargoHolds are the declarations that hold back a Cargo crate left out
 	// for the reason ReasonCargoFixHeldByDependents.
@@ -97,9 +98,9 @@ type LangRecord struct {
 	// because they did not reach their target while the others did. They are
 	// not part of the update key: the key names what the update changes.
 	Remaining []LangRemaining `json:"remaining,omitempty"`
-	// LockSHA256 is, for a Cargo update, the SHA-256 of the Cargo.lock it
-	// wrote. It is part of the update key (see updateKey); empty for every
-	// other manager.
+	// LockSHA256 is, for a Cargo or Bundler update, the SHA-256 of the
+	// lockfile it wrote. It is part of the update key (see updateKey); empty
+	// for every other manager.
 	LockSHA256 string `json:"lock_sha256,omitempty"`
 	// InputFingerprint names the inputs the update was made from (see
 	// LanguageInputFingerprint); it is not part of the update key. A record
@@ -210,11 +211,11 @@ func LangUpdateKey(targetKey string, packages []LangKeyEntry, edits []LangEdit, 
 }
 
 // updateKey is the update key of the record for the target key: that of its
-// packages, edits and chain moves (see LangUpdateKey), and for a Cargo update
-// also the content of the Cargo.lock it wrote. Cargo moves the crates a target
-// brings along to the newest releases the index has, so the same targets can
-// make another file in a later cycle; a pull request stands for this update
-// only when it holds the file that was checked.
+// packages, edits and chain moves (see LangUpdateKey), and for a Cargo or
+// Bundler update also the content of the lockfile it wrote. Both move the
+// packages a target brings along, so the same targets can make another file in
+// a later cycle; a pull request stands for this update only when it holds the
+// file that was checked.
 func (l LangRecord) updateKey(targetKey string) string {
 	return langUpdateKey(targetKey, l.Packages, l.ManifestEdits, l.Chain, l.LockSHA256)
 }

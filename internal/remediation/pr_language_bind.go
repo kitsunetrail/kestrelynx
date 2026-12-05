@@ -70,7 +70,9 @@ func languageInputFingerprint(it LanguageItem, cargoCheck int) string {
 		// before and after the update stage. So is a Cargo crate fixed only in
 		// other series that the update may take by moving the crates on its
 		// way, whether it did or not (from the third generation of the checks).
-		if p.Action == ActionUpdate || p.LeftOut || (cargoCheck >= 3 && cargoOtherSeriesTarget(&p)) {
+		// So is a gem the plan matched to Gemfile.lock that the search for a
+		// target left to a person.
+		if p.Action == ActionUpdate || p.LeftOut || (cargoCheck >= 3 && cargoOtherSeriesTarget(&p)) || bundlerPlannedGem(p) {
 			target := p.SelectionLowerBound
 			if p.Ecosystem == typeGemspec {
 				// A gem's target is chosen when the update runs, so it is not
@@ -130,6 +132,43 @@ func rubyVulnKeys(p LanguagePackage) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// bundlerPlannedGem reports whether a package is a gem the plan matched to
+// Gemfile.lock as an update candidate, whatever the update stage made of it: a
+// gem for which no target was found is manual afterwards, and was part of the
+// inputs all the same.
+func bundlerPlannedGem(p LanguagePackage) bool {
+	if p.Ecosystem != typeGemspec || (p.Action != ActionUpdate && p.Action != ActionManual) {
+		return false
+	}
+	for _, o := range p.Occurrences {
+		if o.Matched {
+			return true
+		}
+	}
+	return false
+}
+
+// bundlerRestoreFromRecord gives the gems of a Bundler item that the pull
+// request it is tied to leaves to a person what the record says of them: they
+// are manual with the reason they had when the pull request was made.
+func bundlerRestoreFromRecord(it *LanguageItem, rec *PRRecord) {
+	if it.Manager != ManagerBundler || rec.Lang == nil {
+		return
+	}
+	for i := range it.Packages {
+		p := &it.Packages[i]
+		if p.Ecosystem != typeGemspec || p.Action != ActionUpdate || !bundlerPlannedGem(*p) {
+			continue
+		}
+		for _, x := range rec.Lang.Remaining {
+			if x.Planned && x.Ecosystem == p.Ecosystem && x.Name == p.matchName() {
+				manualPackage(p, x.Reason, x.Detail)
+				break
+			}
+		}
+	}
 }
 
 // cargoVulnKeys lists the vulnerabilities of a Cargo crate with the fixes each
@@ -292,6 +331,7 @@ func BindProposedLanguageUpdatesAt(plan *Plan, store PRStorage, now time.Time) (
 			it.Detail = fmt.Sprintf("the inputs are those of pull request #%d, so the update was not run again", rec.Number)
 			it.waitIntent = &langWaitIntent{Clear: true}
 			cargoRestoreFromRecord(it, rec)
+			bundlerRestoreFromRecord(it, rec)
 			bound++
 			continue
 		}
@@ -312,7 +352,7 @@ func BindProposedLanguageUpdatesAt(plan *Plan, store PRStorage, now time.Time) (
 		}
 		if w := it.priorWait; it.chainStopped == nil && w != nil && w.Kind == releaseAgeWait && w.RetryAfter.After(now) {
 			retry := w.RetryAfter
-			deferItem(it, ReasonReleaseTooNew, "a version the update brings in was published less than the minimum age ago; it is tried again after "+retry.UTC().Format(time.RFC3339))
+			deferItem(it, ReasonReleaseTooNew, releaseAgeWaitDetail(it, retry))
 			it.RetryAfter = &retry
 			continue
 		}
@@ -328,6 +368,16 @@ func BindProposedLanguageUpdatesAt(plan *Plan, store PRStorage, now time.Time) (
 		return plan.LanguageItems[deps[a]].depTurn.lastAt().Before(plan.LanguageItems[deps[b]].depTurn.lastAt())
 	})
 	return append(append(first, later...), deps...), bound
+}
+
+// releaseAgeWaitDetail is the detail of an item put off, without a job, until
+// the release it waits for is old enough. The wait of a Bundler item is for
+// the cooldown of the project's Gemfile, which is given in days.
+func releaseAgeWaitDetail(it *LanguageItem, retry time.Time) string {
+	if it.Manager == ManagerBundler && it.Ruby != nil && it.Ruby.CooldownDays > 0 {
+		return fmt.Sprintf("a version the update brings in was published less than %d days ago, the cooldown the Gemfile asks for; it is tried again after %s", it.Ruby.CooldownDays, retry.UTC().Format(time.RFC3339))
+	}
+	return "a version the update brings in was published less than the minimum age ago; it is tried again after " + retry.UTC().Format(time.RFC3339)
 }
 
 // cargoDependentsOnly says whether an item is a Cargo unit with no update

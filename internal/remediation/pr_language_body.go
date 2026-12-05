@@ -39,13 +39,16 @@ func registryName(t *prText, m DependencyManager) string {
 		return t.RegistryMaven
 	case ManagerCargo:
 		return t.RegistryCrates
+	case ManagerBundler:
+		return t.RegistryRubyGems
 	}
 	return string(m)
 }
 
 // installCheck is an example of a CI step that installs from the changed
 // files; for Go and Cargo, one that builds and tests with go.mod or Cargo.lock
-// as it is.
+// as it is. A Bundler update has a script of several lines instead (see
+// bundlerCheckScript).
 func installCheck(m DependencyManager) string {
 	switch m {
 	case ManagerNpm:
@@ -178,11 +181,19 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 	}
 
 	if len(planned) > 0 {
-		b.WriteString(t.LCargoPlannedRemaining)
+		if it.Manager == ManagerBundler {
+			b.WriteString(t.LBundlerPlannedRemaining)
+		} else {
+			b.WriteString(t.LCargoPlannedRemaining)
+		}
 		for i, x := range planned {
 			if i == maxListedNames {
 				fmt.Fprintf(&b, t.LineMore, len(planned)-maxListedNames)
 				break
+			}
+			if it.Manager == ManagerBundler {
+				fmt.Fprintf(&b, t.LBundlerPlannedLine, mdCode(x.Name), mdCode(string(x.Reason)))
+				continue
 			}
 			fmt.Fprintf(&b, t.LOtherVersionLine, mdCode(x.Name), mdCode(x.From), mdCode(string(x.Reason)))
 		}
@@ -344,6 +355,9 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 		if c := up.Cargo; c != nil {
 			writeCargoUpdate(t, &b, c, registryName(t, it.Manager), dependentsRunAdopted(up), len(in.Record.Chain) > 0)
 		}
+		if c := up.Bundler; c != nil {
+			writeBundlerUpdate(t, &b, c, it.Ruby, registryName(t, it.Manager), bundlerRubySide(it, pkgs, c))
+		}
 		for _, n := range up.Notes {
 			fmt.Fprintf(&b, t.LNote, mdCode(n))
 		}
@@ -390,6 +404,8 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 		fmt.Fprintf(&b, t.LGradleBuildCheck, mdCode(installCheck(it.Manager)))
 	case ManagerCargo:
 		fmt.Fprintf(&b, t.LCargoBuildCheck, mdCode(installCheck(it.Manager)))
+	case ManagerBundler:
+		fmt.Fprintf(&b, t.LBundlerBuildCheck, bundlerCheckScript(in.Root))
 	case ManagerNpm, ManagerPnpm, ManagerUv, ManagerPip:
 		fmt.Fprintf(&b, t.LInstallCheck, mdCode(installCheck(it.Manager)))
 	default:
@@ -635,6 +651,8 @@ func manifestFileName(m DependencyManager) string {
 		return "build.gradle"
 	case ManagerCargo:
 		return "Cargo.toml"
+	case ManagerBundler:
+		return "Gemfile"
 	}
 	return ""
 }
@@ -933,6 +951,135 @@ func writeCargoUpdate(t *prText, b *strings.Builder, c *CargoLockChange, registr
 			default:
 				fmt.Fprintf(b, t.LCargoChanged, mdCode(x.Name), mdCode(x.From), mdCode(x.To))
 			}
+		}
+	}
+}
+
+// bundlerCheckScript is the example of a CI job for a Bundler update: it runs
+// Bundler with BUNDLE_FROZEN=true from its first start, installs, checks that
+// the lockfile the same Bundler uses is the Gemfile.lock of the dependency
+// directory, and checks that Gemfile.lock is as it was. Each line is indented to sit in a fenced block of a list item.
+func bundlerCheckScript(root string) string {
+	lines := []string{"set -e", "export BUNDLE_FROZEN=true"}
+	if root != "" && root != "." {
+		lines = append(lines, "cd "+shellWord("./"+root))
+	}
+	lines = append(lines,
+		"bundle install",
+		`test "$(bundle exec ruby -e 'puts Bundler.definition.lockfile')" = "$PWD/Gemfile.lock"`,
+		"git diff --exit-code -- Gemfile.lock",
+	)
+	var b strings.Builder
+	b.WriteString("    ```sh\n")
+	for _, l := range lines {
+		b.WriteString("    " + l + "\n")
+	}
+	b.WriteString("    ```\n")
+	return b.String()
+}
+
+// shellWord quotes a path for a shell line: as it is when it has only
+// characters a shell leaves alone, else in single quotes.
+func shellWord(s string) string {
+	if s != "" && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._/+@-") == "" && !strings.HasPrefix(s, "-") {
+		return s
+	}
+	s = strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// bundlerRubySide lists the item's copies of the gems the update moves that
+// Ruby itself bundles: findings the image keeps whatever Gemfile.lock says,
+// sorted by name and version without repeats.
+func bundlerRubySide(it *LanguageItem, updated []LanguagePackage, c *BundlerLockChange) []LanguagePackage {
+	names := map[string]bool{}
+	for _, p := range updated {
+		names[p.Name] = true
+	}
+	// A gem that moved along with the targets can have a copy of Ruby's too.
+	for _, o := range c.Others {
+		if o.From != "" && o.To != "" {
+			names[o.Name] = true
+		}
+	}
+	var out []LanguagePackage
+	seen := map[string]bool{}
+	for _, p := range it.Packages {
+		if p.Action != ActionManual || p.Reason != ReasonRubyBundledGem || !names[p.Name] {
+			continue
+		}
+		if k := p.Name + "\x00" + p.Installed; !seen[k] {
+			seen[k] = true
+			out = append(out, p)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].Installed < out[j].Installed
+	})
+	return out
+}
+
+// writeBundlerUpdate describes what ran in the work container for a Bundler
+// update, what was checked of the Gemfile.lock it returned, and what the file
+// changed: the gems asked for, the other gems that moved, were added or were
+// removed, the highest RubyGems version the new versions require, and the
+// copies of the updated gems that Ruby itself bundles, which stay.
+func writeBundlerUpdate(t *prText, b *strings.Builder, c *BundlerLockChange, ruby *RubyRecord, registry string, rubySide []LanguagePackage) {
+	b.WriteString(t.LBundlerHead)
+	b.WriteString(t.LBundlerRan)
+	fmt.Fprintf(b, t.LBundlerChecked, registry)
+	if ruby != nil && ruby.RubyVersion != "" {
+		fmt.Fprintf(b, t.LBundlerRuby, mdCode(ruby.RubyVersion))
+	}
+	if ruby != nil && ruby.CooldownDays > 0 {
+		fmt.Fprintf(b, t.LBundlerCooldown, ruby.CooldownDays)
+	}
+	if c.MaxRubyGems != "" {
+		req := c.MaxRubyGems
+		if c.MaxRubyGemsOp != "" {
+			req = c.MaxRubyGemsOp + " " + req
+		}
+		fmt.Fprintf(b, t.LBundlerRubyGemsMax, mdCode(req))
+	}
+	if len(c.Targets) > 0 {
+		fmt.Fprintf(b, "\n**%s (%d)**\n\n", t.LBundlerTargetsTitle, len(c.Targets))
+		for i, x := range c.Targets {
+			if i == maxListedEntries {
+				fmt.Fprintf(b, t.LineMore, len(c.Targets)-maxListedEntries)
+				break
+			}
+			fmt.Fprintf(b, t.LBundlerTarget, mdCode(x.Name), mdCode(x.From), mdCode(x.To))
+		}
+	}
+	if len(c.Others) > 0 {
+		fmt.Fprintf(b, "\n**%s (%d)**\n\n", t.LBundlerOthersTitle, len(c.Others))
+		for i, x := range c.Others {
+			if i == maxListedEntries {
+				fmt.Fprintf(b, t.LineMore, len(c.Others)-maxListedEntries)
+				break
+			}
+			switch {
+			case x.From == "":
+				fmt.Fprintf(b, t.LBundlerAdded, mdCode(x.Name), mdCode(x.To))
+			case x.To == "":
+				fmt.Fprintf(b, t.LBundlerRemoved, mdCode(x.Name), mdCode(x.From))
+			default:
+				fmt.Fprintf(b, t.LBundlerChanged, mdCode(x.Name), mdCode(x.From), mdCode(x.To))
+			}
+		}
+	}
+	if len(rubySide) > 0 {
+		fmt.Fprintf(b, "\n**%s (%d)**\n\n", t.LBundlerRubySideTitle, len(rubySide))
+		b.WriteString(t.LBundlerRubySideIntro)
+		for i, p := range rubySide {
+			if i == maxListedEntries {
+				fmt.Fprintf(b, t.LineMore, len(rubySide)-maxListedEntries)
+				break
+			}
+			fmt.Fprintf(b, t.LBundlerRubySideLine, mdCode(p.Name), mdCode(p.Installed))
 		}
 	}
 }

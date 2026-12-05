@@ -328,10 +328,12 @@ func languageViewOfTied(it LanguageItem, rec *PRRecord) *PRLanguage {
 		})
 	}
 	if rec.Lang != nil {
-		// A crate the plan left to a person is not among the updated packages;
-		// the record says which of the item's manual packages those are.
+		// A crate or gem the plan left to a person is not among the updated
+		// packages; the record says which of the item's manual packages those are.
 		for _, p := range it.Packages {
-			if p.Action != ActionManual {
+			// A gem is the plan's own only when it matched Gemfile.lock: a copy of
+			// the same name found elsewhere (Ruby's own) is not.
+			if p.Action != ActionManual || (p.Ecosystem == typeGemspec && !bundlerPlannedGem(p)) {
 				continue
 			}
 			for _, x := range rec.Lang.Remaining {
@@ -413,9 +415,10 @@ func (r *prRun) addInputFingerprint(c *unitCtx, rec *PRRecord) {
 		if rec.RepoID != c.rs.info.ID || rec.TargetKey != c.targetKey || rec.UpdateKey != c.updateKey || rec.Lang.Manager != string(u.lang.manager) {
 			return
 		}
-		// The key of a Cargo update does not name the vulnerabilities, which
-		// the fix targets the marker gave do; they must be the update's.
-		if u.lang.manager == ManagerCargo && !sameFixTargets(rec.FixTargets, u.lang.fixTargets) {
+		// The key of a Cargo or Bundler update does not name the
+		// vulnerabilities, which the fix targets the marker gave do; they must
+		// be the update's.
+		if (u.lang.manager == ManagerCargo || u.lang.manager == ManagerBundler) && !sameFixTargets(rec.FixTargets, u.lang.fixTargets) {
 			return
 		}
 	case rec.Lang.InputFingerprint != "" && !cargoRecordOfLastGeneration(u.lang, rec):

@@ -195,6 +195,13 @@ type cardAction struct {
 	// dependency file of the item ("" when it names none).
 	Owner, OwnerVersion string
 	Dir, File           string
+
+	// Sides are the reasons of the other copies of the gem, of Ruby's own or of
+	// a place that does not say, which the dependency files do not hold and a
+	// pull request does not change; Days is the cooldown of the Gemfile of a Bundler
+	// item, which the text of a wait for a release to be old enough speaks of.
+	Sides []remediation.Reason
+	Days  int
 }
 
 // actionKey identifies one fixed finding of a package version in one running

@@ -22,6 +22,8 @@ const (
 	schemeMaven
 	// schemeRubyGems is RubyGems' Gem::Version ordering.
 	schemeRubyGems
+	// schemeComposer is Composer's ordering (composer/semver).
+	schemeComposer
 )
 
 // version is a parsed version of one scheme. Only versions of the same scheme
@@ -46,6 +48,9 @@ func parseVersion(sc scheme, s string) (version, bool) {
 		return v, ok
 	case schemeRubyGems:
 		v, ok := parseGemVersion(s)
+		return v, ok
+	case schemeComposer:
+		v, ok := parseComposerVersion(s)
 		return v, ok
 	}
 	v, ok := parseSemver(s)

@@ -15,6 +15,11 @@ const (
 	typePythonPkg = "python-pkg"
 	// typeGemspec is a Ruby gem found installed in an image.
 	typeGemspec = "gemspec"
+	// typeComposerVendor is a PHP package found installed in an image (in
+	// the installed.json Composer writes into the vendor directory);
+	// typeComposer one a scan of a composer.lock reports.
+	typeComposerVendor = "composer-vendor"
+	typeComposer       = "composer"
 )
 
 // GlobalNodeModule reports whether the scanner found a node package (at
@@ -93,7 +98,7 @@ type srcFinding struct {
 }
 
 // groupLanguageFindings groups the fixed findings of node, python, Go, jar,
-// Rust and gem packages by package and installed version. Each finding contributes its own
+// Rust, gem and Composer packages by package and installed version. Each finding contributes its own
 // fixed versions; the groups are ordered by priority, then name.
 func groupLanguageFindings(fs []srcFinding, intel IntelFunc) []*findingGroup {
 	type gk struct{ typ, name, ver string }
@@ -106,7 +111,7 @@ func groupLanguageFindings(fs []srcFinding, intel IntelFunc) []*findingGroup {
 		if f.Status != scanner.StatusFixed || f.FixedVer == "" || f.Package == "" || f.InstalledVer == "" {
 			continue
 		}
-		if f.Type != typeNodePkg && f.Type != typePythonPkg && f.Type != typeGoBinary && f.Type != typeJar && f.Type != typeGemspec && !isRustType(f.Type) {
+		if f.Type != typeNodePkg && f.Type != typePythonPkg && f.Type != typeGoBinary && f.Type != typeJar && f.Type != typeGemspec && f.Type != typeComposerVendor && !isRustType(f.Type) {
 			continue
 		}
 		name := f.Package

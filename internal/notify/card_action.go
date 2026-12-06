@@ -207,6 +207,9 @@ type cardAction struct {
 	// item, which the text of a wait for a release to be old enough speaks of.
 	Sides []remediation.Reason
 	Days  int
+	// Seconds is the cooldown period of the composer.json of a Composer
+	// project, when the item waits for it.
+	Seconds int64
 
 	// Command is the command of the Dockerfile that updates the OS packages,
 	// of actRebuildUpgrade.

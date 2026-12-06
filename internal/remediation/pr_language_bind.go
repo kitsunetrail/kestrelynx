@@ -72,14 +72,25 @@ func languageInputFingerprint(it LanguageItem, cargoCheck int) string {
 		// way, whether it did or not (from the third generation of the checks).
 		// So is a gem the plan matched to Gemfile.lock that the search for a
 		// target left to a person.
-		if p.Action == ActionUpdate || p.LeftOut || (cargoCheck >= 3 && cargoOtherSeriesTarget(&p)) || bundlerPlannedGem(p) {
+		if p.Action == ActionUpdate || p.LeftOut || (cargoCheck >= 3 && cargoOtherSeriesTarget(&p)) || bundlerPlannedGem(p) || composerPlannedPackage(p) {
 			target := p.SelectionLowerBound
-			if p.Ecosystem == typeGemspec {
-				// A gem's target is chosen when the update runs, so it is not
-				// an input of the update; the vulnerabilities to clear are.
+			if p.Ecosystem == typeGemspec || p.Ecosystem == typeComposerVendor {
+				// The target of a gem or a Composer package is chosen when the
+				// update runs, so it is not an input of the update; the
+				// vulnerabilities to clear are.
 				target = ""
 			}
-			pkgs = append(pkgs, pkg{p.Ecosystem, p.matchName(), p.Installed, target, vulnKeys(p)})
+			name, installed := p.matchName(), p.Installed
+			if p.Ecosystem == typeComposerVendor {
+				// A scan may write a Composer package's name and version in
+				// another spelling than the lock ("v1.2.3" for "1.2.3"); the
+				// update is the same one.
+				name = strings.ToLower(name)
+				if v, ok := parseComposerVersion(installed); ok {
+					installed = v.String()
+				}
+			}
+			pkgs = append(pkgs, pkg{p.Ecosystem, name, installed, target, vulnKeys(p)})
 		}
 	}
 	sort.Slice(pkgs, func(i, j int) bool { return fmt.Sprint(pkgs[i]) < fmt.Sprint(pkgs[j]) })
@@ -96,7 +107,37 @@ func languageInputFingerprint(it LanguageItem, cargoCheck int) string {
 		// with; a pull request made by an earlier one does not stand for an
 		// update made now.
 		CargoCheck int `json:"cargo_check,omitempty"`
-	}{it.Key, files, absent, trees, pkgs, it.GoBuiltWith, cargoCheck})
+		// PHP is the PHP version a Composer update resolves for and where it
+		// was taken from. The version the running images state is not in the
+		// repository's files, so it is named here: an update made for one
+		// PHP does not stand for an update made for another.
+		PHP string `json:"php,omitempty"`
+	}{it.Key, files, absent, trees, pkgs, it.GoBuiltWith, cargoCheck, composerPHPKey(it)})
+}
+
+// composerPHPKey names the PHP version of a Composer item and its source; ""
+// for every other item.
+func composerPHPKey(it LanguageItem) string {
+	if it.Manager != ManagerComposer || it.Composer == nil {
+		return ""
+	}
+	return it.Composer.PHPVersionFrom + "\x00" + it.Composer.PHPVersion
+}
+
+// composerPlannedPackage reports whether a package is one the plan matched to
+// composer.lock as an update candidate, whatever the update stage made of
+// it: a package for which no target was found is manual afterwards, and was
+// part of the inputs all the same.
+func composerPlannedPackage(p LanguagePackage) bool {
+	if p.Ecosystem != typeComposerVendor || (p.Action != ActionUpdate && p.Action != ActionManual) {
+		return false
+	}
+	for _, o := range p.Occurrences {
+		if o.Matched {
+			return true
+		}
+	}
+	return false
 }
 
 // cargoCheckVersion is the generation of the checks of a Cargo update. The
@@ -115,7 +156,7 @@ func cargoCheckGeneration(it LanguageItem) int {
 // those of a Cargo crate with their fixes, those of a gem by identifier, and
 // none for every other package.
 func vulnKeys(p LanguagePackage) []string {
-	if p.Ecosystem == typeGemspec {
+	if p.Ecosystem == typeGemspec || p.Ecosystem == typeComposerVendor {
 		return rubyVulnKeys(p)
 	}
 	return cargoVulnKeys(p)
@@ -376,6 +417,9 @@ func BindProposedLanguageUpdatesAt(plan *Plan, store PRStorage, now time.Time) (
 func releaseAgeWaitDetail(it *LanguageItem, retry time.Time) string {
 	if it.Manager == ManagerBundler && it.Ruby != nil && it.Ruby.CooldownDays > 0 {
 		return fmt.Sprintf("a version the update brings in was published less than %d days ago, the cooldown the Gemfile asks for; it is tried again after %s", it.Ruby.CooldownDays, retry.UTC().Format(time.RFC3339))
+	}
+	if it.Manager == ManagerComposer && it.Composer != nil && it.Composer.CooldownSeconds > 0 {
+		return fmt.Sprintf("a version the update brings in was published less than %s ago, the cooldown period composer.json sets; it is tried again after %s", composerPeriodText(it.Composer.CooldownSeconds), retry.UTC().Format(time.RFC3339))
 	}
 	return "a version the update brings in was published less than the minimum age ago; it is tried again after " + retry.UTC().Format(time.RFC3339)
 }

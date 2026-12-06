@@ -53,6 +53,16 @@ type depUnit struct {
 	// does not say, and rubyUnpinned all those of other scans.
 	rubyApp, rubyUnpinned []srcFinding
 	rubySide              []rubySideFinding
+	// The Composer findings are those of the installed.json files of the
+	// running images: phpPinned of verified scans, phpUnpinned of the others.
+	// phpImages are the PHP versions the verified images with such findings
+	// state.
+	phpPinned, phpUnpinned []srcFinding
+	phpImages              []phpImage
+	// phpSeen are the Composer packages the verified images have a finding
+	// of, whether or not the finding has a fix: which images run the
+	// project is told from them.
+	phpSeen []phpSeenPackage
 }
 
 // rubySideFinding is a gem finding that Gemfile.lock does not describe, with
@@ -160,9 +170,23 @@ func (r *run) languagePart(inputs []ImageInput) {
 			// Where a gem's gemspec is decides what it can be matched with, so
 			// it is told per running image, from that scan's own package list.
 			var locator *gemLocator
+			phpSeen := false
 			for _, f := range in.Scan.Findings {
 				lf := srcFinding{f: f, entity: entity, workloads: ws, rank: rank}
 				switch {
+				case f.Type == typeComposerVendor && verified:
+					u.phpPinned = append(u.phpPinned, lf)
+					u.phpSeen = append(u.phpSeen, phpSeenPackage{entity: entity, name: f.Package, version: f.InstalledVer})
+					if !phpSeen {
+						// The PHP the image runs is what its configuration
+						// states; an image built on the official php image
+						// sets PHP_VERSION.
+						phpSeen = true
+						v, _ := envValue(in.Scan.ConfigEnv, "PHP_VERSION")
+						u.phpImages = append(u.phpImages, phpImage{entity: entity, version: v, truncated: in.Scan.ConfigEnvTruncated})
+					}
+				case f.Type == typeComposerVendor:
+					u.phpUnpinned = append(u.phpUnpinned, lf)
 				case f.Type == typeGemspec && verified:
 					if locator == nil {
 						locator = newGemLocatorFromScan(&in.Scan)
@@ -202,6 +226,7 @@ func (r *run) languagePart(inputs []ImageInput) {
 		// the unit among the others.
 		others := append(append(append(append(append(append([]srcFinding(nil), u.goPinned...), u.goUnpinned...), u.jarPinned...), u.jarUnpinned...), u.rustPinned...), u.rustUnpinned...)
 		others = append(append(others, u.rubyApp...), u.rubyUnpinned...)
+		others = append(append(others, u.phpPinned...), u.phpUnpinned...)
 		for _, sf := range u.rubySide {
 			others = append(others, sf.srcFinding)
 		}
@@ -279,11 +304,12 @@ func (r *run) languageUnits(u *depUnit) []LanguageItem {
 	hasJar := len(u.jarPinned) > 0 || len(u.jarUnpinned) > 0
 	hasRust := len(u.rustPinned) > 0 || len(u.rustUnpinned) > 0
 	hasRuby := len(u.rubyApp) > 0 || len(u.rubySide) > 0 || len(u.rubyUnpinned) > 0
+	hasPHP := len(u.phpPinned) > 0 || len(u.phpUnpinned) > 0
 
 	var sha string
 	var entries []github.Entry
 	var srcErr error
-	if (len(subs) > 0 || hasGo || hasJar || hasRust || hasRuby) && r.stopReason() == nil {
+	if (len(subs) > 0 || hasGo || hasJar || hasRust || hasRuby || hasPHP) && r.stopReason() == nil {
 		gh := r.p.cfg.GitHub
 		if sha, srcErr = gh.ResolveBranch(r.ctx, u.repo, u.branch); srcErr == nil {
 			entries, srcErr = gh.ListDirectory(r.ctx, u.repo, sha, u.dir)
@@ -407,7 +433,29 @@ func (r *run) languageUnits(u *depUnit) []LanguageItem {
 		}
 	}
 
+	// Composer follows, in the same way: a finding of an installed.json
+	// belongs to this source only if the directory has the files of a
+	// Composer project.
+	phpDir := srcErr == nil && hasComposerFiles(entries)
+	if len(u.phpPinned) > 0 && (srcErr != nil || phpDir || r.stopReason() != nil) {
+		it := newItem(typeComposerVendor)
+		keep := false
+		if srcErr != nil || r.stopReason() != nil {
+			keep = r.composerUnread(&it, u, srcErr)
+		} else {
+			keep = r.analyseComposerUnit(&it, u, entries)
+		}
+		if keep {
+			out = append(out, it)
+		}
+	}
+
 	unpinned := u.unpinned
+	if phpDir && len(u.phpUnpinned) > 0 {
+		// The unverified scans' Composer findings are listed, not matched
+		// against composer.lock.
+		unpinned = append(append([]*findingGroup(nil), unpinned...), groupLanguageFindings(u.phpUnpinned, r.p.cfg.Intel)...)
+	}
 	if rubyDir && len(u.rubyUnpinned) > 0 {
 		// The unverified scans' gem findings are listed, not matched against
 		// Gemfile.lock.

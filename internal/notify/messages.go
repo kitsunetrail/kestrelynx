@@ -637,6 +637,15 @@ type messages struct {
 	PlanRuntimeEOL               string // "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating" (runtime name, date)
 	PlanRuntimeEOLNoDate         string // the same for a runtime the table has no date for (runtime name)
 	PlanRubyCooldown             string // "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets" (days)
+	PlanComposerCooldown         string // "a version the update brings in was published less than %s ago, the cooldown period composer.json sets" (period)
+	PeriodDays                   string // "%d days"
+	PeriodHours                  string // "%d hours"
+	PeriodMinutes                string // "%d minutes"
+	PeriodSeconds                string // "%d seconds"
+	PeriodDay                    string // "1 day"
+	PeriodHour                   string // "1 hour"
+	PeriodMinute                 string // "1 minute"
+	PeriodSecond                 string // "1 second"
 
 	// Conditions that stop pull request writes.
 	PlanPRProblemLine       string // "⚠️ Pull request writes are stopped: %s" (the joined reasons)
@@ -1168,6 +1177,15 @@ var enMessages = messages{
 	PlanRuntimeEOL:               "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating",
 	PlanRuntimeEOLNoDate:         "%[1]s is past the end of its support; upgrade the runtime before updating",
 	PlanRubyCooldown:             "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets",
+	PlanComposerCooldown:         "a version the update brings in was published less than %s ago, the cooldown period composer.json sets",
+	PeriodDays:                   "%d days",
+	PeriodHours:                  "%d hours",
+	PeriodMinutes:                "%d minutes",
+	PeriodSeconds:                "%d seconds",
+	PeriodDay:                    "1 day",
+	PeriodHour:                   "1 hour",
+	PeriodMinute:                 "1 minute",
+	PeriodSecond:                 "1 second",
 
 	PlanPRProblemLine:       "⚠️ Pull request writes are stopped: %s",
 	PlanPRProblemJoin:       "; ",
@@ -1695,6 +1713,15 @@ var jaMessages = messages{
 	PlanRuntimeEOL:               "%[1]s は %[2]s にサポート終了。実行環境を上げてから更新してください",
 	PlanRuntimeEOLNoDate:         "%[1]s はサポート終了。実行環境を上げてから更新してください",
 	PlanRubyCooldown:             "更新で入る版の公開から、Gemfile の cooldown の %d 日が経っていない",
+	PlanComposerCooldown:         "更新で入る版の公開から、composer.json の cooldown の期間(%s)が経っていない",
+	PeriodDays:                   "%d 日",
+	PeriodHours:                  "%d 時間",
+	PeriodMinutes:                "%d 分",
+	PeriodSeconds:                "%d 秒",
+	PeriodDay:                    "1 日",
+	PeriodHour:                   "1 時間",
+	PeriodMinute:                 "1 分",
+	PeriodSecond:                 "1 秒",
 
 	PlanPRProblemLine:       "⚠️ Pull Requestの作成を停止中: %s",
 	PlanPRProblemJoin:       "、",

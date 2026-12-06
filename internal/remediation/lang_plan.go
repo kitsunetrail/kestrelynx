@@ -99,6 +99,9 @@ const (
 	// ManagerBundler is Ruby's Bundler: Gemfile.lock lists the gems the
 	// build resolves, and the Gemfile says what is asked for.
 	ManagerBundler DependencyManager = "bundler"
+	// ManagerComposer is PHP's Composer: composer.lock lists the packages
+	// the build installs, and composer.json says what is asked for.
+	ManagerComposer DependencyManager = "composer"
 )
 
 // LockfileName is the file whose entries the unit's packages are matched
@@ -123,6 +126,8 @@ func (m DependencyManager) LockfileName() string {
 		return "Cargo.lock"
 	case ManagerBundler:
 		return "Gemfile.lock"
+	case ManagerComposer:
+		return "composer.lock"
 	}
 	return ""
 }
@@ -141,6 +146,8 @@ func (m DependencyManager) scheme() scheme {
 		return schemeSemver
 	case ManagerBundler:
 		return schemeRubyGems
+	case ManagerComposer:
+		return schemeComposer
 	}
 	return schemeSemver
 }
@@ -408,6 +415,9 @@ type LanguageItem struct {
 	// Ruby is what the plan read of a Bundler project that the later stages
 	// go on from.
 	Ruby *RubyRecord `json:"ruby,omitempty"`
+	// Composer is what the plan read of a Composer project that the later
+	// stages go on from.
+	Composer *ComposerRecord `json:"composer,omitempty"`
 
 	Source   SourceRecord      `json:"source"`
 	Packages []LanguagePackage `json:"packages,omitempty"`

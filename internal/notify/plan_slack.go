@@ -1644,6 +1644,11 @@ func (b *planBuilder) languageItem(li remediation.LanguageItem) planEntry {
 			// Gemfile, in days, not the 72 hours of the chain update.
 			why = fmt.Sprintf(b.msg.PlanRubyCooldown, r.CooldownDays)
 		}
+		if c := li.Composer; li.Reason == remediation.ReasonReleaseTooNew && li.Manager == remediation.ManagerComposer && c != nil && c.CooldownSeconds > 0 {
+			// The wait of a Composer item is for the cooldown period of the
+			// project's composer.json.
+			why = fmt.Sprintf(b.msg.PlanComposerCooldown, periodText(b.msg, c.CooldownSeconds))
+		}
 		// The packages the item's reason does not cover need a decision
 		// whatever the item's state is: they are named after its own lines,
 		// in the same list when those need a decision too.

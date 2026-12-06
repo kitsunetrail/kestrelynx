@@ -168,6 +168,11 @@ func (rd renderer) actionLine(c pkgCard) string {
 		// The wait of a Bundler item is for the cooldown of the project's Gemfile.
 		why = fmt.Sprintf(msg.PlanRubyCooldown, a.Days)
 	}
+	if a.Why == remediation.ReasonReleaseTooNew && a.Seconds > 0 {
+		// The wait of a Composer item is for the cooldown period of the
+		// project's composer.json.
+		why = fmt.Sprintf(msg.PlanComposerCooldown, periodText(msg, a.Seconds))
+	}
 	decision := ""
 	if a.Why != "" {
 		decision = fmt.Sprintf(msg.CardDecisionClause, why)

@@ -41,7 +41,9 @@ type LangUpdateConfig struct {
 	// GemIndex reads the compact index of rubygems.org; a Bundler item fails
 	// without it.
 	GemIndex GemIndex
-	GitHub   GitHubReader
+	// Packagist reads repo.packagist.org; a Composer item fails without it.
+	Packagist PackagistIndex
+	GitHub    GitHubReader
 	// Prepared are the cycle's scan conditions (Plan.Conditions). The stage's
 	// scans are valid only under them.
 	Prepared scanner.ScanConditions
@@ -590,6 +592,11 @@ func (u *LangUpdater) runItem(ctx context.Context, it *LanguageItem, n int) {
 		// The target versions are chosen before the update set is made: the
 		// plan leaves them open.
 		u.runBundler(ctx, it, n)
+		return
+	}
+	if it.Manager == ManagerComposer {
+		// As for Bundler: the target versions are chosen first.
+		u.runComposer(ctx, it, n)
 		return
 	}
 	set, fail := newUpdateSet(it)

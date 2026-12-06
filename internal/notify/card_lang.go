@@ -114,6 +114,9 @@ func (x *cardActionIndex) lang(entity string, g analyze.PackageGroup) (a *cardAc
 	if li.Manager == remediation.ManagerBundler && li.Ruby != nil {
 		a.Days = li.Ruby.CooldownDays
 	}
+	if li.Manager == remediation.ManagerComposer && li.Composer != nil {
+		a.Seconds = li.Composer.CooldownSeconds
+	}
 	// The other copies are named after what is said of the one that speaks.
 	for _, r := range []remediation.Reason{remediation.ReasonRubyBundledGem, remediation.ReasonGemLocationUnknown} {
 		if e, ok := sideBy[r]; ok && e.pkg != p {

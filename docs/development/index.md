@@ -5,6 +5,23 @@ This section covers the problems being addressed, approaches tried, lessons lear
 Development logs record how features were explored and implemented.
 For instructions on currently available features, see [Documentation](../documentation/index.md).
 
+## December 2026
+
+<div class="kl-log__item" markdown>
+
+December 4, 2026
+{ .kl-log__date }
+
+[Ruby remediation pull request development](ruby-remediation.md)
+{ .kl-log__title }
+
+For gem findings in running images, run Bundler with a `Gemfile` generated from `Gemfile.lock` to update only `Gemfile.lock` and compare Trivy scans before and after the update
+
+**Status** Implemented (PR creation verified in a validation repository)
+{ .kl-log__status }
+
+</div>
+
 ## November 2026
 
 <div class="kl-log__item" markdown>

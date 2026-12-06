@@ -4,6 +4,23 @@
 
 開発ログは検討・実装の過程の記録です。現在利用できる機能の導入・運用方法は[ドキュメント](../documentation/index.md)を参照してください。
 
+## 2026年12月
+
+<div class="kl-log__item" markdown>
+
+2026年12月4日
+{ .kl-log__date }
+
+[Ruby の修正 PR の開発](ruby-remediation.md)
+{ .kl-log__title }
+
+稼働イメージの gem の所見から、`Gemfile.lock` から組み立てた `Gemfile` で Bundler を実行して `Gemfile.lock` だけを更新し、更新前後を Trivy で比べる
+
+**状態** 実装済み、検証用のリポジトリで PR の作成を確認
+{ .kl-log__status }
+
+</div>
+
 ## 2026年11月
 
 <div class="kl-log__item" markdown>

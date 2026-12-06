@@ -569,7 +569,8 @@ func (r *bundlerCheckRun) index() *updateFailure {
 			if fail := r.requirements(n, sp, row); fail != nil {
 				return fail
 			}
-			if f, op := gemRequirementFloorOp(row.RubyGems); f != "" {
+			// ">= 0" is what a gem that asks nothing of RubyGems declares.
+			if f, op := gemRequirementFloorOp(row.RubyGems); f != "" && (op != ">=" || compareGem(f, "0") != 0) {
 				if maxRubyGems == "" || compareGem(f, maxRubyGems) > 0 || (compareGem(f, maxRubyGems) == 0 && op == ">") {
 					maxRubyGems, maxRubyGemsOp = f, op
 				}

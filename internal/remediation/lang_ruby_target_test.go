@@ -295,6 +295,53 @@ func TestSelectGemTargetsRackSeries(t *testing.T) {
 	}
 }
 
+// A version that clears the vulnerabilities of the installed one but shows
+// another is passed over for a higher one that shows neither. The results are
+// those the scanner gave for rexml.
+func TestSelectGemTargetsSkipsVersionsThatBringInAVulnerability(t *testing.T) {
+	old := []string{"CVE-2024-35176", "CVE-2024-39908", "CVE-2024-41123", "CVE-2024-41946", "CVE-2024-43398", "CVE-2024-49761"}
+	byVersion := map[string][]string{
+		"3.2.5": old,
+		"3.2.7": old[1:],
+		"3.3.2": old[2:],
+		"3.3.3": {"CVE-2024-43398", "CVE-2024-49761", "CVE-2025-58767"},
+		"3.3.9": {"CVE-2025-58767"},
+		"3.4.1": {"CVE-2025-58767"},
+		"3.4.2": nil,
+	}
+	f := &fakeGemScan{t: t, vulns: func(name, v string) []string { return byVersion[v] }}
+	in := gemInput("rexml", "3.2.5", old, "3.2.5", "3.2.7", "3.3.2", "3.3.3", "3.3.9", "3.4.1", "3.4.2")
+	out, err := selectGemTargets(context.Background(), []gemTargetInput{in}, testGemEnv, f.scan)
+	if err != nil || out[0].Version != "3.4.2" || out[0].Reason != "" {
+		t.Fatalf("rexml 3.2.5: %+v %v", out, err)
+	}
+
+	// A vulnerability the installed version has too, though it is not one to
+	// clear, does not keep a version from being chosen.
+	f = &fakeGemScan{t: t, vulns: func(name, v string) []string {
+		switch v {
+		case "1.0.0":
+			return []string{"CVE-A", "CVE-B"}
+		case "1.0.1":
+			return []string{"CVE-B"}
+		}
+		return nil
+	}}
+	out, err = selectGemTargets(context.Background(), []gemTargetInput{gemInput("g", "1.0.0", []string{"CVE-A"}, "1.0.0", "1.0.1", "1.0.2")}, testGemEnv, f.scan)
+	if err != nil || out[0].Version != "1.0.1" || out[0].Reason != "" {
+		t.Fatalf("a vulnerability the installed version has: %+v %v", out, err)
+	}
+
+	// When every version that clears them brings in another, none is chosen.
+	delete(byVersion, "3.4.2")
+	f = &fakeGemScan{t: t, vulns: func(name, v string) []string { return byVersion[v] }}
+	in = gemInput("rexml", "3.2.5", old, "3.2.5", "3.2.7", "3.3.2", "3.3.3", "3.3.9", "3.4.1")
+	out, err = selectGemTargets(context.Background(), []gemTargetInput{in}, testGemEnv, f.scan)
+	if err != nil || out[0].Version != "" || out[0].Reason != ReasonGemFixNotFound || !strings.Contains(out[0].Detail, "without bringing in") {
+		t.Fatalf("no clean version: %+v %v", out, err)
+	}
+}
+
 func TestSelectGemTargetsOtherSeriesAndNotFound(t *testing.T) {
 	vuln := []string{"V-1"}
 	run := func(f *fakeGemScan, versions ...string) gemTargetOutcome {

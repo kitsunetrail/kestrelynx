@@ -892,6 +892,12 @@ func TestBundlerCheckRubyAndRubyGemsRequirements(t *testing.T) {
 	if got.Change.MaxRubyGems != "3.3.0" {
 		t.Errorf("the highest RubyGems = %q", got.Change.MaxRubyGems)
 	}
+	// ">= 0" asks nothing of RubyGems and is not reported.
+	f = newRbCheckFlow(t)
+	setReqs(f, "concurrent-ruby", "1.3.6", nil, []string{">= 0"})
+	if got := f.pass(); got.Change.MaxRubyGems != "" || got.Change.MaxRubyGemsOp != "" {
+		t.Errorf("the highest RubyGems of >= 0 = %q %q", got.Change.MaxRubyGemsOp, got.Change.MaxRubyGems)
+	}
 	f = newRbCheckFlow(t)
 	setReqs(f, "concurrent-ruby", "1.3.6", []string{">= 3.5.0"}, nil)
 	f.refuse(CategoryManual, ReasonGemRubyRequirementUnmet, "Ruby")

@@ -277,10 +277,10 @@ func (g *gemSearch) finish(reason Reason, detail string) {
 // notFound ends a search that checked every candidate it was to.
 func (g *gemSearch) notFound() {
 	if g.otherUnread {
-		g.finish(ReasonGemFixSearchIncomplete, fmt.Sprintf("none of the %d versions checked of %s clears %s, and a version of a later series could not be judged", g.checked, g.in.Name, strings.Join(g.in.VulnIDs, ", ")))
+		g.finish(ReasonGemFixSearchIncomplete, fmt.Sprintf("none of the %d versions checked of %s clears %s without bringing in a vulnerability the installed version does not have, and a version of a later series could not be judged", g.checked, g.in.Name, strings.Join(g.in.VulnIDs, ", ")))
 		return
 	}
-	g.finish(ReasonGemFixNotFound, fmt.Sprintf("none of the %d versions checked of %s above %s clears %s", g.checked, g.in.Name, g.in.Installed, strings.Join(g.in.VulnIDs, ", ")))
+	g.finish(ReasonGemFixNotFound, fmt.Sprintf("none of the %d versions checked of %s above %s clears %s without bringing in a vulnerability the installed version does not have", g.checked, g.in.Name, g.in.Installed, strings.Join(g.in.VulnIDs, ", ")))
 }
 
 // advance moves the search on to the next phase, or ends it, when the
@@ -307,11 +307,12 @@ func (g *gemSearch) exhausted() {
 		g.finish(ReasonGemFixSearchIncomplete, fmt.Sprintf("checked %d versions of %s, a version of a later series could not be judged, and the limit of the search was reached with %d left", g.checked, g.in.Name, len(g.other)-g.pos))
 		return
 	}
-	g.finish(ReasonGemFixNotFound, fmt.Sprintf("checked %d versions of %s without finding one that clears %s, and reached the limit of the search with %d left", g.checked, g.in.Name, strings.Join(g.in.VulnIDs, ", "), len(g.other)-g.pos))
+	g.finish(ReasonGemFixNotFound, fmt.Sprintf("checked %d versions of %s without finding one that clears %s without bringing in a vulnerability the installed version does not have, and reached the limit of the search with %d left", g.checked, g.in.Name, strings.Join(g.in.VulnIDs, ", "), len(g.other)-g.pos))
 }
 
 // selectGemTargets finds, for each gem, the lowest version that clears its
-// vulnerabilities, by scanning a lockfile of each candidate version.
+// vulnerabilities and shows none that the installed version does not, by
+// scanning a lockfile of each candidate version.
 //
 // The candidates (gemCandidates) are scanned in ascending order, the
 // installed versions of the gems with them in every scan: a scan in which
@@ -320,7 +321,8 @@ func (g *gemSearch) exhausted() {
 // lockfile's result is not the one package asked for (see gemScanTarget),
 // says nothing about the candidates of that gem. A gem's search stops at the
 // first candidate it can judge, or cannot: a candidate that shows none of the
-// gem's vulnerabilities is the target; one that could not be judged ends the
+// gem's vulnerabilities and no vulnerability the scan of the installed version
+// did not show is the target; one that could not be judged ends the
 // search as ReasonGemFixSearchIncomplete, as the lower version it hid might
 // have been the target.
 //
@@ -456,6 +458,7 @@ func selectGemTargets(ctx context.Context, gems []gemTargetInput, env gemTargetE
 		for i, g := range active {
 			// Whether this scan can be trusted for the gem.
 			distrust := ""
+			var installed []string
 			switch {
 			case res.Warned:
 				distrust = "the scan reported a problem comparing versions or its log could not be read, or its package list was cut short"
@@ -466,6 +469,7 @@ func selectGemTargets(ctx context.Context, gems []gemTargetInput, env gemTargetE
 				} else if missing := gemMissingIDs(t.VulnIDs, g.in.VulnIDs); len(missing) > 0 {
 					distrust = fmt.Sprintf("the scan of the installed version %s of %s did not show %s, so the scans of the other versions of it cannot be relied on", g.in.Installed, g.in.Name, strings.Join(missing, ", "))
 				}
+				installed = t.VulnIDs
 			}
 			for _, c := range cands[i] {
 				if g.done {
@@ -488,6 +492,11 @@ func selectGemTargets(ctx context.Context, gems []gemTargetInput, env gemTargetE
 					g.otherUnread = true
 					g.pos++
 				case len(gemSharedIDs(t.VulnIDs, g.in.VulnIDs)) > 0:
+					g.pos++
+				case len(gemMissingIDs(installed, t.VulnIDs)) > 0:
+					// The version clears the vulnerabilities but brings in one
+					// the installed version does not have, which the update
+					// would be refused for; a higher one may have neither.
 					g.pos++
 				case g.phase == 0:
 					g.done = true

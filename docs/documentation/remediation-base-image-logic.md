@@ -283,12 +283,99 @@ When listed under “not in the current base”, `undici` contributes to the cou
 
 Rebuild estimates have the following limitations because changes to the finished image caused by Dockerfile instructions are not checked.
 
-- The effects of Dockerfile `RUN` instructions are not evaluated, so commands such as `apk upgrade` may remove findings listed as “also in the current base”
+- The comparison with the current base excludes the effects of `RUN` instructions and assesses [OS package upgrades in the Dockerfile](#package-upgrades) separately
 - If the Dockerfile reinstalls an older version at the location of the current base's package, findings listed as “gone if the current base's version carries over” may remain
 - “not in the current base” does not distinguish packages removed from the base from packages added by the Dockerfile
 - “new in the current base” includes findings that Dockerfile instructions remove from the finished image
 
 The webhook's `dockerfile_items[].final_image_verified` is `false`, indicating that the finished image after rebuilding has not been verified.
+
+## OS package upgrades in the Dockerfile {#package-upgrades}
+
+KestreLynx reads the mapped Dockerfile and looks for commands that upgrade all OS packages, such as `apk upgrade`.
+It records only commands that match the patterns described in this section.
+It does not build the image.
+
+- KestreLynx reads `RUN` instructions in the stage that builds the running image and in stages that it inherits from through `FROM` in the same Dockerfile
+- It skips `RUN` instructions in build stages that the finished image does not inherit from
+- When multiple build targets share a `FROM` instruction, it records only upgrades that all targets run
+- When workloads running the same image have mappings to different Dockerfiles, it does not record an upgrade
+
+KestreLynx reads from the start of a `RUN` instruction up to the command that upgrades all packages.
+The following commands may precede the upgrade, joined by `&&` or `;`.
+
+- Shell settings such as `set -e`, as well as `export DEBIAN_FRONTEND=noninteractive`, `echo`, `cd`, `:`, and `true`
+- Package manager commands that add, update, or remove packages, fetch package lists, or clean the cache
+
+| Package manager | Command | Target OS | Condition |
+| --- | --- | --- | --- |
+| apk | `apk upgrade` | Alpine, Wolfi, Chainguard | None |
+| apt | `upgrade`, `dist-upgrade`, or `full-upgrade` with `apt-get` or `apt` | Debian, Ubuntu | `apt-get update` or `apt update` runs earlier in the same `RUN` |
+| dnf family | `upgrade` or `update` with `dnf`, `dnf5`, `yum`, or `microdnf` | RHEL, CentOS, CentOS Stream, Rocky Linux, AlmaLinux, Fedora, Oracle Linux, Amazon Linux | None |
+
+Each of the following lines counts as an upgrade of all packages.
+
+```dockerfile
+RUN apk upgrade --no-cache && npm ci
+RUN set -eux; apt-get update; apt-get upgrade -y
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y dist-upgrade
+```
+
+Other commands may follow the upgrade, but a single `&` for background execution anywhere after it prevents the upgrade from counting.
+For JSON-form `RUN` instructions such as `RUN ["apk", "upgrade"]`, only apk and dnf-family upgrades count.
+
+To avoid counting upgrades that may never run, KestreLynx excludes the following forms.
+
+- A command other than those listed above precedes the upgrade
+- The commands leading up to or including the upgrade use variables (`$`), redirections, pipes, `||`, parentheses, or control statements such as `if` or `for`
+- The upgrade appears in a here-document, in `sh -c`, in a script brought in with `COPY`, or in an `ONBUILD` instruction
+- The upgrade names a package, as in `apk upgrade libssl3`
+- An option such as `--simulate`, `--ignore`, `-x`, or `--security` changes the scope or behavior of the upgrade
+- The program is specified by path, as in `/sbin/apk upgrade`
+- The Dockerfile contains a `SHELL` instruction or an `escape` directive
+
+Only options that preserve the upgrade of all packages count, such as `--no-cache` or `-y`.
+
+If any of the following appears anywhere in the Dockerfile, KestreLynx excludes upgrades for the corresponding package manager.
+These entries can configure download-only updates or pin the version installed.
+
+| Package manager | Entry |
+| --- | --- |
+| apk | Files under `/etc/apk` except `/etc/apk/repositories` and `/etc/apk/keys` |
+| apt | Files under `/etc/apt` except `/etc/apt/sources.list`, `/etc/apt/sources.list.d`, `/etc/apt/keyrings`, and `/etc/apt/trusted.gpg`, or any mention of `apt.conf`, `APT_CONFIG`, `apt-mark`, or `dpkg --set-selections` |
+| dnf family | Files under `/etc/dnf`, paths starting with `/etc/yum` except `/etc/yum.repos.d`, or any mention of `dnf.conf`, `yum.conf`, `versionlock`, or `config-manager` |
+| apk, apt, dnf family | A filename ending in `.apk`, `.deb`, or `.rpm`, respectively (installing the file directly installs the version it contains) |
+| All three | A version specification with a variable for the package name, such as `"$PKG=$VERSION"` |
+
+If the name of an OS package in the running image appears anywhere in the Dockerfile in a version specification like the ones below, the rebuild line is omitted from that package's card.
+
+```dockerfile
+RUN apk add openssl=3.5.1-r0
+RUN apt-get install libssl3=3.0.11-1~deb12u2
+RUN dnf install jq-1.6-15.el9
+ENV SSL_SPEC=libssl3=3.5.1-r0
+```
+
+KestreLynx matches the form of the word without interpreting the command, so `npm install -g tar@7` can also suppress the line for the OS package `tar`.
+
+The [card action line for a rebuild](slack-package-display.md#action-package-upgrade) uses the recorded upgrade command.
+
+- This line appears on an OS package's card when the package has an available fix and the upgrade command targets its OS
+- This line replaces a line about waiting for a base image update or being unable to confirm a newer version
+- If a scan confirms that a newer base image version, the current content of the same tag, or pulling the image again resolves all or some of the findings, the card keeps the line showing that result
+- If a merged PR is waiting for the image to be rebuilt, the card also keeps the line showing the rebuild wait
+
+The webhook records the upgrade commands in [`dockerfile_items[].package_upgrades`](webhook-remediation-dockerfile-reference.md#dockerfile-package-upgrade-fields).
+
+### Limitations of reading the Dockerfile {#package-upgrade-limits}
+
+The rebuild estimate is based on the upgrade command in the Dockerfile.
+
+- KestreLynx does not build the image, so it cannot confirm whether the command succeeds or which version it installs
+- If the build cache reuses the layer that runs the upgrade, the old version remains after the rebuild
+- KestreLynx cannot read settings or version pins inside the base image (such as `/etc/apk/world`), the contents of files copied from the build context with `COPY`, or argument values passed at build time
+- If the fixed version has not yet reached the distributor's repository, rebuilding does not resolve the findings
+- For Dockerfiles where base image update candidates are not checked, such as when `FROM` specifies a digest or contains a variable, the webhook records the upgrade command but the card omits the action line
 
 ## When a merged PR has not been deployed {#base-update-not-deployed}
 

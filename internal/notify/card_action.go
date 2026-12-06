@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kitsunetrail/kestrelynx/internal/analyze"
+	"github.com/kitsunetrail/kestrelynx/internal/inventory"
 	"github.com/kitsunetrail/kestrelynx/internal/remediation"
 	"github.com/kitsunetrail/kestrelynx/internal/scanner"
 )
@@ -84,6 +85,10 @@ const (
 	// actBaseMergedWait: a merged pull request set the base to one that
 	// resolves the card's fixed findings, and the image was not rebuilt.
 	actBaseMergedWait
+	// actRebuildUpgrade: the Dockerfile that builds the image updates every
+	// OS package, so a build that runs that step again installs the fixed
+	// versions the distribution has.
+	actRebuildUpgrade
 	// actLangInPR: a pull request of the dependency files updates the
 	// package; its state is in PR.
 	actLangInPR
@@ -202,6 +207,10 @@ type cardAction struct {
 	// item, which the text of a wait for a release to be old enough speaks of.
 	Sides []remediation.Reason
 	Days  int
+
+	// Command is the command of the Dockerfile that updates the OS packages,
+	// of actRebuildUpgrade.
+	Command string
 }
 
 // actionKey identifies one fixed finding of a package version in one running
@@ -260,6 +269,9 @@ type cardActionIndex struct {
 	// builds are the running images a mapped Dockerfile builds, by reference
 	// and entity, with the item and the running image's part of it.
 	builds map[[2]string][]buildEntry
+	// pinned holds the packages each update of a Dockerfile item leaves at
+	// their version, filled when first asked for.
+	pinned map[pinnedKey]map[string]bool
 }
 
 // newCardActionIndex indexes the plan of the cycle. It returns nil when there
@@ -279,6 +291,7 @@ func newCardActionIndex(info *PlanInfo) *cardActionIndex {
 		items:         map[baseWaitKey][]imageEntry{},
 		bases:         map[baseWaitKey][]baseEntry{},
 		builds:        map[[2]string][]buildEntry{},
+		pinned:        map[pinnedKey]map[string]bool{},
 	}
 	for i := range x.plan.LanguageItems {
 		li := &x.plan.LanguageItems[i]
@@ -412,8 +425,88 @@ func (x *cardActionIndex) lookup(img analyze.ImageFindings, g analyze.PackageGro
 }
 
 // images is the action of group g from the images: the base image of the
-// Dockerfile, then the running image's own tag.
+// Dockerfile, then the running image's own tag. Where neither names an
+// update that was checked to resolve findings of the card, the update of the
+// OS packages the Dockerfile runs speaks for a card of an OS package.
 func (x *cardActionIndex) images(img analyze.ImageFindings, entity string, g analyze.PackageGroup) (*baseWait, *cardAction) {
+	w, a := x.tags(img, entity, g)
+	if statesFix(w, a) {
+		return w, a
+	}
+	if up := x.upgrade(img, entity, g); up != nil {
+		return nil, up
+	}
+	return w, a
+}
+
+// statesFix reports whether the line names an update that was checked to
+// resolve findings of the card: a newer tag or the tag's current content,
+// compared by a scan, or a merged pull request that waits for a rebuild.
+func statesFix(w *baseWait, a *cardAction) bool {
+	if w != nil {
+		return w.Image && (w.Verdict == waitResolved || w.Verdict == waitPartial)
+	}
+	if a == nil {
+		return false
+	}
+	switch a.Kind {
+	case actImageResolved, actImagePartial, actPullResolved, actPullPartial, actRebuildResolved, actBaseMergedWait:
+		return true
+	}
+	return false
+}
+
+// upgrade is the action of a group of an OS package with fixed findings and
+// a version that fixes them, in an image one mapped Dockerfile builds, when
+// that Dockerfile updates every OS package of the group's distribution and
+// does not install the package at a version it names; nil otherwise. An
+// image that runs under another reference than the workload declares is not
+// known to be the one the Dockerfile builds.
+func (x *cardActionIndex) upgrade(img analyze.ImageFindings, entity string, g analyze.PackageGroup) *cardAction {
+	if g.Class != inventory.ClassOS || g.Status != scanner.StatusFixed || g.FixedVer == "" || len(fixedVulns(g)) == 0 {
+		return nil
+	}
+	bs := x.builds[[2]string{img.Image, entity}]
+	if len(bs) != 1 {
+		return nil
+	}
+	switch bs[0].ent.Reason {
+	case remediation.ReasonDeclaredRefMismatch, remediation.ReasonDeclaredRefUnavailable:
+		return nil
+	}
+	it := bs[0].item
+	for i, u := range it.PackageUpgrades {
+		if u.Reaches(g.Ecosystem) && !x.pinnedBy(it, i)[g.Package] {
+			return &cardAction{Kind: actRebuildUpgrade, Base: true, Command: u.Command}
+		}
+	}
+	return nil
+}
+
+// pinnedBy are the packages the i-th update of the item leaves at their
+// version, as a set built once for all the cards of the item's images.
+func (x *cardActionIndex) pinnedBy(it *remediation.DockerfileItem, i int) map[string]bool {
+	k := pinnedKey{item: it, upgrade: i}
+	set, ok := x.pinned[k]
+	if !ok {
+		set = make(map[string]bool, len(it.PackageUpgrades[i].Pinned))
+		for _, p := range it.PackageUpgrades[i].Pinned {
+			set[p] = true
+		}
+		x.pinned[k] = set
+	}
+	return set
+}
+
+// pinnedKey names one update of one Dockerfile item.
+type pinnedKey struct {
+	item    *remediation.DockerfileItem
+	upgrade int
+}
+
+// tags is the action of group g from the tags of the images: the base image
+// of the Dockerfile, then the running image's own tag.
+func (x *cardActionIndex) tags(img analyze.ImageFindings, entity string, g analyze.PackageGroup) (*baseWait, *cardAction) {
 	if w, ok := x.waits.base(img, entity, g); ok {
 		return &w, nil
 	}

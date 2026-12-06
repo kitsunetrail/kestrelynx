@@ -58,6 +58,7 @@ This comparison applies to both channel and thread cards.
 | --- | --- | --- |
 | Installed and fixed versions | Separate lines | Same line |
 | Upgrade risk | `Upgrade risk:` line | In parentheses after the fixed version |
+| Location | [Package location](#package-location) | [Package location](#package-location) |
 | Finding counts | CVE counts by severity | CVE counts by severity |
 | Action | [Card action line](#base-image-wait) | [Card action line](#base-image-wait) |
 | CVEs | One line per CVE | CVE IDs on one line |
@@ -300,6 +301,19 @@ For images with a Dockerfile mapping whose base image uses a tag that does not p
 The estimate compares scan results for the running image and the current base image; the image after rebuilding has not been checked.
 See [Estimate limitations](remediation-base-image-logic.md#rebuild-check-limits) for details.
 
+#### Rebuilding with an OS package upgrade in the Dockerfile {#action-package-upgrade}
+
+If an image's mapped Dockerfile contains a command that upgrades all OS packages, such as `apk upgrade` or `apt-get upgrade`, the following line appears on cards for OS packages with an available fix.
+
+| Example | Meaning | What to do |
+| --- | --- | --- |
+| ``Action: a rebuild without the build cache is expected to resolve it (the Dockerfile runs `apk upgrade`)`` | The package upgrade during the build is expected to fix the findings without waiting for a base image update | Rebuild without the build cache and deploy the image |
+
+The command in parentheses is the one in the Dockerfile, such as `apk upgrade`, `apt-get upgrade`, or `dnf upgrade`.
+The line is omitted for packages that the Dockerfile installs at a specified version. See [OS package upgrades in the Dockerfile](remediation-base-image-logic.md#package-upgrades) for the commands that count.
+
+The estimate comes from reading the Dockerfile. KestreLynx has not built the image. See [Limitations of reading the Dockerfile](remediation-base-image-logic.md#package-upgrade-limits).
+
 #### Updates needing a decision {#action-decision}
 
 When a version to update to or new content for the same tag has been found, the line includes `decision needed:` if switching would cause another problem or KestreLynx cannot confirm whether it is OK to switch.
@@ -449,6 +463,25 @@ Node.js, Python, and Java runtime findings come from each runtime's vulnerabilit
 
 Labels for the Node.js, Python, and Java runtimes identify the package type and do not mean that use was observed in a running container.
 See [Usage labels](slack-runtime-display.md#usage-labels) for observed usage.
+
+### Package location {#package-location}
+
+The `Location:` line appears only on Java package cards (`[jar]`) and shows the paths of the JARs where the package was found.
+
+```text
+◆ com.google.guava:guava [jar]
+Installed: 32.0.1-jre
+Fixed in: 33.7.2-android
+Upgrade risk: 🟠 major version bump — needs care
+Location: `/usr/share/elasticsearch/modules/repository-gcs/guava-32.0.1-jre.jar`, `/usr/share/elasticsearch/modules/x-pack-identity-provider/guava-32.0.1-jre.jar`, `/usr/share/elasticsearch/modules/x-pack-inference/guava-32.0.1-jre.jar` (+2 more)
+Findings: CRITICAL 0 / HIGH 1
+```
+
+The line appears after the installed and fixed versions (after the upgrade risk on detailed cards) and before `Findings:`.
+
+- When several components include the same library, use the paths to identify those components
+- When a library is packaged inside another JAR, the path identifies the outer JAR
+- The line shows up to three paths and gives a count for the rest, such as `(+2 more)`
 
 ## Change labels {#change-labels}
 

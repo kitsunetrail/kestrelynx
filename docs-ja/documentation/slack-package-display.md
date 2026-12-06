@@ -58,6 +58,7 @@ EOLと通知オフには、次の例外があります。
 | --- | --- | --- |
 | 現在の版・修正版 | それぞれ別の行 | 同じ行 |
 | 更新の注意度 | `更新の注意度:`の行 | 修正版の後の括弧内 |
+| 場所 | [場所の表示](#package-location) | [場所の表示](#package-location) |
 | 検出件数 | 深刻度別のCVE件数 | 深刻度別のCVE件数 |
 | 対応 | [カードの対応行](#base-image-wait) | [カードの対応行](#base-image-wait) |
 | CVE | CVEごとに1行 | CVE IDを1行に並べる |
@@ -300,6 +301,20 @@ Dockerfileの対応付けがあるイメージで、元イメージに`node:24-a
 「見込み」は、稼働中のイメージと現在の元イメージのスキャン結果を比べたもので、ビルド後のイメージは確認していません。
 詳しくは[見込みの制約](remediation-base-image-logic.md#rebuild-check-limits)を参照してください。
 
+#### DockerfileのOSパッケージ更新による再ビルド {#action-package-upgrade}
+
+Dockerfileの対応付けがあるイメージで、そのDockerfileに`apk upgrade`や`apt-get upgrade`のようにOSパッケージをまとめて更新するコマンドが書かれている場合は、修正版があるOSパッケージのカードに次の行が出ます。
+
+| 表示例 | 意味 | 利用者がすること |
+| --- | --- | --- |
+| ``対応: キャッシュを使わない再ビルドで解消する見込み（Dockerfile に `apk upgrade` あり）`` | 元イメージの更新を待たずに、再ビルド時のパッケージ更新で直る見込みがある | ビルドキャッシュを使わずにビルドし直してデプロイする |
+
+かっこ内には、`apk upgrade`、`apt-get upgrade`、`dnf upgrade`など、Dockerfileに書かれたコマンドが出ます。
+Dockerfileで版を指定して入れているパッケージには、この行は出ません（[対象となる更新の書き方](remediation-base-image-logic.md#package-upgrades)）。
+
+「見込み」はDockerfileを読んだ結果で、イメージはビルドしていません。
+詳しくは[読み取りの制約](remediation-base-image-logic.md#package-upgrade-limits)を参照してください。
+
 #### 要判断の更新 {#action-decision}
 
 更新先の版や同じタグの新しい内容が見つかっていても、切り替えると別の問題が起きる場合や、切り替えてよいかをKestreLynxが確かめられない場合は、行に`要判断:`が付きます。
@@ -449,6 +464,25 @@ Node.js・Python・Java本体の所見は、各ランタイムの脆弱性情報
 
 Node.js・Python・Java本体を示す表示は、パッケージの種類を表すもので、稼働中のコンテナで使用を確認したという意味ではありません。
 使用の確認結果は[使用状況のラベル](slack-runtime-display.md#usage-labels)で確認できます。
+
+### 場所の表示 {#package-location}
+
+`場所:`の行はJavaパッケージ（`[jar]`）のカードにだけ表示され、パッケージが見つかったjarのパスを示します。
+
+```text
+◆ com.google.guava:guava [jar]
+現在: 32.0.1-jre
+修正版: 33.7.2-android
+更新の注意度: 🟠 メジャーバージョン更新 — 要注意
+場所: `/usr/share/elasticsearch/modules/repository-gcs/guava-32.0.1-jre.jar`, `/usr/share/elasticsearch/modules/x-pack-identity-provider/guava-32.0.1-jre.jar`, `/usr/share/elasticsearch/modules/x-pack-inference/guava-32.0.1-jre.jar` (ほか +2件)
+検出件数: CRITICAL 0 / HIGH 1
+```
+
+この行は、現在の版・修正版の後（詳細カードでは更新の注意度の後）、`検出件数:`の前に出ます。
+
+- 同じライブラリが複数の部品に入っている場合は、パスで部品を見分ける
+- ライブラリが別のjarの中に入っている場合は、外側のjarのパスを表示する
+- パスは3件まで表示し、残りは`(ほか +2件)`のように件数で示す
 
 ## 変化の表示 {#change-labels}
 

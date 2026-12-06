@@ -90,6 +90,7 @@ Dockerfileの取得や解析に失敗して`FROM`を特定できない場合は�
 | `base_ref` | string | `FROM`に書かれた現在のベースイメージの参照名 | 省略 |
 | `base_kind` | string | 現在のベースイメージのタグの分類 | 省略 |
 | `candidate` | object | 更新候補のベースの[イメージ情報](webhook-remediation-reference.md#remediation-image-state) | 省略 |
+| `package_upgrades` | objectの配列 | Dockerfileの[OSパッケージの更新処理](#dockerfile-package-upgrade-fields) | 省略 |
 | `counts` | object | 稼働イメージごとの比較をまとめた[件数](#dockerfile-count-fields) | — |
 | `rebuild_runtimes` | objectの配列 | 項目全体の[ランタイムの再ビルドの見込み](#dockerfile-rebuild-runtimes) | 省略 |
 | `rebuild_check` | object | 項目全体の[現在のベースとの突き合わせ](#dockerfile-rebuild-check) | 省略 |
@@ -248,6 +249,27 @@ Dockerfileの取得や解析に失敗して`FROM`を特定できない場合は�
   "introduced": 0
 }
 ```
+
+### OSパッケージの更新処理 {#dockerfile-package-upgrade-fields}
+
+`dockerfile_items[].package_upgrades`には、DockerfileでOSパッケージをすべて更新するコマンドを、パッケージ管理ごとに1件記録します。
+判定の条件は[DockerfileのOSパッケージ更新](remediation-base-image-logic.md#package-upgrades)を参照してください。
+
+```json
+[
+  {
+    "manager": "apk",
+    "command": "apk upgrade",
+    "line": 18
+  }
+]
+```
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `manager` | string | `apk`・`apt`・`dnf`のいずれか | — |
+| `command` | string | Dockerfileに書かれたプログラム名とサブコマンド（`apk upgrade`、`apt-get dist-upgrade`など） | — |
+| `line` | integer | コマンドを実行する`RUN`の行番号（1始まり） | — |
 
 ### 反映待ちのマージ済みPR {#dockerfile-awaiting-deploy-fields}
 

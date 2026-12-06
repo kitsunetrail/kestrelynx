@@ -473,12 +473,44 @@ func (r *run) dockerfilePart(inputs []ImageInput) {
 		}
 		return a.rank < b.rank
 	})
-	for _, g := range order {
+	// An image that the workloads of two Dockerfiles run is not known to be
+	// built by either, so what one of them does at build time is not said of
+	// it.
+	claims := map[int]int{}
+	members := make([][]int, len(order))
+	for i, g := range order {
+		members[i] = g.members()
+		for _, idx := range members[i] {
+			claims[idx]++
+		}
+	}
+	for i, g := range order {
 		if !g.active {
 			continue
 		}
-		r.plan.DockerfileItems = append(r.plan.DockerfileItems, r.dockerfileItem(g, inputs))
+		own := true
+		for _, idx := range members[i] {
+			own = own && claims[idx] == 1
+		}
+		r.plan.DockerfileItems = append(r.plan.DockerfileItems, r.dockerfileItem(g, members[i], own, inputs))
 	}
+}
+
+// members are the planner inputs the workloads of the group run, each once
+// and in order.
+func (g *dfGroup) members() []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, w := range g.workloads {
+		for _, idx := range w.members {
+			if !seen[idx] {
+				seen[idx] = true
+				out = append(out, idx)
+			}
+		}
+	}
+	sort.Ints(out)
+	return out
 }
 
 // canonicalBase is the base resolution that stands for the group. Every build
@@ -533,8 +565,10 @@ func minInt(a, b int) int {
 	return b
 }
 
-// dockerfileItem builds the plan item of one group.
-func (r *run) dockerfileItem(g *dfGroup, inputs []ImageInput) DockerfileItem {
+// dockerfileItem builds the plan item of one group, members being the
+// planner inputs its workloads run. own says no other group's workloads run
+// one of them.
+func (r *run) dockerfileItem(g *dfGroup, members []int, own bool, inputs []ImageInput) DockerfileItem {
 	it := DockerfileItem{Key: g.key, Priority: g.prio, Counts: DockerfileCounts{}}
 	for _, w := range g.workloads {
 		it.Workloads = append(it.Workloads, w.key)
@@ -559,6 +593,19 @@ func (r *run) dockerfileItem(g *dfGroup, inputs []ImageInput) DockerfileItem {
 	stage := base.Stage
 	it.Source.Stage, it.Source.StageName, it.Source.Line, it.Source.Platform = &stage, st.Name, st.Line, base.Platform
 	it.BaseRef, it.BaseKind = base.Image, base.Ref.Kind
+	if own {
+		// The OS packages of the running images, among which the ones the
+		// Dockerfile may install at a version are looked for.
+		packages := map[string]bool{}
+		for _, idx := range members {
+			for _, f := range inputs[idx].Scan.Findings {
+				if f.Class == inventory.ClassOS {
+					packages[f.Package] = true
+				}
+			}
+		}
+		it.PackageUpgrades = sharedUpgrades(g.file, g.bases, packages)
+	}
 
 	if g.poison != nil {
 		set0(&it, g.poison.cat, g.poison.reason, g.poison.detail)
@@ -580,15 +627,6 @@ func (r *run) dockerfileItem(g *dfGroup, inputs []ImageInput) DockerfileItem {
 	}
 
 	// The running images of the unit: every image any of its workloads runs.
-	var members []int
-	for _, w := range g.workloads {
-		for _, idx := range w.members {
-			if !containsInt(members, idx) {
-				members = append(members, idx)
-			}
-		}
-	}
-	sort.Ints(members)
 	var sel dfSelection
 	for _, idx := range members {
 		it.Entities = append(it.Entities, r.dockerfileEntity(inputs[idx], base, &sel))

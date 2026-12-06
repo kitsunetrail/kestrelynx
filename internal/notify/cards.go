@@ -88,12 +88,18 @@ type pkgCard struct {
 	Installed string
 	Fixed     string // fixed version(s); "" when there is none
 	FixNote   string // what to do when there is no fix; "" when none applies
-	Risk      analyze.Risk
-	Critical  int
-	High      int
-	Medium    int
-	Low       int
-	Unknown   int
+	// Places are the archives a Java package was found in, as absolute
+	// paths in the image, up to cardPlaceMax; PlacesExtra counts the rest.
+	// The same library is often shipped in several components of one
+	// application, and inside the archive of another.
+	Places      []string
+	PlacesExtra int
+	Risk        analyze.Risk
+	Critical    int
+	High        int
+	Medium      int
+	Low         int
+	Unknown     int
 
 	Changes []string // diff views: what changed for this package
 
@@ -137,6 +143,36 @@ type cardOpts struct {
 // configured). A package has no upper bound of its own, and a Slack message
 // does.
 const cveListMax = 20
+
+// cardPlaceMax caps how many places a card names before falling back to a
+// count.
+const cardPlaceMax = 3
+
+// jarPlaces are the archives the findings of a Java package group were
+// reported in, in the order of its instances, and how many more there are
+// than cardPlaceMax. A group of any other ecosystem has none.
+func jarPlaces(g analyze.PackageGroup) (places []string, extra int) {
+	if g.Ecosystem != inventory.EcosystemJar {
+		return nil, 0
+	}
+	seen := map[string]bool{}
+	for _, in := range g.Instances {
+		p := in.PkgPath
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		if len(places) == cardPlaceMax {
+			extra++
+			continue
+		}
+		if !strings.HasPrefix(p, "/") {
+			p = "/" + p
+		}
+		places = append(places, p)
+	}
+	return places, extra
+}
 
 // cardCVEOf collects the display values of one vulnerability of r.
 func cardCVEOf(r analyze.Report, v analyze.VulnRef) cardCVE {
@@ -204,6 +240,7 @@ func newPkgCard(r analyze.Report, image string, g analyze.PackageGroup, o cardOp
 	if g.Class == "lang" {
 		c.Ecosystem = langTag(g.Ecosystem)
 	}
+	c.Places, c.PlacesExtra = jarPlaces(g)
 	switch {
 	case g.Status == scanner.StatusFixed:
 		c.Fixed = g.FixedVer

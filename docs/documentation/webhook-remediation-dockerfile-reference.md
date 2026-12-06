@@ -90,6 +90,7 @@ Each element of `dockerfile_items[]` has the following fields.
 | `base_ref` | string | Current base image reference as written in `FROM` | omitted |
 | `base_kind` | string | Classification of the current base image tag | omitted |
 | `candidate` | object | [Image information](webhook-remediation-reference.md#remediation-image-state) for the candidate base | omitted |
+| `package_upgrades` | array of objects | [OS package upgrade commands](#dockerfile-package-upgrade-fields) in the Dockerfile | omitted |
 | `counts` | object | [Counts](#dockerfile-count-fields) aggregated from comparisons for each running image | — |
 | `rebuild_runtimes` | array of objects | Item-wide [Runtime rebuild estimates](#dockerfile-rebuild-runtimes) | omitted |
 | `rebuild_check` | object | Item-wide [Check against the current base](#dockerfile-rebuild-check) | omitted |
@@ -248,6 +249,27 @@ The following is an example of counts for an item without target comparison resu
   "introduced": 0
 }
 ```
+
+### OS package upgrade commands {#dockerfile-package-upgrade-fields}
+
+`dockerfile_items[].package_upgrades` records Dockerfile commands that upgrade all OS packages, with one entry per package manager.
+See [OS package upgrades in the Dockerfile](remediation-base-image-logic.md#package-upgrades) for the conditions.
+
+```json
+[
+  {
+    "manager": "apk",
+    "command": "apk upgrade",
+    "line": 18
+  }
+]
+```
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `manager` | string | One of `apk`, `apt`, or `dnf` | — |
+| `command` | string | Program name and subcommand as written in the Dockerfile, such as `apk upgrade` or `apt-get dist-upgrade` | — |
+| `line` | integer | Line number of the `RUN` instruction that runs the command, starting at 1 | — |
 
 ### Merged PR awaiting deployment {#dockerfile-awaiting-deploy-fields}
 

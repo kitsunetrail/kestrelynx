@@ -217,6 +217,8 @@ func (rd renderer) actionLine(c pkgCard) string {
 		return wrap(msg.CardRebuildUnknown, msg.CardRebuildNotInBase)
 	case actBaseMergedWait:
 		return wrap(rd.prClause(a.PR))
+	case actRebuildUpgrade:
+		return wrap(msg.CardRebuildUpgrade, fmt.Sprintf(msg.CardRebuildUpgradeBy, codeSpan(a.Command)))
 	case actLangInPR:
 		prs := rd.prNumbers(a.PR)
 		switch a.PR.Kind {
@@ -315,6 +317,30 @@ func (rd renderer) prClause(p prClause) string {
 		return fmt.Sprintf(msg.CardPRUnconfirmed, why)
 	}
 	return ""
+}
+
+// placeUnits caps one path of the location line.
+const placeUnits = 200
+
+// placeLine names the archives a Java package was found in, "" when the
+// card has none. A path is an external text: it is shown in a code span,
+// shortened when it is longer than any real path.
+func (rd renderer) placeLine(c pkgCard) string {
+	if len(c.Places) == 0 {
+		return ""
+	}
+	parts := make([]string, len(c.Places))
+	for i, p := range c.Places {
+		if r := []rune(p); len(r) > placeUnits {
+			p = string(r[:placeUnits-1]) + "…"
+		}
+		parts[i] = codeSpan(p)
+	}
+	line := kv(rd.msg.LblLocation, strings.Join(parts, ", "))
+	if c.PlacesExtra > 0 {
+		line += fmt.Sprintf(rd.msg.MoreCount, c.PlacesExtra)
+	}
+	return line
 }
 
 func (rd renderer) changeLine(c pkgCard) string {
@@ -479,6 +505,9 @@ func (rd renderer) detailHeadLines(c pkgCard) []string {
 	if v := riskValue(c.Risk, rd.msg); v != "" {
 		lines = append(lines, kv(rd.msg.LblUpgradeRisk, v))
 	}
+	if l := rd.placeLine(c); l != "" {
+		lines = append(lines, l)
+	}
 	lines = append(lines, kv(rd.msg.LblFindings, rd.countsValue(c)))
 	if l := rd.actionLine(c); l != "" {
 		lines = append(lines, l)
@@ -559,9 +588,11 @@ func (rd renderer) compactLines(c pkgCard) []string {
 	if v := riskValue(c.Risk, rd.msg); v != "" && c.Fixed != "" {
 		fixed += " (" + v + ")"
 	}
-	lines = append(lines,
-		kv(rd.msg.LblInstalled, escMrkdwn(c.Installed))+" · "+kv(rd.msg.LblFixed, fixed),
-		kv(rd.msg.LblFindings, rd.countsValue(c)))
+	lines = append(lines, kv(rd.msg.LblInstalled, escMrkdwn(c.Installed))+" · "+kv(rd.msg.LblFixed, fixed))
+	if l := rd.placeLine(c); l != "" {
+		lines = append(lines, l)
+	}
+	lines = append(lines, kv(rd.msg.LblFindings, rd.countsValue(c)))
 	if l := rd.actionLine(c); l != "" {
 		lines = append(lines, l)
 	}

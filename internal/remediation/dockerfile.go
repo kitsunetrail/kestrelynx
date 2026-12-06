@@ -102,6 +102,15 @@ type Dockerfile struct {
 	HasEscape bool
 
 	instrs []dockerInstr
+	// content is the file as it was parsed, which the byte ranges of instrs
+	// point into.
+	content []byte
+	// upgrades holds what the file was read as for the updates of the OS
+	// packages, filled when first asked for; read says it was, and reads
+	// counts how often the file was read for it.
+	upgrades *fileRead
+	read     bool
+	reads    int
 }
 
 type dockerLine struct {
@@ -165,7 +174,7 @@ func ParseDockerfile(content []byte) (d *Dockerfile, prob *DockerfileProblem) {
 	}
 
 	lines := splitDockerLines(content)
-	d = &Dockerfile{}
+	d = &Dockerfile{content: content}
 	escape := byte('\\')
 
 	// Parser directives: consecutive lines at the top, each possibly indented

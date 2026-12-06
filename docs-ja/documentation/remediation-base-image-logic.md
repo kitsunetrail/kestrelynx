@@ -283,12 +283,99 @@ Pythonの本体は`Python runtime`、Javaの本体は`Java runtime`と表示し�
 
 再ビルドの見込みには、Dockerfileの手順による完成イメージの変化を確かめていないため、次の制約があります。
 
-- Dockerfileの`RUN`の効果は判定しないため、`apk upgrade`などで「現在のベースにも残る」の所見が消えることがある
+- 現在のベースとの突き合わせには`RUN`の効果を含めず、Dockerfileにある[OSパッケージの更新処理](#package-upgrades)は別に判定する
 - Dockerfileが古い版を現在のベースのパッケージと同じ場所に入れ直すと、「現在のベースの版を引き継げば消える見込み」の所見も残ることがある
 - 「現在のベースにない」は、ベースから消えたものとDockerfileで足したものを区別できない
 - 「現在のベースで新しく出る」には、Dockerfileの手順で完成イメージから消す所見も含む
 
 Webhookの`dockerfile_items[].final_image_verified`は`false`で、再ビルド後の完成イメージを検証していないことを示します。
+
+## DockerfileのOSパッケージ更新 {#package-upgrades}
+
+KestreLynxは対応付けたDockerfileを読み、`apk upgrade`のようにOSパッケージをまとめて更新するコマンドを探します。
+この節で示す書き方に当てはまるコマンドだけを記録します。
+イメージはビルドしません。
+
+- 稼働イメージをビルドするステージと、そのステージが`FROM`で順にたどる同じDockerfile内のステージの`RUN`を読む
+- 完成イメージが引き継がないビルド用ステージの`RUN`は数えない
+- 同じ`FROM`を複数のビルド対象が使う場合は、すべてのビルド対象が実行する更新だけを記録する
+- 同じ稼働イメージを動かすワークロードが別々のDockerfileに対応付けられている場合は、更新を記録しない
+
+`RUN`の先頭から全パッケージの更新までを読みます。
+更新の前には、次のコマンドを`&&`または`;`でつなげられます。
+
+- `set -e`などのシェルの設定、`export DEBIAN_FRONTEND=noninteractive`、`echo`、`cd`、`:`、`true`
+- パッケージの追加・更新・削除、パッケージ一覧の取得、キャッシュの削除を行うパッケージ管理コマンド
+
+| パッケージ管理 | コマンド | 対象のOS | 条件 |
+| --- | --- | --- | --- |
+| apk | `apk upgrade` | Alpine・Wolfi・Chainguard | なし |
+| apt | `apt-get`または`apt`の`upgrade`・`dist-upgrade`・`full-upgrade` | Debian・Ubuntu | 同じ`RUN`で更新より前に`apt-get update`または`apt update`を実行する |
+| dnf系 | `dnf`・`dnf5`・`yum`・`microdnf`の`upgrade`・`update` | RHEL・CentOS・CentOS Stream・Rocky Linux・AlmaLinux・Fedora・Oracle Linux・Amazon Linux | なし |
+
+次の各行は、全パッケージの更新として数える例です。
+
+```dockerfile
+RUN apk upgrade --no-cache && npm ci
+RUN set -eux; apt-get update; apt-get upgrade -y
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y dist-upgrade
+```
+
+更新の後にはほかのコマンドを書けますが、後ろに単独の`&`（バックグラウンド実行）がある場合は数えません。
+`RUN ["apk", "upgrade"]`のようなJSON形式の`RUN`では、apkとdnf系の更新だけを数えます。
+
+実行されない更新を数えないよう、次の書き方は対象から外します。
+
+- 更新より前に、上に挙げたもの以外のコマンドがある
+- 更新までの間に、変数（`$`）、リダイレクト、パイプ、`||`、かっこ、`if`や`for`などの制御構文がある
+- 更新がヒアドキュメント、`sh -c`、`COPY`したスクリプト、または`ONBUILD`の中にある
+- `apk upgrade libssl3`のようにパッケージ名を指定して更新する
+- `--simulate`、`--ignore`、`-x`、`--security`など、更新の範囲や動作を変えるオプションがある
+- `/sbin/apk upgrade`のようにプログラムをパスで指定する
+- Dockerfileに`SHELL`命令または`escape`ディレクティブがある
+
+更新で数えるオプションは、`--no-cache`や`-y`など、すべてのパッケージを更新することに変わりのないものだけです。
+
+Dockerfileのどこかに次の記述がある場合は、該当するパッケージ管理の更新を数えません。
+更新をダウンロードだけにする設定や、版を固定する指定が含まれることがあるためです。
+
+| パッケージ管理 | 記述 |
+| --- | --- |
+| apk | `/etc/apk`以下のファイル（`/etc/apk/repositories`と`/etc/apk/keys`を除く） |
+| apt | `/etc/apt`以下のファイル（`/etc/apt/sources.list`・`/etc/apt/sources.list.d`・`/etc/apt/keyrings`・`/etc/apt/trusted.gpg`を除く）、`apt.conf`、`APT_CONFIG`、`apt-mark`、`dpkg --set-selections` |
+| dnf系 | `/etc/dnf`以下のファイル、`/etc/yum`で始まるパス（`/etc/yum.repos.d`を除く）、`dnf.conf`、`yum.conf`、`versionlock`、`config-manager` |
+| apk・apt・dnf系 | それぞれ`.apk`・`.deb`・`.rpm`のファイル名（直接入れるとそのファイルの版になる） |
+| 3つとも | `"$PKG=$VERSION"`のようにパッケージ名が変数になっている版指定 |
+
+稼働イメージにあるOSパッケージの名前が、Dockerfileのどこかに次のような版指定の形で現れると、そのパッケージのカードには再ビルドの行を出しません。
+
+```dockerfile
+RUN apk add openssl=3.5.1-r0
+RUN apt-get install libssl3=3.0.11-1~deb12u2
+RUN dnf install jq-1.6-15.el9
+ENV SSL_SPEC=libssl3=3.5.1-r0
+```
+
+版指定はコマンドを解釈せずに語の形で照合するため、`npm install -g tar@7`でも、OSパッケージの`tar`に一致して行が出なくなることがあります。
+
+記録した更新コマンドは、カードに表示する[再ビルドの対応行](slack-package-display.md#action-package-upgrade)に使います。
+
+- OSパッケージに修正版があり、更新コマンドがそのOSを対象としている場合は、そのパッケージのカードにこの行を出す
+- 元イメージの更新を待つ行と、新しい版を確認できない行は、この行に置き換える
+- 元イメージの新しい版、同じタグの現在の内容、または再pullで所見の全部か一部が解消することをスキャンで確かめた場合は、その結果の行をそのまま出す
+- マージ済みPRの再ビルド待ちの行もそのまま出す
+
+Webhookでは、更新コマンドを[`dockerfile_items[].package_upgrades`](webhook-remediation-dockerfile-reference.md#dockerfile-package-upgrade-fields)に記録します。
+
+### 読み取りの制約 {#package-upgrade-limits}
+
+再ビルドの見込みは、Dockerfileに書かれた更新コマンドから判断します。
+
+- イメージをビルドしないため、コマンドが成功するか、更新後にどの版が入るかは確認していない
+- ビルドキャッシュが更新処理のレイヤーを再利用すると、再ビルドしても古い版が残る
+- 元イメージ内の設定や版の固定（`/etc/apk/world`など）、ビルドコンテキストから`COPY`するファイルの中身、ビルド時に渡す引数の値は読めない
+- 配布元のリポジトリに修正版がまだ届いていない場合は、再ビルドしても直らない
+- `FROM`がdigest指定や変数を含むなど、元イメージの更新候補を調べないDockerfileでは、更新コマンドをWebhookに記録してもカードに対応行は出さない
 
 ## マージ済みのPRが反映されていない場合 {#base-update-not-deployed}
 

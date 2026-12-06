@@ -307,6 +307,7 @@ type messages struct {
 	LblDetails     string // "Details"
 	LblStatus      string // "Status"
 	LblAction      string // "Action"
+	LblLocation    string // "Location": the archives a Java package was found in
 
 	// Upgrade-risk values, without the leading "upgrade:" the RiskXxx labels carry.
 	RiskValueDistroUpdate string // "🟢 distro security patch"
@@ -398,6 +399,11 @@ type messages struct {
 	CardRebuildStillPresent  string
 	CardRebuildUnknown       string
 	CardRebuildNotInBase     string
+	// CardRebuildUpgrade is the line of an OS package the Dockerfile's own
+	// update of the OS packages installs a fixed version of, and
+	// CardRebuildUpgradeBy its clause, which takes that command.
+	CardRebuildUpgrade   string
+	CardRebuildUpgradeBy string
 	// The action lines about the dependency files that install a language
 	// package. In the pull request lines %[1]s names the pull request and
 	// %[2]s the version it updates the package to; %[3]s of
@@ -877,6 +883,7 @@ var enMessages = messages{
 	LblDetails:     "Details",
 	LblStatus:      "Status",
 	LblAction:      "Action",
+	LblLocation:    "Location",
 
 	RiskValueDistroUpdate: "🟢 distro security patch",
 	RiskValueSafe:         "🟢 low-risk",
@@ -945,6 +952,8 @@ var enMessages = messages{
 	CardRebuildStillPresent:  "still present in its current content",
 	CardRebuildUnknown:       "whether a rebuild resolves it could not be confirmed",
 	CardRebuildNotInBase:     "the current base image has no package at the same location",
+	CardRebuildUpgrade:       "a rebuild without the build cache is expected to resolve it",
+	CardRebuildUpgradeBy:     "the Dockerfile runs %s",
 
 	CardLangPR:               "updated to %[2]s in Pull Request %[1]s",
 	CardLangPRMerged:         "updated to %[2]s in Pull Request %[1]s; merged, but not yet in the running image",
@@ -1401,6 +1410,7 @@ var jaMessages = messages{
 	LblDetails:     "詳細",
 	LblStatus:      "状態",
 	LblAction:      "対応",
+	LblLocation:    "場所",
 
 	RiskValueDistroUpdate: "🟢 ディストリのセキュリティパッチ",
 	RiskValueSafe:         "🟢 低リスク",
@@ -1469,6 +1479,8 @@ var jaMessages = messages{
 	CardRebuildStillPresent:  "現在の内容にも残る",
 	CardRebuildUnknown:       "再ビルドで解消するか確認できない",
 	CardRebuildNotInBase:     "現在の元イメージに同じ場所のパッケージがない",
+	CardRebuildUpgrade:       "キャッシュを使わない再ビルドで解消する見込み",
+	CardRebuildUpgradeBy:     "Dockerfile に %s あり",
 
 	CardLangPR:               "Pull Request %[1]s で %[2]s に更新",
 	CardLangPRMerged:         "Pull Request %[1]s で %[2]s に更新、マージ済み、稼働中のイメージには未反映",

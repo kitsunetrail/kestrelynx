@@ -86,6 +86,10 @@ type dockerfileItemPayload struct {
 	BaseKind  string                       `json:"base_kind,omitempty"`
 	Candidate *imageStatePayload           `json:"candidate,omitempty"`
 
+	// PackageUpgrades are the commands of the Dockerfile that update every OS
+	// package when the image is built.
+	PackageUpgrades []packageUpgradePayload `json:"package_upgrades,omitempty"`
+
 	// Counts are over the findings the running images have in the base's
 	// layers.
 	Counts remediation.DockerfileCounts `json:"counts"`
@@ -104,6 +108,16 @@ type dockerfileItemPayload struct {
 	// AwaitingDeploy is the merged pull request that set the base the FROM
 	// names, when the running images were not rebuilt since.
 	AwaitingDeploy *remediation.BaseUpdateMerged `json:"awaiting_deploy,omitempty"`
+}
+
+// packageUpgradePayload is one command of the Dockerfile that updates every
+// OS package: the package manager, the command as written and its line. The
+// words the plan takes for packages kept at a version are not part of it:
+// they are read loosely and are not all packages.
+type packageUpgradePayload struct {
+	Manager string `json:"manager"`
+	Command string `json:"command"`
+	Line    int    `json:"line"`
 }
 
 // dockerfileEntityPayload is one running image of an item, with the three
@@ -181,6 +195,9 @@ func dockerfileItemPayloadOf(it remediation.DockerfileItem, scans map[string]rem
 		Category:           string(it.Category), Reason: string(it.Reason), Detail: it.Detail, Priority: string(it.Priority),
 		Workloads: it.Workloads, Source: it.Source, BaseRef: it.BaseRef, BaseKind: string(it.BaseKind), Counts: it.Counts,
 		RebuildRuntimes: it.RebuildRuntimes, RebuildCheck: rebuildCheckPayloadOf(it.RebuildCheck, scans), AwaitingDeploy: it.AwaitingDeploy,
+	}
+	for _, u := range it.PackageUpgrades {
+		out.PackageUpgrades = append(out.PackageUpgrades, packageUpgradePayload{Manager: u.Manager, Command: u.Command, Line: u.Line})
 	}
 	if out.Workloads == nil {
 		out.Workloads = []string{}

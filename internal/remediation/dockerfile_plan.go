@@ -190,6 +190,11 @@ type DockerfileItem struct {
 	// Candidate is the candidate base, set when one was chosen and compared.
 	Candidate *ImageState `json:"candidate,omitempty"`
 
+	// PackageUpgrades are the commands of the Dockerfile that update every OS
+	// package of the image when it is built, one for each package manager;
+	// set when every build target of the item runs one.
+	PackageUpgrades []DockerfileUpgrade `json:"package_upgrades,omitempty"`
+
 	Entities []DockerfileEntity `json:"entities,omitempty"`
 	Counts   DockerfileCounts   `json:"counts"`
 	// RebuildRuntimes is the entities' records grouped by runtime and

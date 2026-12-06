@@ -305,6 +305,8 @@ valuesのイメージ指定を編集できるかと、変更の影響を受け�
 | `not_found_in_source` | 依存ファイルに稼働版のパッケージが載っていない | [ソースの確認](remediation-logic.md#source-verification) |
 | `global_node_modules` | パッケージがグローバルな`node_modules`にあり、依存ファイルの更新では修正できない | [ソースの確認](remediation-logic.md#source-verification) |
 | `non_registry_source` | パッケージが別名でインストールされているか、既定のレジストリからの取得と確かめられない | — |
+| `ruby_bundled_gem` | Ruby本体に同梱され、`Gemfile.lock`を更新しても残る | [Rubyの候補選定](remediation-bundler-logic.md#bundler-package-selection) |
+| `gem_location_unknown` | gemspecの場所からアプリ側のgemか判定できない | [Rubyの候補選定](remediation-bundler-logic.md#bundler-package-selection) |
 | `sdist_only` | パッケージにソース配布物しかない | — |
 | `forced_by_override` | パッケージの版がoverrideで固定されている | — |
 | `marker_not_evaluated` | 依存指定の環境マーカーを評価していない | — |

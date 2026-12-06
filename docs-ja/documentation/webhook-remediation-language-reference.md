@@ -107,6 +107,7 @@ title: Webhookの修正計画の言語パッケージのフィールド
 | `maven` | Maven |
 | `gradle` | Gradle |
 | `cargo` | RustのCargo |
+| `bundler` | RubyのBundler |
 
 次のフィールドには補足があります。
 
@@ -140,6 +141,7 @@ title: Webhookの修正計画の言語パッケージのフィールド
 | `#go` | Goバイナリに含まれるモジュールや標準ライブラリの所見 |
 | `#maven`・`#gradle` | Javaアーカイブに含まれるパッケージの所見 |
 | `#cargo` | Rustバイナリやイメージ内の`Cargo.lock`に含まれるパッケージの所見 |
+| `#bundler` | イメージ内にインストールされたgemの所見 |
 | `#node-pkg` | パッケージマネージャーを特定できなかったNode.jsのパッケージの所見 |
 | `#python-pkg` | パッケージマネージャーを特定できなかったPythonのパッケージの所見 |
 | `#go-stdlib` | Goの標準ライブラリの所見 |
@@ -147,7 +149,7 @@ title: Webhookの修正計画の言語パッケージのフィールド
 
 次の末尾には補足があります。
 
-- `#npm`・`#pnpm`・`#uv`・`#pip`・`#go`・`#maven`・`#gradle`・`#cargo`
+- `#npm`・`#pnpm`・`#uv`・`#pip`・`#go`・`#maven`・`#gradle`・`#cargo`・`#bundler`
     - 末尾は`manager`と同じ値になる
 - `#node-pkg`・`#python-pkg`
     - マネージャーを特定する前に処理が止まった場合、または依存ファイルの組を特定できなかった場合に出力する
@@ -175,7 +177,7 @@ title: Webhookの修正計画の言語パッケージのフィールド
 | `commit_sha` | string | 取得元として記録したコミットのSHA | 省略 |
 | `files` | objectの配列 | [取得したファイル](#language-source-file-fields)の一覧 | 省略 |
 | `absent` | stringの配列 | 入力の確認時に探したものの、存在しなかったファイルのリポジトリ内パス | 省略 |
-| `trees` | objectの配列 | Rustワークスペース内のパッケージを`*`で集めたディレクトリのパス（`path`）と計画時のGitツリーのSHA（`sha`） | 省略 |
+| `trees` | objectの配列 | Rustワークスペース内のパッケージを`*`で集めたディレクトリ、またはRubyの依存ファイルや読み込み先を探したディレクトリのパス（`path`）と計画時のGitツリーのSHA（`sha`） | 省略 |
 | `origin` | string | 取得元の設定の由来 | `""` |
 | `confidence` | string | 稼働イメージと取得元の対応付けの根拠 | `""` |
 
@@ -336,6 +338,7 @@ Webhookを受け取るプログラムでは、種類・名前・版が同じ要�
 | `gobinary` | Goバイナリに含まれるモジュールや標準ライブラリ |
 | `jar` | Javaアーカイブに含まれるパッケージ |
 | `cargo` | crates.ioのcrateなど、Rustの所見を名前と版でまとめたパッケージ |
+| `gemspec` | 稼働イメージのgemspecで検出されたRubyのgem |
 
 `relation`の値は次のとおりです。
 
@@ -361,6 +364,8 @@ Pythonのパッケージは、名前の表記が違っても、この値と版�
 
 `cve_count`はパッケージ内で脆弱性IDを重複なく数え、`kev_count`も一覧の省略前に数えます。
 `origin_count`はイメージ、パッケージ、脆弱性、検出箇所、ワークロードを含む検出元の組み合わせを重複なく数えるため、同じ脆弱性IDでも複数件になる場合があります。
+
+Rubyの`selection_lower_bound`は、更新時に[候補のスキャンで選んだ目標版](remediation-bundler-logic.md#bundler-target-versions)です。
 
 `selection_lower_bound`と`adopted_version`の読み分けは、次の`category`ごとの対応表で示します。
 `action`が`update`でも、更新や検査を実行したとは限りません。
@@ -415,6 +420,7 @@ Rust以外で直接依存の版が変わらない場合は、途中で更新し�
     - pipとGoでは、`source.directory`を基準とする`requirements.txt:3`や`go.mod:5`のようなファイル名と行番号を表す
     - Mavenでは`pom.xml`のパス、Gradleでは`gradle.lockfile`のパスを、リポジトリのルートを基準に表す
     - Rustではリポジトリのルートを基準とする`Cargo.lock`のパスを表す
+    - Rubyではリポジトリのルートを基準とする`Gemfile.lock`のパスを表す
 - `version`
     - 更新前の依存ファイルの版を保持し、稼働イメージの版は`installed`、更新後に採用した版は`adopted_version`で確認する
     - 版を固定していない要求や、依存ファイルだけでは版を読み取れない記述では省略する
@@ -459,13 +465,18 @@ Rust以外で直接依存の版が変わらない場合は、途中で更新し�
 | `pkg_path` | string | スキャナーが報告したイメージ内のパッケージの所在 | 省略 |
 | `workload` | string | この所見に対応する[ワークロードキー](webhook-diff-reference.md#reference-change-fields) | — |
 
-`entity`は、`config:sha256:…`のようなdigestの種類と値に、判明している場合は`@linux/amd64`のようなプラットフォームを付けた文字列です。
-有効なdigestを取得できない場合は`unconfirmed`になります。
+次のフィールドには補足があります。
 
-Rust以外の`ecosystem`の値は[パッケージの結果](#language-package-fields)と同じです。
-Pythonでは、`name`に正規化前の表記を保持するため、同じパッケージの検出元に異なる表記が入る場合があります。
-
-Rustの検出元にはTrivyの`rustbinary`または`cargo`が入り、パッケージの結果では`cargo`にまとめます。
+- `entity`
+    - `config:sha256:…`のようなdigestの種類と値に、判明している場合は`@linux/amd64`のようなプラットフォームを付けた文字列になる
+    - 有効なdigestを取得できない場合は`unconfirmed`になる
+- `ecosystem`
+    - Rust以外では[パッケージの結果](#language-package-fields)と同じ値になる
+    - Rustの検出元にはTrivyの`rustbinary`または`cargo`が入り、パッケージの結果ではどちらも`cargo`にまとめる
+- `name`
+    - Pythonでは正規化前の表記を保持するため、同じパッケージの検出元に異なる表記が入る場合がある
+- `pkg_path`
+    - Rubyではgemspecのパスが入り、その場所でアプリ側のgem、Ruby本体に同梱のgem、置き場所を判定できないgemを区別する
 
 `class`の値は次のとおりです。
 

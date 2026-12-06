@@ -226,6 +226,49 @@ The “Verification” section lists the following details.
 Before merging, run `cargo build --locked && cargo test --locked` in CI.
 For acceptance conditions, see [Rust update validation](remediation-cargo-logic.md#cargo-update-validation).
 
+### Ruby pull requests {#bundler-pull-requests}
+
+Ruby pull requests update only `Gemfile.lock`.
+The title gives the lockfile path and either the name and versions of a single target or the first gem’s name and the number of other targets.
+
+“Change” gives one line per updated gem with its old and new versions and whether it is a direct or transitive dependency.
+If the PR updates more than 50 gems, it shows only a count for those beyond the 50th.
+
+These examples show the actual titles and lines in “Change” from a PR that updated one gem and a PR that updated two.
+
+| Title | Line in “Change” |
+| --- | --- |
+| `Update rexml 3.3.8 to 3.4.2 in rubycool/Gemfile.lock` | `rexml`: `3.3.8` to `3.4.2` (direct dependency) |
+| `Update rack and 1 more packages in rubyapp/Gemfile.lock` | `rack`: `3.1.8` to `3.1.24` (direct dependency)<br>`rexml`: `3.2.5` to `3.4.2` (direct dependency) |
+
+The body includes each of the following lists when it has matching gems.
+
+| List heading | PR body section | What it lists |
+| --- | --- | --- |
+| “Gems this pull request does not update, because no version that fixes them was chosen (the reason is in parentheses):” | Change | Names and reason codes for gems without a selected target version |
+| “Gems the update was asked to move” | Verification | Target gem names and their old and new versions (gems beyond the 20th are counted only) |
+| “Other gems whose version changed, or that were added or removed” | Verification | Changes, additions, and removals outside the targets |
+| “Gems also bundled with Ruby” | Verification | Names and versions of bundled gems with the same name as an updated gem and findings that remain in the image |
+
+The “Verification” section includes the following details.
+
+- It lists the Ruby version and official work image, the Bundler version and archive SHA-256, and the exit codes of `bundler.pin` and `bundler.relock`.
+- Only Bundler ran with a `Gemfile` generated from `Gemfile.lock`, without installing gems or running project or gem code.
+- Only `Gemfile.lock` changed, and its `PLATFORMS`, `DEPENDENCIES`, `RUBY VERSION`, and `BUNDLED WITH` sections stayed the same.
+- Newly introduced gem versions and their dependencies match the rubygems.org index, and the project’s Ruby meets those versions’ requirements.
+- The lockfile satisfies all dependency requirements for its platforms, and no gem moved to a lower version.
+- If the `Gemfile` sets a cooldown of at least one day, each newly introduced version has been published for at least the specified number of days.
+- If any newly introduced version requires a RubyGems lower bound, the PR gives the highest lower bound the installation environment must meet.
+- It lists resolved, remaining, and introduced findings from scans of the entire lockfile before and after the update.
+- “Before merging, run a CI job that installs from Gemfile.lock as it is”
+    - Guidance to set `BUNDLE_FROZEN=true` before Bundler starts for the first time
+    - A check after `bundle install` that the same Bundler uses this PR’s `Gemfile.lock`
+    - A check that installation left `Gemfile.lock` unchanged
+    - Example commands for the installation and both checks in CI
+
+KestreLynx does not verify installation with the project’s `Gemfile` or build, test, or run the application.
+For acceptance conditions, see [Ruby update validation](remediation-bundler-logic.md#bundler-update-validation).
+
 ## Resolved, remaining, and introduced findings, and what KestreLynx has not verified {#verification-results}
 
 Resolved, Remaining, and Introduced in pull request bodies, and resolution counts in Slack remediation plans, describe scan comparisons as shown in the following table.

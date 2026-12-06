@@ -70,6 +70,7 @@ nav:
                   - Maven: documentation/remediation-maven-logic.md
                   - Gradle: documentation/remediation-gradle-logic.md
                   - Rust: documentation/remediation-cargo-logic.md
+                  - Ruby: documentation/remediation-bundler-logic.md
                   - 修正版に上げられないときの案内: documentation/remediation-fix-hints-logic.md
                   - 作業用コンテナ: documentation/remediation-worker-logic.md
               - PRの管理と記録: documentation/remediation-pr-logic.md

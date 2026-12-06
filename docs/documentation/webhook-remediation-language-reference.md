@@ -107,6 +107,7 @@ The values of `manager` are listed below.
 | `maven` | Maven |
 | `gradle` | Gradle |
 | `cargo` | Cargo for Rust |
+| `bundler` | Bundler for Ruby |
 
 The following fields have additional notes.
 
@@ -140,6 +141,7 @@ The `key` suffixes and the findings included in each item are listed below.
 | `#go` | Findings for modules or the standard library included in Go binaries |
 | `#maven`, `#gradle` | Findings for packages included in Java archives |
 | `#cargo` | Findings for packages in Rust binaries or in an image’s `Cargo.lock` |
+| `#bundler` | Findings for gems installed in the image |
 | `#node-pkg` | Findings for Node.js packages whose package manager could not be identified |
 | `#python-pkg` | Findings for Python packages whose package manager could not be identified |
 | `#go-stdlib` | Findings for the Go standard library |
@@ -147,7 +149,7 @@ The `key` suffixes and the findings included in each item are listed below.
 
 The following suffixes have additional notes.
 
-- `#npm`, `#pnpm`, `#uv`, `#pip`, `#go`, `#maven`, `#gradle`, `#cargo`
+- `#npm`, `#pnpm`, `#uv`, `#pip`, `#go`, `#maven`, `#gradle`, `#cargo`, `#bundler`
     - The suffix has the same value as `manager`
 - `#node-pkg`, `#python-pkg`
     - Output when processing stops before the manager is identified, or when the dependency file pair cannot be identified
@@ -175,7 +177,7 @@ The fields in `language_items[].source` are listed below.
 | `commit_sha` | string | Commit SHA recorded as the source | omitted |
 | `files` | array of objects | List of [Retrieved files](#language-source-file-fields) | omitted |
 | `absent` | array of strings | Repository paths of files that were looked for when checking inputs but did not exist | omitted |
-| `trees` | array of objects | Path (`path`) and Git tree SHA at planning time (`sha`) for each directory where `*` matched packages in the Rust workspace | omitted |
+| `trees` | array of objects | Path (`path`) and Git tree SHA at planning time (`sha`) for each directory where `*` matched packages in the Rust workspace or where KestreLynx looked for Ruby dependency files or files they load | omitted |
 | `origin` | string | Origin of the source configuration | `""` |
 | `confidence` | string | Basis for mapping the running image to the source | `""` |
 
@@ -336,6 +338,7 @@ The values of `ecosystem` are listed below.
 | `gobinary` | Modules or the standard library included in Go binaries |
 | `jar` | Packages included in Java archives |
 | `cargo` | Rust findings, including crates.io crates, grouped by package name and version |
+| `gemspec` | Ruby gem detected from a gemspec in the running image |
 
 The values of `relation` are listed below.
 
@@ -361,6 +364,8 @@ The list count limits are listed below.
 
 `cve_count` counts unique vulnerability IDs within the package, and `kev_count` is also counted before list truncation.
 `origin_count` counts unique combinations of finding origins, including image, package, vulnerability, detection location, and workload, so the same vulnerability ID can contribute multiple entries.
+
+For Ruby, `selection_lower_bound` is the [target version selected by scanning candidates](remediation-bundler-logic.md#bundler-target-versions) during the update.
 
 The following mapping table by `category` shows how to distinguish `selection_lower_bound` from `adopted_version`.
 An `action` of `update` does not necessarily mean that an update or checks ran.
@@ -415,6 +420,7 @@ The following fields have additional notes.
     - For pip and Go, a filename and line number relative to `source.directory`, such as `requirements.txt:3` or `go.mod:5`
     - For Maven, a `pom.xml` path, and for Gradle, a `gradle.lockfile` path, relative to the repository root
     - For Rust, the path to `Cargo.lock` relative to the repository root
+    - For Ruby, the path to `Gemfile.lock` relative to the repository root
 - `version`
     - Retains the version from the dependency files before the update; use `installed` for the running image version and `adopted_version` for the version adopted after the update
     - Omitted for unpinned requirements or declarations whose version cannot be read from the dependency files alone
@@ -459,13 +465,18 @@ The fields in each element of `language_items[].packages[].origins[]` are listed
 | `pkg_path` | string | Package location within the image reported by the scanner | omitted |
 | `workload` | string | Workload key corresponding to this finding, in the format described in [Image name updates](webhook-diff-reference.md#reference-change-fields) | — |
 
-`entity` is a string containing the digest kind and value, such as `config:sha256:…`, with a platform such as `@linux/amd64` appended when known.
-It is `unconfirmed` when a valid digest is unavailable.
+The following fields have additional notes.
 
-Except for Rust, the values of `ecosystem` are the same as in [Package results](#language-package-fields).
-For Python, `name` retains its spelling before normalization, so finding origins for the same package may contain different spellings.
-
-Rust finding origins use Trivy’s `rustbinary` or `cargo`, which are grouped under `cargo` in package results.
+- `entity`
+    - The string contains the digest kind and value, such as `config:sha256:…`, with a platform such as `@linux/amd64` appended when known
+    - The value is `unconfirmed` when a valid digest is unavailable
+- `ecosystem`
+    - Except for Rust, the values are the same as in [Package results](#language-package-fields)
+    - Rust finding origins use Trivy’s `rustbinary` or `cargo`, both of which are grouped under `cargo` in package results
+- `name`
+    - For Python, the field retains the spelling before normalization, so finding origins for the same package may contain different spellings
+- `pkg_path`
+    - For Ruby, the field contains the gemspec path, which KestreLynx uses to distinguish application gems, gems bundled with Ruby, and gems whose location it cannot identify
 
 The values of `class` are listed below.
 

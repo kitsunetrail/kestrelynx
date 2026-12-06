@@ -72,6 +72,11 @@ pomはMavenの依存や設定を記述するファイルで、プロジェクト
 試行ではcrates.ioの索引から要求する機能を備えた直接依存の版を選び、作業用コンテナで依存を解決し直し、Trivyで対象名の全版を調べます。
 結果を判定できれば、通知では修正版の案内の次の行に結果を示し、判定できなければ修正版の案内だけを示します（[試行の手順と上限](remediation-cargo-logic.md#cargo-other-series-trials)）。
 
+### Ruby
+
+対象のgemだけを載せたlockfileの検査で、今の系で条件を満たす版がなく、新しい系で見つかれば`gem_fix_in_other_series`にします。
+通知には[手動対応の理由と、依存ファイルに載るgemを指定するコマンド](remediation-fix-hints.md#fix-hints-bundler)を示します。
+
 ## npm・pnpm・uv・pipで確認する公開版と判定 {#fix-hints-dependent-lookup}
 
 依存元の正式版（ベータ版などのプレリリースでない公開版）のうち、現在使っている依存元の版以上のものを確認します。

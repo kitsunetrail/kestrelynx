@@ -19,6 +19,7 @@ KEVは、悪用が確認された脆弱性を収録するCISAのKnown Exploited 
 | [Go](#update-go-reasons) |
 | [Maven・Gradle](#update-java-reasons) |
 | [Rust](#update-cargo-reasons) |
+| [Ruby](#update-bundler-reasons) |
 | [更新の実行](#update-execution-reasons) |
 | [更新後の検査](#update-validation-reasons) |
 | [スキャンの比較](#update-scan-reasons) |
@@ -53,6 +54,7 @@ KEVは、悪用が確認された脆弱性を収録するCISAのKnown Exploited 
 | `gradle_version_unsupported` | サポートしていないGradleの版を使っている | [Gradleの依存ファイル](remediation-dependency-formats.md#gradle-inputs) |
 | `gradle_toolchain_unsupported` | サポートしていないJavaのtoolchainを指定している | [Gradleの実行設定](remediation-gradle-logic.md#gradle-worker-settings) |
 | `cargo_runtime_unavailable` | 実行するプラットフォームで動作を確認したRustのイメージを選べない | [作業用のRust](remediation-cargo-logic.md#cargo-runtime-selection) |
+| `ruby_runtime_unavailable` | プロジェクトのRubyと同じ系列の作業用イメージとRubyGemsの版を選べない | [作業用のRubyとBundler](remediation-bundler-logic.md#bundler-runtime-selection) |
 | `runtime_eol` | プロジェクトの宣言などから更新用に選ぶランタイム、またはpipで検証する稼働イメージのPythonがサポート終了している | [実行環境の選定](remediation-package-logic.md#runtime-and-tool-versions) |
 | `runtime_engines_mismatch` | 更新した依存が、プロジェクトの宣言する最小Node.js版をサポートしていないか、サポート状況を読み取れない | [Node.jsの互換条件](remediation-node-python-logic.md#node-compatibility) |
 | `requires_python_unsupported` | 必要なPython版の条件を満たせない、または条件がない・解釈できない | [uv用Pythonの選定](remediation-node-python-logic.md#uv-python-selection) |
@@ -174,6 +176,21 @@ Rustの計画・更新で手動対応になる条件を示します。
 | `cargo_rust_version_too_new` | 新しく入ったcrateの版が、プロジェクトの宣言より新しいRustを要求する | [作業用のRust](remediation-cargo-logic.md#cargo-runtime-selection) |
 
 - `--precise`で許すのは、同名の対象に指定した更新先の版と、更新前の`Cargo.lock`にあり同名のどの対象の旧版でもない版
+
+### Ruby {#update-bundler-reasons}
+
+Rubyの更新では、目標版を選べない理由や、更新結果を採用できない理由を次のコードで示します。
+
+| コード | 意味 | 詳しい説明 |
+| --- | --- | --- |
+| `gem_fix_in_other_series` | 今の系に条件を満たす版がなく、新しい系で見つかった | [gemの目標版](remediation-bundler-logic.md#bundler-target-versions) |
+| `gem_fix_not_found` | 稼働版と同じ系を調べ切り、新しい系で上限に達した場合も含め、検査した候補はすべて条件を満たさなかった | [gemの目標版](remediation-bundler-logic.md#bundler-target-versions) |
+| `gem_fix_search_incomplete` | 上限で同じ系に未検査の候補が残ったか、検査結果が不十分で判定できなかった（新しい系でも合格した候補がなく判定不能の候補がある場合を含む） | [gemの目標版](remediation-bundler-logic.md#bundler-target-versions) |
+| `gem_release_unverifiable` | 選定時に索引に対象のgemがない、1日以上の`cooldown`に必要な公開日時が分からない、または索引にない既存の配布物の取り下げ記録が見つからないか読み取り上限で確認できない | [gemの目標版](remediation-bundler-logic.md#bundler-target-versions)、[更新結果の検査](remediation-bundler-logic.md#bundler-update-validation) |
+| `distribution_lookup_failed` | 通信に失敗して取り下げ一覧などの配布情報を取得できない | [更新結果の検査](remediation-bundler-logic.md#bundler-update-validation) |
+| `distribution_mismatch` | 新しく入った配布物が索引にないか、lockfileの依存の要求または新しく入った配布物のチェックサムが索引と一致しない | [更新結果の検査](remediation-bundler-logic.md#bundler-update-validation) |
+| `gem_ruby_requirement_unmet` | プロジェクトのRubyまたは作業用のRubyGemsが新しく入る配布物の要求を満たさない | [更新結果の検査](remediation-bundler-logic.md#bundler-update-validation) |
+| `release_too_new` | 更新で入る版の公開から`Gemfile`で指定した日数が経っていない | [公開後の待機](remediation-bundler-logic.md#bundler-cooldown) |
 
 ### 更新の実行 {#update-execution-reasons}
 

@@ -7,7 +7,7 @@ title: Remediation processing flow
 This page explains how KestreLynx creates remediation plans, checks update results, manages remediation PRs, and sends notifications.
 [Checked scope](#checked-scope) summarizes what KestreLynx checks and what users need to verify.
 
-On Kubernetes, [work Pods](remediation-worker-logic.md#kubernetes-work-pods) are used when remediation PRs are enabled to update npm, pnpm, pip, uv, Go, Gradle, or Rust language packages.
+On Kubernetes, [work Pods](remediation-worker-logic.md#kubernetes-work-pods) are used when remediation PRs are enabled to update npm, pnpm, pip, uv, Go, Gradle, Rust, or Ruby language packages.
 
 The following pages explain the rules for each target.
 
@@ -23,6 +23,7 @@ The following pages explain the rules for each target.
 | Maven updates and checks | [Maven](remediation-maven-logic.md) |
 | Gradle updates and checks | [Gradle](remediation-gradle-logic.md) |
 | Rust updates and checks | [Rust](remediation-cargo-logic.md) |
+| Ruby updates and checks | [Ruby](remediation-bundler-logic.md) |
 | Environments for running package managers | [Work container execution](remediation-worker-logic.md#worker-execution) |
 | Managing PRs and their records | [PR management](remediation-pr-logic.md#pr-management) |
 
@@ -103,6 +104,7 @@ KestreLynx makes the following checks when reading sources and creating PRs.
 - If the base branch has advanced before PR creation, recheck the files used for the update and the relevant configuration files
 - For language package and Dockerfile updates, defer PR creation if a change is detected in a file checked during planning
 - For Rust, defer the PR until the next cycle if the root or a [workspace member’s](remediation-cargo-logic.md#cargo-package-selection) `Cargo.toml`, `Cargo.lock`, or the contents of a directory whose members were matched with `*` change on the base branch after planning
+- For Ruby, check for changes to the files read during planning and to the directories searched for `Gemfile` or files it loads
 - For tag updates in Compose files, Kubernetes manifests, Kustomize, and Helm values, use manual handling if the image reference in the file does not match the running image reference
 
 For a deferred update, no commit or branch is created for its PR either.

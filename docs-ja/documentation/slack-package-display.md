@@ -351,8 +351,21 @@ Dockerfileの対応付けがあるイメージで、元イメージに`node:24-a
 | `対応: pnpm-lock.yaml の更新では直せない（依存関係ファイルに稼働中の版のパッケージが載っていない）` | 依存ファイルを更新しても、このパッケージには届かない | かっこ内の理由を確認する |
 
 - PR作成が無効な場合は、候補の行にかっこ内が付かない
-- 行に出るファイル名は、対応付けたパッケージマネージャーに応じて`package-lock.json`・`pnpm-lock.yaml`・`uv.lock`・`requirements.txt`・`go.mod`・`pom.xml`・`gradle.lockfile`・`Cargo.lock`になる
+- 行に出るファイル名は、対応付けたパッケージマネージャーに応じて`package-lock.json`・`pnpm-lock.yaml`・`uv.lock`・`requirements.txt`・`go.mod`・`pom.xml`・`gradle.lockfile`・`Cargo.lock`・`Gemfile.lock`になる
 - かっこ内の理由の一覧は[更新とPR処理の理由コード](remediation-update-reason-codes.md)を参照する
+
+#### アプリ側以外のgem {#action-gems-outside-app}
+
+KestreLynxは稼働イメージのgemを[置き場所](remediation-bundler-logic.md#bundler-package-selection)でアプリ側のgem、Ruby本体に同梱のgem、置き場所を判定できないgemに分け、`Gemfile.lock`の更新ではアプリ側のgemだけを修正します。
+
+次の表は、カードにあるgemの置き場所ごとの`対応:`行の表示例と、利用者がすることを示します。
+
+| カードにあるgem | 表示例 | 利用者がすること |
+| --- | --- | --- |
+| Ruby本体に同梱のgemだけ | `対応: Gemfile.lock の更新では直せない（Ruby 本体に同梱の gem で、Gemfile.lock の更新では直らない）` | 修正版のgemを含むRubyに更新する |
+| 同じ名前と版のgemがアプリ側とRuby本体の両方にある | `対応: Pull Request #12 で 3.4.2 に更新（Ruby 本体に同梱の写しは残る(Ruby 本体に同梱の gem で、Gemfile.lock の更新では直らない)）` | PRをマージし、修正版のgemを含むRubyに更新する |
+| 同じ名前と版のgemがアプリ側と置き場所を判定できない場所の両方にある | `対応: Pull Request #12 で 3.4.2 に更新（別の場所にある写しをこの PR が直すかは分からない(gem の置き場所から、Gemfile.lock で管理する gem か分からない)）` | PRをマージし、イメージ内のgemspecの場所と導入元を確認する |
+| 置き場所を判定できないgemだけ | `対応: Gemfile.lock では自動修正できない（gem の置き場所から、Gemfile.lock で管理する gem か分からない）` | イメージ内のgemspecの場所と導入元を確認する |
 
 #### グローバルな node_modules {#action-global-node-modules}
 
@@ -424,6 +437,7 @@ npmの場合は、ファイル名が`package-lock.json`になります。
 | `[jar]` | JavaのJARファイルに含まれるパッケージ |
 | `[rustbinary]` | cargo-auditableでビルドしたRustバイナリのパッケージ |
 | `[cargo]` | Cargoの依存ファイルなどで検出したRustのパッケージ |
+| `[gemspec]` | インストール済みのRubyのgem |
 | `[node-runtime]` | Node.js本体の所見 |
 | `[python-runtime]` | Python本体の所見 |
 | `[java-runtime]` | Java本体の所見 |

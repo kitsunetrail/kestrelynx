@@ -19,6 +19,7 @@ Choose a subsection for the target or processing stage you want to check.
 | [Go](#update-go-reasons) |
 | [Maven and Gradle](#update-java-reasons) |
 | [Rust](#update-cargo-reasons) |
+| [Ruby](#update-bundler-reasons) |
 | [Update execution](#update-execution-reasons) |
 | [Post-update validation](#update-validation-reasons) |
 | [Scan comparison](#update-scan-reasons) |
@@ -53,6 +54,7 @@ The following codes distinguish version-declaration and execution-environment re
 | `gradle_version_unsupported` | The build uses an unsupported Gradle version | [Gradle dependency files](remediation-dependency-formats.md#gradle-inputs) |
 | `gradle_toolchain_unsupported` | The build requests an unsupported Java toolchain | [Gradle worker settings](remediation-gradle-logic.md#gradle-worker-settings) |
 | `cargo_runtime_unavailable` | No Rust image verified on the execution platform can be selected | [Rust runtime selection](remediation-cargo-logic.md#cargo-runtime-selection) |
+| `ruby_runtime_unavailable` | No work image with a RubyGems version is available for the project’s Ruby series | [Ruby and Bundler selection](remediation-bundler-logic.md#bundler-runtime-selection) |
 | `runtime_eol` | The runtime selected for updates from project declarations or other inputs, or the running image's Python checked by pip, is past end of support | [Runtime selection](remediation-package-logic.md#runtime-and-tool-versions) |
 | `runtime_engines_mismatch` | An updated dependency does not support the minimum Node.js version declared by the project, or its support cannot be read | [Node.js compatibility](remediation-node-python-logic.md#node-compatibility) |
 | `requires_python_unsupported` | Required Python version conditions cannot be met, are missing, or cannot be parsed | [Python selection for uv](remediation-node-python-logic.md#uv-python-selection) |
@@ -174,6 +176,21 @@ The following conditions require manual handling during Rust planning or updatin
 | `cargo_rust_version_too_new` | A newly introduced crate version requires a newer Rust version than the project declares | [Rust runtime selection](remediation-cargo-logic.md#cargo-runtime-selection) |
 
 - For each crate name, `--precise` allows the specified destination versions and any version already in `Cargo.lock` that was not an old version of any target of that name.
+
+### Ruby {#update-bundler-reasons}
+
+The following codes explain why KestreLynx could not select a target gem version or accept a Ruby update.
+
+| Code | Meaning | Details |
+| --- | --- | --- |
+| `gem_fix_in_other_series` | Only a newer series has a qualifying version | [Target gem versions](remediation-bundler-logic.md#bundler-target-versions) |
+| `gem_fix_not_found` | All candidates in the running series were checked and every candidate checked failed the conditions, even if the limit left later series unfinished | [Target gem versions](remediation-bundler-logic.md#bundler-target-versions) |
+| `gem_fix_search_incomplete` | The limit left unchecked candidates in the running series, or scan evidence was inconclusive, including when later series yielded no passing candidate and at least one inconclusive scan | [Target gem versions](remediation-bundler-logic.md#bundler-target-versions) |
+| `gem_release_unverifiable` | The index lacks the target gem during selection, a positive `cooldown` requires an unavailable publication time, or a previously locked distribution missing from the index has no withdrawal entry or its entry cannot be checked within the read limit | [Target gem versions](remediation-bundler-logic.md#bundler-target-versions), [Ruby update validation](remediation-bundler-logic.md#bundler-update-validation) |
+| `distribution_lookup_failed` | A network failure prevents fetching distribution information such as the list of withdrawals | [Ruby update validation](remediation-bundler-logic.md#bundler-update-validation) |
+| `distribution_mismatch` | A newly introduced distribution is missing from the index, or the lockfile’s dependency requirements or a newly introduced distribution’s checksum do not match the index | [Ruby update validation](remediation-bundler-logic.md#bundler-update-validation) |
+| `gem_ruby_requirement_unmet` | The project’s Ruby or the work image’s RubyGems does not meet a newly introduced distribution’s requirements | [Ruby update validation](remediation-bundler-logic.md#bundler-update-validation) |
+| `release_too_new` | A version introduced by the update has not reached the age specified in `Gemfile` | [Release cooldown](remediation-bundler-logic.md#bundler-cooldown) |
 
 ### Update execution {#update-execution-reasons}
 

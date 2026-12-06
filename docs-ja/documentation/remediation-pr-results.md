@@ -226,6 +226,49 @@ RustのPR本文には、該当するcrateがあると次の一覧が加わりま
 マージ前に、CIで`cargo build --locked && cargo test --locked`を実行してください。
 採用条件は[Rustの更新結果の検査](remediation-cargo-logic.md#cargo-update-validation)を参照してください。
 
+### RubyのPR {#bundler-pull-requests}
+
+RubyのPRは`Gemfile.lock`だけを更新します。
+題名には、対象が1つならgem名と更新前後の版を、複数なら最初のgem名と残りの件数を、`Gemfile.lock`のパスとともに示します。
+
+「変更内容」には、更新するgemごとに1行で、更新前の版、更新後の版、直接依存か推移的依存かを示します。
+更新するgemが50件を超える場合、51件目以降は件数だけを示します。
+
+次の表は、1つのgemを更新したPRと2つのgemを更新したPRの実際の題名と「変更内容」の行です。
+
+| 題名 | 「変更内容」の行 |
+| --- | --- |
+| `Update rexml 3.3.8 to 3.4.2 in rubycool/Gemfile.lock` | `rexml`: `3.3.8` から `3.4.2` へ (直接依存) |
+| `Update rack and 1 more packages in rubyapp/Gemfile.lock` | `rack`: `3.1.8` から `3.1.24` へ (直接依存)<br>`rexml`: `3.2.5` から `3.4.2` へ (直接依存) |
+
+RubyのPR本文には、該当するgemがあると次の一覧が加わります。
+
+| 一覧の見出し | 本文の場所 | 載るもの |
+| --- | --- | --- |
+| 「この PR で更新しない gem です。修正する版を選べませんでした (括弧内は理由)。」 | 変更内容 | 目標版を選べなかったgemの名前と理由コード |
+| 「更新の対象にした gem」 | 確認したこと | 対象のgemの名前と更新前後の版（20件を超える分は件数だけ） |
+| 「あわせて版が変わった、追加された、または削除された gem」 | 確認したこと | 対象以外で版が変わったgemや、追加・削除されたgem |
+| 「Ruby 本体にも同梱されている gem」 | 確認したこと | 版を上げたgemと同名で、イメージに所見が残るRuby本体側のgemの名前と版 |
+
+「確認したこと」には次の内容が載ります。
+
+- 作業用のRubyの版と公式イメージ、Bundlerの版とアーカイブのSHA-256、`bundler.pin`・`bundler.relock`の終了コード
+- `Gemfile.lock`から作った`Gemfile`でBundlerだけを実行し、gemのインストールやプロジェクト・gemのコードの実行を行わなかったこと
+- 変更は`Gemfile.lock`だけで、`PLATFORMS`・`DEPENDENCIES`・`RUBY VERSION`・`BUNDLED WITH`の各節は元のままであること
+- 新しく入ったgemの版と依存がrubygems.orgの索引と一致し、プロジェクトのRubyがそれらの版の要求を満たすこと
+- `Gemfile.lock`のplatformごとの依存の要求をすべて満たし、版が下がったgemがないこと
+- `Gemfile`でcooldownの日数が1日以上の場合、新しく入った版の公開から指定の日数以上が経過したこと
+- 新しく入った版がRubyGemsの下限を要求する場合だけ、インストール環境が満たす必要のある最も高い下限
+- 更新前後の`Gemfile.lock`全体のスキャンで解消・残存・新規となった所見
+- 「マージ前に、CI で Gemfile.lock をそのまま使うインストールを実行してください」
+    - Bundlerを最初に起動する前に`BUNDLE_FROZEN=true`を設定する案内
+    - `bundle install`の後で、同じBundlerが使うlockfileがこのPRの`Gemfile.lock`であることを確かめる案内
+    - インストール後に`Gemfile.lock`が変わっていないことを確かめる案内
+    - CIでインストールと両方の確認を行うコマンドの例
+
+KestreLynxは、プロジェクトの`Gemfile`を使ったインストールや、アプリケーションのビルド・テスト・動作は確かめていません。
+採用条件は[Rubyの更新結果の検査](remediation-bundler-logic.md#bundler-update-validation)を参照してください。
+
 ## 解消・残存・新規と、KestreLynxが確かめていないこと {#verification-results}
 
 PR本文の「解消」「残存」「新規」とSlackの修正計画の解消件数は、次の表に示す更新前後のスキャンの比較結果です。

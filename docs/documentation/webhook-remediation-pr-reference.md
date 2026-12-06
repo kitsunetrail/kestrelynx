@@ -204,6 +204,7 @@ When `kind` is `language`, `path` identifies the following dependency file.
 | Maven | Root `pom.xml` |
 | Gradle | `gradle.lockfile` |
 | Rust | `Cargo.lock` |
+| Ruby | `Gemfile.lock` |
 
 Language package PRs may also change dependency files other than `path`.
 
@@ -368,6 +369,7 @@ Its fields are as follows.
 | `maven` | Maven |
 | `gradle` | Gradle |
 | `cargo` | Cargo for Rust |
+| `bundler` | Bundler for Ruby |
 
 `root` is `.` when it refers to the repository root.
 See [Supported input formats](remediation-reference.md#supported-inputs) for supported dependency file formats.
@@ -476,7 +478,20 @@ See [Re-resolution check conditions](remediation-reresolution-logic.md#dependent
 ### Packages excluded from the PR update {#pr-language-remaining-fields}
 
 Each element of `pull_requests[].language.remaining[]` represents one package the PR does not fix.
-For Rust, this also includes crates that still require manual handling under `cargo_fix_in_other_series` if `Cargo.lock` shows that no package in the project directly uses the running version of the crate and the hint gives a common fix for the target vulnerabilities or a fix for each vulnerability.
+
+The value of `planned` distinguishes two kinds of packages.
+
+| `planned` | Package represented by the element |
+| --- | --- |
+| omitted | A package targeted for an update but left out of the PR update (all languages) |
+| `true` | A package outside the update targets that the PR records for manual handling (Rust and Ruby only) |
+
+The following packages have `planned` set to `true`.
+
+| Language | Package |
+| --- | --- |
+| Rust | A crate that still requires manual handling under `cargo_fix_in_other_series` and qualifies for [trials for crates with fixes only in other series](remediation-cargo-logic.md#cargo-other-series-trials) |
+| Ruby | A gem matched to `Gemfile.lock` that requires manual handling because no [target version](remediation-bundler-logic.md#bundler-target-versions) could be selected |
 
 Its fields are as follows.
 
@@ -489,7 +504,7 @@ Its fields are as follows.
 | `target` | string | Planned lower bound for the update version | `""` |
 | `reason` | string | Reason for exclusion from the update from [Reason codes](remediation-reason-codes.md#reason-codes) | — |
 | `detail` | string | Explanatory text supplementing the exclusion reason | omitted |
-| `planned` | boolean | `true` for a Rust crate carried over from the plan under the conditions above | omitted |
+| `planned` | boolean | `true` if the PR records the package for manual handling | omitted |
 | `cargo_holds` | array of objects | [Dependent versions and requirements](webhook-remediation-language-reference.md#language-cargo-holds) that blocked the update to a fixed version | omitted |
 | `maven_bom` | object | [BOM information for excluded packages](#pr-language-bom-fields) identifying a version that reaches the update lower bound | omitted |
 
@@ -499,8 +514,7 @@ The destination is the element of `language_items[].packages[]` with the same na
 Packages with the reason `global_node_modules` are excluded from this supplementation.
 Supplementation occurs even when `language_items[].update_executed` and `language_items[].post_update_check_executed` are `false`.
 
-For Rust, if `planned` is `true`, the plan retains manual handling and the `fix_hint`, leaves `left_out` unset, and fills in only a missing `detail`.
-In other cases, the destination fields and their values are as follows.
+When `planned` is omitted, the following values are supplied to the destination fields.
 
 | Field | Value supplied |
 | --- | --- |
@@ -510,6 +524,13 @@ In other cases, the destination fields and their values are as follows.
 | `language_items[].packages[].detail` | Explanatory text, when available |
 | `language_items[].packages[].maven_bom` | Applicable BOM information, when available |
 | `language_items[].packages[].cargo_holds` | List of applicable requirements from dependents, when available |
+
+When `planned` is `true`, `left_out` remains unset and the destination is supplemented as follows for each language.
+
+| Language | Information supplied |
+| --- | --- |
+| Rust | Keep the plan’s manual handling and `fix_hint`, filling in `detail` only if it is missing |
+| Ruby | Set `action` to `manual` and take `reason` and `detail` from the PR record |
 
 See [Partial PRs](remediation-update-results.md#partial-pull-requests) for interpreting partial updates.
 

@@ -21,6 +21,7 @@ Find the section for the files your project uses.
 | Gradle build settings | `build.gradle`, `build.gradle.kts`, settings, and catalogs | [Build script syntax](#gradle-build-forms) |
 | Gradle plugins | Plugin declarations in build and settings scripts | [Plugin allowlist](#gradle-plugins) |
 | Rust | `Cargo.toml` and `Cargo.lock` | [Rust dependency files](#cargo-inputs) |
+| Ruby | `Gemfile` and `Gemfile.lock` | [Ruby dependency files](#bundler-inputs) |
 | Node.js | `.nvmrc`, `.node-version`, and `package.json` | [Node.js version declarations](#node-declarations) |
 | Python | `.python-version` and `requires-python` | [Python version declarations](#python-declarations) |
 | Package manager versions | `packageManager` and `tool.uv.required-version` | [Tool version declarations](#tool-declarations) |
@@ -478,6 +479,31 @@ The following inputs require manual handling.
 | A manifest uses legacy syntax such as `[dev_dependencies]` or `[build_dependencies]`, or a dependency declaration cannot be read | `cargo_manifest_unsupported` |
 
 Only `Cargo.lock` is updated. For selection and validation, see [Rust updates](remediation-cargo-logic.md).
+
+## Ruby dependency files {#bundler-inputs}
+
+The mapped directory must contain `Gemfile` and `Gemfile.lock`.
+If the lockfile has no `RUBY VERSION` section, specify the version in `.ruby-version` in the same directory, in the form `3.4.13` or `ruby-3.4.13`.
+
+`Gemfile.lock` must contain `GEM`, `PLATFORMS`, `DEPENDENCIES`, and `BUNDLED WITH` sections.
+The sole source in `GEM` must be `https://rubygems.org/`.
+
+The table lists conditions that require manual handling of Ruby dependency files and the reason code recorded in the remediation plan.
+
+| Input requiring manual handling | Reason code |
+| --- | --- |
+| `gems.rb` or `gems.locked` is present | `unsupported_lockfile` |
+| The `GEM` source differs from `https://rubygems.org/` | `unsupported_source_settings` |
+| There is not exactly one `GEM` section, or a gem has multiple versions or sources | `unsupported_lockfile` |
+| A `CONTENT ADDRESSES` or `PLUGIN SOURCE` section is present | `unsupported_lockfile` |
+| `BUNDLED WITH` is older than 2.5.0 | `unsupported_lockfile` |
+| `RUBY VERSION` specifies another implementation such as JRuby, or neither file specifies a Ruby version | `unsupported_lockfile` |
+| More than 640 distinct gems come from rubygems.org | `unsupported_lockfile` |
+| The `Gemfile` or a related file contains the word `lockfile` or an unsupported form of `cooldown` | `unsupported_source_settings` |
+
+This text check covers files in the same directory whose names start with `Gemfile` (except `Gemfile.lock`) and files reached from them by following string literals in `eval_gemfile` calls.
+
+For handling of `GIT` and `PATH` sections and the supported `cooldown` syntax, see [Ruby worker settings](remediation-bundler-logic.md#bundler-worker-settings).
 
 ## Node.js version declarations {#node-declarations}
 

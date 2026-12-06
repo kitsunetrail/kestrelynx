@@ -32,6 +32,7 @@ The fields in `language_items[].update` are listed below.
 | `gradle` | object | [Gradle update records](#language-gradle-update). | omitted |
 | `cargo` | object | [Rust update records](#language-cargo-update). | omitted |
 | `cargo_dependents` | object | [Rust update records for runs that include dependents](#language-cargo-dependents). | omitted |
+| `bundler` | object | [Ruby update records](#language-bundler-update). | omitted |
 
 The following fields have additional notes.
 
@@ -90,6 +91,7 @@ The values of `id` are listed below.
 | `baseline` | Check of the dependency files before the update. |
 | `update` | Update of the dependency files. |
 | `update-<number>` | Rust operation for the second and subsequent crates, numbered from `update-2`. |
+| `update-2` | Ruby operation that resolves dependencies again without the added target version pins. |
 | `check` | Recheck of the dependency files after the update. |
 
 The values of `op` are listed below.
@@ -107,6 +109,8 @@ The values of `op` are listed below.
 | `gradle.update_locks` | Lockfile update for target packages by Gradle. |
 | `cargo.update` | Update of one crate to its target version with Cargo. |
 | `cargo.unlock` | One `cargo update` that unlocks one or more crates specified with `-p name@version`. |
+| `bundler.pin` | Update dependencies with target versions pinned. |
+| `bundler.relock` | Resolve dependencies again using the requirements without the added pins. |
 
 Do not treat `id` as a unique key within the array, because a stage may run again.
 See [Update methods by package manager](remediation-package-logic.md#manager-update-methods) for the scope of each operation.
@@ -176,7 +180,7 @@ The following fields have additional notes.
     - If an update is rejected during diff validation, lists may be recorded before truncation, so receivers must not assume a fixed maximum length of 100
 
 This diff compares lockfiles before and after the update for npm, pnpm, and uv, and installation reports before and after the update for pip.
-See the respective update records for Go, Maven, Gradle, and Rust changes.
+See the respective update records for Go, Maven, Gradle, Rust, and Ruby changes.
 
 ### Entries with changes only to dependency versions {#language-update-followed}
 
@@ -243,8 +247,9 @@ The fields in `language_items[].update.runtime` are listed below.
 | Field | Type | Meaning | When there is no value |
 | --- | --- | --- | --- |
 | `id` | string | Identifier of the selected runtime. | — |
-| `version` | string | Node.js, Python, Go, Gradle, or Rust version included in the runtime. | — |
+| `version` | string | Node.js, Python, Go, Gradle, Rust, or Ruby version included in the runtime. | — |
 | `pip` | string | pip version included in the Python image. | omitted |
+| `rubygems` | string | RubyGems version included in the Ruby work image. | omitted |
 | `image` | string | Work image reference pinned by repository name and image index digest. | omitted |
 | `platform` | string | Execution platform of the work image. | omitted |
 | `digest` | string | Image manifest digest for the execution platform. | omitted |
@@ -264,6 +269,7 @@ The formats of `id` values are listed below.
 | `golang<major>.<minor>` | Go series, such as `golang1.26`. |
 | `gradle<version>-jdk<JDK-major>` | Gradle and JDK combination, such as `gradle9.8.2-jdk17`. |
 | `rust<major>.<minor>` | Rust series, such as `rust1.100`. |
+| `ruby<major>.<minor>` | Ruby series, such as `ruby3.4`. |
 
 See [Supported runtimes](remediation-reference.md#supported-runtimes) for available series and Gradle/JDK combinations.
 
@@ -282,7 +288,7 @@ The values of `support` are listed below.
 | `maintenance` | Node.js maintenance period. |
 | `security` | Python security-fix period. |
 | `bugfix` | Python bug-fix period. |
-| `supported` | Go and Rust support period. |
+| `supported` | Go, Rust, and Ruby support period. |
 
 The values of `basis` are listed below.
 
@@ -377,6 +383,7 @@ The values of `name` are listed below.
 | `npm` | npm |
 | `pnpm` | pnpm |
 | `uv` | uv |
+| `bundler` | Bundler |
 
 The values of `source` are listed below.
 
@@ -392,6 +399,7 @@ The values of `format` are listed below.
 | --- | --- |
 | `npm-tgz` | Compressed archive in npm format. |
 | `wheel` | Distribution in Python wheel format. |
+| `gem` | RubyGems distribution. |
 
 The following fields have additional notes.
 
@@ -723,3 +731,15 @@ Each element of `runs[]` records the following details.
 | `outcome` | string | `updated` means updated to a version, `removed` means removed from the dependencies, `not_fixed` means still at the original version, `moved_to_vulnerable` means moved to a vulnerable version, and `removed_unbacked` means removal without supporting evidence. | omitted |
 | `path_problem` | boolean | `true` if a vulnerable version that remains is reachable through dependencies from a changed crate. | omitted |
 | `unseen_before` | boolean | `true` for a target assessed only for its result when the original scan lacked one or more target findings and the target does not count as fixed. | omitted |
+
+## Ruby update records {#language-bundler-update}
+
+`language_items[].update.bundler` describes `Gemfile.lock` changes that passed the [file structure, dependency, and index checks](remediation-bundler-logic.md#bundler-update-validation).
+The record remains if the subsequent Trivy check fails. Look for `language_items[].source_check.passed` set to `true` to confirm that the before-and-after scan check passed.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `targets` | array of objects | Name (`name`), original version (`from`), and updated version (`to`) of each target gem. | — |
+| `others` | array of objects | Other gems that changed version, were added (`from` omitted), or were removed (`to` omitted). | omitted |
+| `max_rubygems` | string | Highest RubyGems lower bound required by newly introduced distributions. | omitted |
+| `max_rubygems_op` | string | Comparison operator for that lower bound. | omitted |

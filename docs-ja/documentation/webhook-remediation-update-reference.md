@@ -32,6 +32,7 @@ title: Webhookの修正計画の更新の記録のフィールド
 | `gradle` | object | [Gradleの更新の記録](#language-gradle-update) | 省略 |
 | `cargo` | object | [Rustの更新の記録](#language-cargo-update) | 省略 |
 | `cargo_dependents` | object | [Rustの依存元も更新した回の記録](#language-cargo-dependents) | 省略 |
+| `bundler` | object | [Rubyの更新の記録](#language-bundler-update) | 省略 |
 
 次のフィールドには補足があります。
 
@@ -90,6 +91,7 @@ title: Webhookの修正計画の更新の記録のフィールド
 | `baseline` | 更新前の依存ファイルの確認 |
 | `update` | 依存ファイルの更新 |
 | `update-<番号>` | Rustで2つ目以降のcrateを更新する操作（`update-2`から順に付番） |
+| `update-2` | Rubyで目標版への固定を外して解き直す操作 |
 | `check` | 更新後の依存ファイルの再確認 |
 
 `op`の値は次のとおりです。
@@ -107,6 +109,8 @@ title: Webhookの修正計画の更新の記録のフィールド
 | `gradle.update_locks` | Gradleによる対象パッケージのlockfile更新 |
 | `cargo.update` | Cargoによる1つのcrateの目標版への更新 |
 | `cargo.unlock` | 複数指定できる`-p 名前@版`の固定を外す1回の`cargo update` |
+| `bundler.pin` | 目標版への固定を加えた依存の更新 |
+| `bundler.relock` | 固定を加えていない依存の要求での再解決 |
 
 同じ段階を再実行する場合があるため、`id`を配列内で一意なキーとして扱わないでください。
 各操作の範囲は[マネージャー別の更新処理](remediation-package-logic.md#manager-update-methods)を参照してください。
@@ -176,7 +180,7 @@ title: Webhookの修正計画の更新の記録のフィールド
     - 差分の検査途中で不採用になった場合は、切り詰める前の一覧が記録されることがあるため、受信側で100件を固定の最大長としない
 
 この差分は、npm・pnpm・uvでは更新前後のlockfile、pipでは更新前後のインストールレポートを対象とします。
-Go・Maven・Gradle・Rustの変更は、それぞれの更新の記録を参照してください。
+Go・Maven・Gradle・Rust・Rubyの変更は、それぞれの更新の記録を参照してください。
 
 ### 依存先の版だけが変わった項目 {#language-update-followed}
 
@@ -243,8 +247,9 @@ Aを更新する前と後の版は次のとおりです。
 | フィールド名 | 型 | 意味 | 値がないとき |
 | --- | --- | --- | --- |
 | `id` | string | 選定した実行環境の識別子 | — |
-| `version` | string | 実行環境に含まれるNode.js・Python・Go・Gradle・Rustの版 | — |
+| `version` | string | 実行環境に含まれるNode.js・Python・Go・Gradle・Rust・Rubyの版 | — |
 | `pip` | string | Pythonイメージに含まれるpipの版 | 省略 |
+| `rubygems` | string | 作業用のRubyイメージに含まれるRubyGemsの版 | 省略 |
 | `image` | string | リポジトリ名とイメージインデックスのdigestで固定した作業用イメージの参照 | 省略 |
 | `platform` | string | 作業用イメージの実行プラットフォーム | 省略 |
 | `digest` | string | 実行プラットフォームに対応するイメージマニフェストのdigest | 省略 |
@@ -264,6 +269,7 @@ Aを更新する前と後の版は次のとおりです。
 | `golang<メジャー版>.<マイナー版>` | `golang1.26`のようなGoの系列 |
 | `gradle<版>-jdk<JDKのメジャー版>` | `gradle9.8.2-jdk17`のようなGradleとJDKの組み合わせ |
 | `rust<メジャー版>.<マイナー版>` | `rust1.100`のようなRustの系列 |
+| `ruby<メジャー版>.<マイナー版>` | `ruby3.4`のようなRubyの系列 |
 
 使用できる系列とGradle・JDKの組み合わせは[対応する実行環境](remediation-reference.md#supported-runtimes)を参照してください。
 
@@ -282,7 +288,7 @@ Aを更新する前と後の版は次のとおりです。
 | `maintenance` | Node.jsの保守期間 |
 | `security` | Pythonのセキュリティ修正期間 |
 | `bugfix` | Pythonのバグ修正期間 |
-| `supported` | Go・Rustのサポート期間 |
+| `supported` | Go・Rust・Rubyのサポート期間 |
 
 `basis`の値は次のとおりです。
 
@@ -377,6 +383,7 @@ Aを更新する前と後の版は次のとおりです。
 | `npm` | npm |
 | `pnpm` | pnpm |
 | `uv` | uv |
+| `bundler` | Bundler |
 
 `source`の値は次のとおりです。
 
@@ -392,6 +399,7 @@ Aを更新する前と後の版は次のとおりです。
 | --- | --- |
 | `npm-tgz` | npm形式の圧縮アーカイブ |
 | `wheel` | Pythonのwheel形式の配布物 |
+| `gem` | RubyGemsの配布物 |
 
 次のフィールドには補足があります。
 
@@ -723,3 +731,15 @@ lockfileからパッケージがなくなる更新は採用しないため、生
 | `outcome` | string | `updated`は版へ更新、`removed`は依存から外れた、`not_fixed`は元の版のまま、`moved_to_vulnerable`は脆弱な版へ移動、`removed_unbacked`は裏付けのない消失 | 省略 |
 | `path_problem` | boolean | 変わったcrateから残る脆弱な版へ依存をたどれる場合は`true` | 省略 |
 | `unseen_before` | boolean | 判定だけを行った対象で、更新前の検査で対象の所見がそろわず、修正に数えない場合は`true` | 省略 |
+
+## Rubyの更新の記録 {#language-bundler-update}
+
+`language_items[].update.bundler`は、[ファイルの構造、依存の要求、索引との照合](remediation-bundler-logic.md#bundler-update-validation)を通った`Gemfile.lock`の差分を表します。
+この記録はその後のTrivy検査が失敗しても残ります。更新前後のスキャンを使った検査に合格したかは、`language_items[].source_check.passed`が`true`かどうかで確認します。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `targets` | objectの配列 | 更新を指定したgemの名前（`name`）、元の版（`from`）、更新後の版（`to`） | — |
+| `others` | objectの配列 | 対象以外で版が変わったgem、追加（`from`を省略）・削除（`to`を省略）されたgem | 省略 |
+| `max_rubygems` | string | 新しく入った配布物が要求するRubyGemsの下限のうち最も高い版 | 省略 |
+| `max_rubygems_op` | string | その下限の比較演算子 | 省略 |

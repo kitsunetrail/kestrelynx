@@ -56,6 +56,7 @@ Slackには、`starlette`を上げられない原因と、`fastapi`の公開版�
 | `版は親 pom の … が決めている`・`版は BOM の … が決めている`・`版は Spring Boot … の BOM が決めている` | Maven・Gradle | [版を決める親pom・BOMが原因の場合](#fix-hints-version-source) |
 | `依存元の … が … を使っている`・`… で … を直接指定している` | Maven・Gradle | [依存元が原因の場合](#fix-hints-held-by) |
 | `脆弱性情報では、tokio 1.18.0 は 1 系の新しい版に上げても直らない（修正版は 2.0.1）` | Rust | [Rustの場合](#fix-hints-cargo) |
+| `今の系で、自動更新の条件を満たす修正版が見つからない` | Ruby | [Rubyの場合](#fix-hints-bundler) |
 | `原因は確かめられなかった` | すべて | [PRに入らなかったパッケージ](remediation-update-results.md#partial-pull-requests) |
 
 ## npm・pnpm・uv・pipの場合 {#fix-hints-dependents}
@@ -366,6 +367,20 @@ KestreLynxは、「別のメジャー版にしかない」と表示した修正�
 書き換えた要求の変更前後の値と結果コード（`fixed`・`gone`・`not_fixed`）は[Webhookの試行結果](webhook-remediation-language-reference.md#language-cargo-trial)だけに記録します。
 
 修正計画の行に試行結果を加える条件は、[ほかの系にしか修正版がないcrateの試行](remediation-cargo-logic.md#cargo-other-series-trials)を参照してください。
+
+## Rubyの場合 {#fix-hints-bundler}
+
+依存ファイル内の位置を記録できたgemの手動対応行には、`bundle update --conservative rexml`のようにgem名を指定するコマンドを表示します。
+同じ名前と版が`GIT`・`PATH`節にある場合は位置を記録しないため、コマンドは表示されません。
+
+次の表は、Rubyの更新を進められないときの通知例と、それぞれの表示で確認する点です。
+
+| 表示 | 確認すること |
+| --- | --- |
+| 今の系で、自動更新の条件を満たす修正版が見つからない | [候補の検査](remediation-bundler-logic.md#bundler-target-versions)を通った別の系の版へ移れるか |
+| Ruby 本体に同梱の gem で、Gemfile.lock の更新では直らない | [Ruby本体側のgemの対処](remediation-bundler-logic.md#bundler-package-selection) |
+| gem の置き場所から、Gemfile.lock で管理する gem か分からない | イメージ内のgemspecの場所と導入元 |
+| 更新で入る版の公開から、Gemfile の cooldown の 14 日が経っていない | 指定した14日が経過する再試行日時 |
 
 ## 案内で確かめていないこと {#fix-hints-scope}
 

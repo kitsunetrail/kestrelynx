@@ -72,6 +72,11 @@ If the [vulnerability data identifies a common fix or a fix for each vulnerabili
 The trial selects direct dependency releases with the required features from the crates.io index, resolves dependencies again in a work container, and checks every version of the target name with Trivy.
 When the trial yields a result, the notification shows it on the line below the fixed-version hint. Otherwise, it shows only the fixed-version hint. See [Trial procedure and limits](remediation-cargo-logic.md#cargo-other-series-trials).
 
+### Ruby
+
+If scans of lockfiles containing only the target gem find a qualifying version only in a newer series, KestreLynx reports `gem_fix_in_other_series`.
+The notification shows the [reason for manual handling and a command naming the gem in the lockfile](remediation-fix-hints.md#fix-hints-bundler).
+
 ## Releases and requirements checked for npm, pnpm, uv, and pip {#fix-hints-dependent-lookup}
 
 KestreLynx checks stable releases of the dependent at or above its current version. A stable release is a published version other than a prerelease such as a beta.

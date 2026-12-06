@@ -351,8 +351,21 @@ For images with a dependency-file mapping, the following lines describe language
 | `Action: updating pnpm-lock.yaml cannot fix it (the dependency files do not list the package at the running version)` | Updating the dependency files does not reach this package | Review the reason in parentheses |
 
 - When PR creation is disabled, the parenthetical text is omitted from candidate lines
-- The filename in the line is `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `requirements.txt`, `go.mod`, `pom.xml`, `gradle.lockfile`, or `Cargo.lock`, depending on the mapped package manager
+- The filename in the line is `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `requirements.txt`, `go.mod`, `pom.xml`, `gradle.lockfile`, `Cargo.lock`, or `Gemfile.lock`, depending on the mapped package manager
 - See [Update and PR processing reason codes](remediation-update-reason-codes.md) for the list of reasons shown in parentheses
+
+#### Gems outside the application {#action-gems-outside-app}
+
+KestreLynx [classifies gems in the running image by location](remediation-bundler-logic.md#bundler-package-selection) as application gems, gems bundled with Ruby, or gems whose location it cannot identify, and fixes only application gems by updating `Gemfile.lock`.
+
+The table shows an example `Action:` line and what to do for each combination of gem locations.
+
+| Gems on the card | Example | What to do |
+| --- | --- | --- |
+| Only a gem bundled with Ruby | `Action: updating Gemfile.lock cannot fix it (the gem is one Ruby itself bundles, which Gemfile.lock does not update)` | Upgrade to a Ruby release that includes the fixed gem |
+| A gem with the same name and version in both the application and Ruby itself | `Action: updated to 3.4.2 in Pull Request #12 (the copy Ruby itself bundles stays (the gem is one Ruby itself bundles, which Gemfile.lock does not update))` | Merge the PR and upgrade to a Ruby release that includes the fixed gem |
+| A gem with the same name and version in both the application and an unidentified location | `Action: updated to 3.4.2 in Pull Request #12 (whether this pull request fixes the copy found in another place cannot be told (where the gem is installed does not tell whether Gemfile.lock manages it))` | Merge the PR and check the gemspec path in the image and where the gem came from |
+| Only a gem whose location could not be identified | `Action: it could not be fixed automatically through Gemfile.lock (where the gem is installed does not tell whether Gemfile.lock manages it)` | Check the gemspec path in the image and where the gem came from |
 
 #### Global node_modules {#action-global-node-modules}
 
@@ -424,6 +437,7 @@ The following table lists the bracketed labels and what they identify.
 | `[jar]` | Package included in a Java JAR file |
 | `[rustbinary]` | Package in a Rust binary built with cargo-auditable |
 | `[cargo]` | Rust package detected in a Cargo dependency file or similar input |
+| `[gemspec]` | Installed Ruby gem |
 | `[node-runtime]` | Findings for the Node.js runtime itself |
 | `[python-runtime]` | Findings for the Python runtime itself |
 | `[java-runtime]` | Findings for the Java runtime itself |

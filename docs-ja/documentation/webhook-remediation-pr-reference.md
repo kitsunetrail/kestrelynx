@@ -204,6 +204,7 @@ PRを識別するときは、`repo`と`number`を組み合わせます。
 | Maven | ルートの`pom.xml` |
 | Gradle | `gradle.lockfile` |
 | Rust | `Cargo.lock` |
+| Ruby | `Gemfile.lock` |
 
 言語パッケージのPRでは、`path`以外の依存ファイルも変更する場合があります。
 
@@ -368,6 +369,7 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 | `maven` | Maven |
 | `gradle` | Gradle |
 | `cargo` | RustのCargo |
+| `bundler` | RubyのBundler |
 
 `root`がリポジトリのルートを指す場合は、`.`です。
 対応する依存ファイルの形式は、[対応する入力形式](remediation-reference.md#supported-inputs)を参照してください。
@@ -476,7 +478,20 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 ### PRの更新から除外したパッケージ {#pr-language-remaining-fields}
 
 `pull_requests[].language.remaining[]`の1要素は、PRで修正しないパッケージ1つを表します。
-Rustでは、`cargo_fix_in_other_series`で手動対応のまま残ったcrateのうち、`Cargo.lock`でプロジェクト内のどのパッケージもその稼働版を直接使っておらず、案内に対象脆弱性に共通する修正版か脆弱性ごとの修正版があるものも含みます。
+
+要素が表すパッケージは、`planned`の値で次の2種類に分かれます。
+
+| `planned` | 要素が表すパッケージ |
+| --- | --- |
+| 省略 | 更新の対象にしたが、PRの更新には入らなかったパッケージ（全言語共通） |
+| `true` | 更新の対象に入れず、手動対応のままPRに記録したパッケージ（RustとRubyのみ） |
+
+`planned`が`true`になるのは、各言語の次のパッケージです。
+
+| 言語 | パッケージ |
+| --- | --- |
+| Rust | `cargo_fix_in_other_series`で手動対応のまま残り、[ほかの系にしか修正版がないcrateの試行](remediation-cargo-logic.md#cargo-other-series-trials)の対象になるcrate |
+| Ruby | `Gemfile.lock`と照合できたが、[目標版](remediation-bundler-logic.md#bundler-target-versions)を選べず手動対応になったgem |
 
 フィールドは次のとおりです。
 
@@ -489,7 +504,7 @@ Rustでは、`cargo_fix_in_other_series`で手動対応のまま残ったcrate�
 | `target` | string | 予定していた更新先の下限の版 | `""` |
 | `reason` | string | 更新から除外した[理由コード](remediation-reason-codes.md#reason-codes) | — |
 | `detail` | string | 除外理由を補足する説明文 | 省略 |
-| `planned` | boolean | 上記の条件でRustの計画時の手動対応を引き継いだ場合は`true` | 省略 |
+| `planned` | boolean | 手動対応のままPRに記録したパッケージの場合は`true` | 省略 |
 | `cargo_holds` | objectの配列 | 修正版への更新を止めた[依存元の版と要求](webhook-remediation-language-reference.md#language-cargo-holds) | 省略 |
 | `maven_bom` | object | 更新先の下限に届く[BOMの情報](#pr-language-bom-fields) | 省略 |
 
@@ -499,8 +514,7 @@ Rustでは、`cargo_fix_in_other_series`で手動対応のまま残ったcrate�
 `global_node_modules`を理由とするパッケージは、この補完の対象外です。
 `language_items[].update_executed`と`language_items[].post_update_check_executed`が`false`でも補完します。
 
-Rustで`planned`が`true`なら、計画の手動対応と`fix_hint`を保ち、`left_out`を付けず、不足する`detail`だけを補います。
-それ以外の補完先と値は次のとおりです。
+`planned`が省略の要素では、次のフィールドに値を補います。
 
 | フィールド | 入る値 |
 | --- | --- |
@@ -510,6 +524,13 @@ Rustで`planned`が`true`なら、計画の手動対応と`fix_hint`を保ち、
 | `language_items[].packages[].detail` | 補足がある場合にその説明文 |
 | `language_items[].packages[].maven_bom` | 該当するBOM情報がある場合にその情報 |
 | `language_items[].packages[].cargo_holds` | 該当する依存元の指定がある場合にその一覧 |
+
+`planned`が`true`の要素では、補完先に`left_out`を付けず、言語に応じて次のように補います。
+
+| 言語 | 補う内容 |
+| --- | --- |
+| Rust | 計画の手動対応と`fix_hint`を保ち、不足する`detail`だけを補う |
+| Ruby | `action`を`manual`にし、`reason`と`detail`をPRの記録から引き継ぐ |
 
 部分的な更新の読み方は、[部分PR](remediation-update-results.md#partial-pull-requests)を参照してください。
 

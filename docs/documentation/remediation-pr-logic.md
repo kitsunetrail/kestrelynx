@@ -145,7 +145,7 @@ Their contents are as follows.
 | `plan.json` | Latest plan, source locations, scans used for comparison, and validation results from executed dependency updates (excluding results after PR processing) |
 | `delivered.json` | Information separately identifying the delivered plan and the content displayed in Slack and email |
 | `prs.json` | PR identity, state, creation attempts, suppression of repeated proposals, and GitHub operation records |
-| `tools` | Cache of fetched and verified npm, pnpm, and uv tools |
+| `tools` | Cache of fetched and verified npm, pnpm, uv, and Bundler tools |
 
 For re-resolution through dependent packages, `prs.json` also stores the following records.
 

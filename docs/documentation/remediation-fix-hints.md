@@ -56,6 +56,7 @@ Use the wording in your “Needs a decision” line and the package manager you 
 | `the version is decided by the parent pom …`, `the version is decided by the BOM …`, or `the version is decided by the BOM of Spring Boot …` | Maven and Gradle | [When a parent pom or BOM decides the version](#fix-hints-version-source) |
 | `the dependent … uses …` or `… declares … directly` | Maven and Gradle | [Dependent package blockers](#fix-hints-held-by) |
 | `per the vulnerability data, newer versions in the 1 series do not fix tokio 1.18.0 (fixed version: 2.0.1)` | Rust | [Rust](#fix-hints-cargo) |
+| `no fix in the series in use meets the conditions of the automatic update` | Ruby | [Ruby](#fix-hints-bundler) |
 | `the cause could not be determined` | All | [Packages left out of a PR](remediation-update-results.md#partial-pull-requests) |
 
 ## npm, pnpm, uv, and pip {#fix-hints-dependents}
@@ -366,6 +367,20 @@ KestreLynx omits the trial result line if a limit on attempts or time prevents c
 Only the [webhook trial result](webhook-remediation-language-reference.md#language-cargo-trial) records the old and new requirements and the outcome code (`fixed`, `gone`, or `not_fixed`).
 
 See [Trials for crates with fixes only in other series](remediation-cargo-logic.md#cargo-other-series-trials) for when trial results appear in the remediation plan lines.
+
+## Ruby {#fix-hints-bundler}
+
+A manual-handling row shows a command such as `bundle update --conservative rexml` when KestreLynx recorded the gem’s location in the dependency file.
+If the matching name and version are in a `GIT` or `PATH` section, KestreLynx records no location and the row has no command.
+
+The following examples pair messages about a blocked Ruby update with what to check for each one.
+
+| Display | What to check |
+| --- | --- |
+| no fix in the series in use meets the conditions of the automatic update | Whether you can move to a version in another series that passed the [candidate scans](remediation-bundler-logic.md#bundler-target-versions) |
+| the gem is one Ruby itself bundles, which Gemfile.lock does not update | [Handling gems bundled with Ruby](remediation-bundler-logic.md#bundler-package-selection) |
+| where the gem is installed does not tell whether Gemfile.lock manages it | The gemspec path in the image and where the gem came from |
+| a version the update brings in was published less than 14 days ago, the cooldown the Gemfile sets | The retry time when the specified 14 days have elapsed |
 
 ## What the hints do not check {#fix-hints-scope}
 

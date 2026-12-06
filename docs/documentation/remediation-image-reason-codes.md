@@ -305,6 +305,8 @@ These codes describe matching installed versions against dependency files and ch
 | `not_found_in_source` | The dependency files do not list the package at its installed version | [Source verification](remediation-logic.md#source-verification) |
 | `global_node_modules` | The package is in global `node_modules` and cannot be fixed by updating dependency files | [Source verification](remediation-logic.md#source-verification) |
 | `non_registry_source` | The package is installed under an alias, or it cannot be confirmed to come from the default registry | — |
+| `ruby_bundled_gem` | The gem is bundled with Ruby and remains after a `Gemfile.lock` update | [Ruby candidate selection](remediation-bundler-logic.md#bundler-package-selection) |
+| `gem_location_unknown` | The gemspec path does not identify the gem as an application gem | [Ruby candidate selection](remediation-bundler-logic.md#bundler-package-selection) |
 | `sdist_only` | The package has only a source distribution | — |
 | `forced_by_override` | An override pins the package version | — |
 | `marker_not_evaluated` | The dependency's environment marker has not been evaluated | — |

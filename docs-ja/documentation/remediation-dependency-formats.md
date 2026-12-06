@@ -21,6 +21,7 @@ title: 依存ファイルと版宣言の対応形式
 | Gradleのビルド設定 | `build.gradle`・`build.gradle.kts`・settings・catalog | [ビルドスクリプトの書き方](#gradle-build-forms) |
 | Gradleのプラグイン | ビルドスクリプト・settingsのプラグイン宣言 | [プラグインの許可](#gradle-plugins) |
 | Rust | `Cargo.toml`・`Cargo.lock` | [Rustの依存ファイル](#cargo-inputs) |
+| Ruby | `Gemfile`・`Gemfile.lock` | [Rubyの依存ファイル](#bundler-inputs) |
 | Node.js | `.nvmrc`・`.node-version`・`package.json` | [Node.jsの版宣言](#node-declarations) |
 | Python | `.python-version`・`requires-python` | [Pythonの版宣言](#python-declarations) |
 | パッケージマネージャーの版 | `packageManager`・`tool.uv.required-version` | [ツールの版宣言](#tool-declarations) |
@@ -478,6 +479,30 @@ Gradleの更新には作業用コンテナ・Podを使い、ビルドスクリ�
 | `[dev_dependencies]`・`[build_dependencies]`など古い表記や、読み取れない依存宣言がある | `cargo_manifest_unsupported` |
 
 更新するのは`Cargo.lock`だけです。選定と検査は[Rustの更新](remediation-cargo-logic.md)を参照してください。
+
+## Rubyの依存ファイル {#bundler-inputs}
+
+対応付けたディレクトリに`Gemfile`と`Gemfile.lock`が必要です。
+`Gemfile.lock`に`RUBY VERSION`がない場合は、同じディレクトリの`.ruby-version`に`3.4.13`や`ruby-3.4.13`の形で版を指定します。
+
+`Gemfile.lock`には`GEM`・`PLATFORMS`・`DEPENDENCIES`・`BUNDLED WITH`の各節が必要です。`GEM`節の取得元は`https://rubygems.org/`の1つだけです。
+
+次の表は、Rubyの依存ファイルを手動対応にする条件と、修正計画に記録する理由コードです。
+
+| 手動対応になる入力 | 理由コード |
+| --- | --- |
+| `gems.rb`または`gems.locked`がある | `unsupported_lockfile` |
+| `GEM`節の取得元が`https://rubygems.org/`以外 | `unsupported_source_settings` |
+| `GEM`節がちょうど1つでないか、同じgemに複数の版や取得元がある | `unsupported_lockfile` |
+| `CONTENT ADDRESSES`節または`PLUGIN SOURCE`節がある | `unsupported_lockfile` |
+| `BUNDLED WITH`が2.5.0より古い | `unsupported_lockfile` |
+| `RUBY VERSION`がjrubyなど別の実装を指定するか、どちらのファイルにもRubyの版がない | `unsupported_lockfile` |
+| rubygems.orgのgemが640種類を超える | `unsupported_lockfile` |
+| `Gemfile`またはその関連ファイルに`lockfile`の語か、対応する書き方以外の`cooldown`がある | `unsupported_source_settings` |
+
+この文字列の検査対象は、同じディレクトリの名前が`Gemfile`で始まるファイル（`Gemfile.lock`を除く）と、そこから`eval_gemfile`の文字列リテラルをたどった先のファイルです。
+
+`GIT`・`PATH`節を含む場合の扱いと`cooldown`の書き方は、[Rubyの実行設定](remediation-bundler-logic.md#bundler-worker-settings)を参照してください。
 
 ## Node.jsの版宣言 {#node-declarations}
 

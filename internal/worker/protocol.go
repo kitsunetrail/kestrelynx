@@ -10,7 +10,7 @@ package worker
 // ProtocolVersion is the version of the job and result formats. The program
 // that runs in the container is shipped with the main process that starts it,
 // built from the same source, and checks the version of every job and result.
-const ProtocolVersion = 5
+const ProtocolVersion = 6
 
 // Paths inside the work container. The program only reads /work.
 const (
@@ -70,6 +70,10 @@ const (
 	// job's tool, run by the ruby of the image the job runs in. The Gemfile it
 	// reads is one the main process wrote, never the project's.
 	ManagerBundler Manager = "bundler"
+	// ManagerComposer updates composer.lock with the Composer of the image the
+	// job runs in. The composer.json it reads is one the main process wrote,
+	// never the project's.
+	ManagerComposer Manager = "composer"
 )
 
 // Op is one fixed operation. The program turns it into a command line itself;
@@ -112,6 +116,9 @@ const (
 	// Gemfile.lock back as they were. It rewrites Gemfile.lock and nothing
 	// else.
 	OpBundlerRelock Op = "bundler.relock"
+	// OpComposerUpdate is one composer update of the packages of the step,
+	// each at an exact version. It rewrites composer.lock and nothing else.
+	OpComposerUpdate Op = "composer.update"
 )
 
 // PipReportName is the file pip.dry_run writes its install report to, in the
@@ -154,6 +161,8 @@ const (
 	MaxBundlerInputs = 128
 	// MaxBundlerPin is the most gems one bundler.pin step names.
 	MaxBundlerPin = 64
+	// MaxComposerUpdate is the most packages one composer.update step names.
+	MaxComposerUpdate = 64
 	// MaxInputPathBytes bounds a path in the archive of the input, which
 	// starts with the directory of the inputs.
 	MaxInputPathBytes  = 256
@@ -230,6 +239,14 @@ type Runtime struct {
 	// the image has none (Ruby only).
 	RubyGems    string `json:"rubygems,omitempty"`
 	GemrcSHA256 string `json:"gemrc_sha256,omitempty"`
+	// PHP is the version of the PHP of a Composer image, ComposerPluginAPI the
+	// plugin API version of its Composer (the one it writes as
+	// plugin-api-version in a lock, not the version of Composer) and
+	// ComposerRuntimeAPI its runtime API version (Composer only). Version is
+	// the version of Composer.
+	PHP                string `json:"php,omitempty"`
+	ComposerPluginAPI  string `json:"composer_plugin_api,omitempty"`
+	ComposerRuntimeAPI string `json:"composer_runtime_api,omitempty"`
 }
 
 // Job is /work/job.json.
@@ -260,11 +277,14 @@ type Job struct {
 	StepTimeoutSeconds int `json:"step_timeout_seconds,omitempty"`
 }
 
-// Roles of the input files of a Cargo job.
+// Roles of the input files of a Cargo or Composer job. A Bundler job's
+// Gemfile.lock has RoleLockfile too.
 const (
-	// RoleLockfile is Cargo.lock at the root, the one file a step changes.
+	// RoleLockfile is the lockfile at the root, the one file a step changes:
+	// Cargo.lock, Gemfile.lock or composer.lock.
 	RoleLockfile = "lockfile"
-	// RoleManifest is a Cargo.toml, at the root or of a workspace member.
+	// RoleManifest is a Cargo.toml, at the root or of a workspace member, or the
+	// composer.json of a Composer job.
 	RoleManifest = "manifest"
 	// RoleEmpty is a file of no content that stands for a build target (a
 	// manifest without one is not read).
@@ -297,7 +317,7 @@ type Input struct {
 	Path   string `json:"path"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256"`
-	// Role says what the file is to a Cargo or Bundler job (the Role
+	// Role says what the file is to a Cargo, Bundler or Composer job (the Role
 	// constants) and is empty for the other managers.
 	Role string `json:"role,omitempty"`
 }
@@ -315,7 +335,8 @@ type Step struct {
 	// the one crate of cargo.update, with the version it has and the one it
 	// moves to, and the crates of cargo.unlock, each with the version it has,
 	// and the gems of bundler.pin, each with the version it has (From) and the
-	// one it is pinned to (Version).
+	// one it is pinned to (Version), and the packages of composer.update, each
+	// with the exact version it moves to (From and AtLeast stay empty).
 	Packages []Package `json:"packages,omitempty"`
 	// RequireHashes and Target are for pip.dry_run.
 	RequireHashes bool    `json:"require_hashes,omitempty"`

@@ -69,8 +69,8 @@ func checkDefaultManagers(t *testing.T) {
 			managers = []toolfetch.Manager{toolfetch.ManagerNpm, toolfetch.ManagerPnpm}
 		case worker.KindPython:
 			managers = []toolfetch.Manager{toolfetch.ManagerUv}
-		case worker.KindGolang, worker.KindGradle, worker.KindRust:
-			// The go command, gradle and cargo come with the image.
+		case worker.KindGolang, worker.KindGradle, worker.KindRust, worker.KindComposer:
+			// The go command, gradle, cargo and Composer come with the image.
 		case worker.KindRuby:
 			// Bundler is the release that wrote Gemfile.lock, so it has no default.
 		default:

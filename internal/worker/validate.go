@@ -25,6 +25,8 @@ var inputNames = map[Manager][]string{
 	// ValidBundlerInputPath); these three are the ones every job has, at the
 	// root.
 	ManagerBundler: {"Gemfile.lock", "Gemfile", "Gemfile.pin"},
+	// A Composer job carries exactly these two files.
+	ManagerComposer: {ComposerLockName, ComposerManifestName},
 }
 
 // optionalInputNames are the files a job may carry besides the required ones.
@@ -66,6 +68,7 @@ var opManager = map[Op]Manager{
 	OpCargoUnlock:       ManagerCargo,
 	OpBundlerPin:        ManagerBundler,
 	OpBundlerRelock:     ManagerBundler,
+	OpComposerUpdate:    ManagerComposer,
 }
 
 // RequiredInputNames returns the file names a job for m must carry.
@@ -92,7 +95,7 @@ func InputNames(m Manager) []string {
 //
 // A Cargo or Bundler job names its inputs at paths of its own, so the names
 // here are only the files every job has; Job.Validate accepts any declared
-// input as an output of such a job.
+// input as an output of such a job. A Composer job returns both of its inputs.
 func OutputNames(m Manager) []string {
 	out := RequiredInputNames(m)
 	switch m {
@@ -257,7 +260,7 @@ func (j *Job) Validate() error {
 		return fmt.Errorf("no outputs")
 	}
 	allowed := OutputNames(j.Manager)
-	if j.Manager == ManagerCargo || j.Manager == ManagerBundler {
+	if j.Manager == ManagerCargo || j.Manager == ManagerBundler || j.Manager == ManagerComposer {
 		allowed = nil
 		for _, in := range j.Inputs {
 			allowed = append(allowed, in.Path)
@@ -273,8 +276,16 @@ func (j *Job) Validate() error {
 		}
 		outSeen[o] = true
 	}
-	if j.Manager == ManagerCargo || j.Manager == ManagerBundler {
+	if j.Manager == ManagerCargo || j.Manager == ManagerBundler || j.Manager == ManagerComposer {
 		if err := j.validateResultFits(); err != nil {
+			return err
+		}
+	}
+	if j.Manager == ManagerComposer {
+		if err := j.validateComposerSteps(); err != nil {
+			return err
+		}
+		if err := j.validateComposerOutputs(); err != nil {
 			return err
 		}
 	}
@@ -327,6 +338,9 @@ func (j *Job) validateRuntime() error {
 	if spec.Kind != KindRuby && (j.Runtime.RubyGems != "" || j.Runtime.GemrcSHA256 != "") {
 		return fmt.Errorf("a %s runtime has no RubyGems version or gemrc", spec.Kind)
 	}
+	if spec.Kind != KindComposer && (j.Runtime.PHP != "" || j.Runtime.ComposerPluginAPI != "" || j.Runtime.ComposerRuntimeAPI != "") {
+		return fmt.Errorf("a %s runtime has no PHP version or Composer API versions", spec.Kind)
+	}
 	if spec.Kind == KindGradle {
 		// The runtime is one version of Gradle on one JDK, so the job names
 		// exactly the version of its row.
@@ -350,6 +364,18 @@ func (j *Job) validateRuntime() error {
 		}
 		return nil
 	}
+	if spec.Kind == KindComposer {
+		if j.Runtime.Pip != "" {
+			return fmt.Errorf("a %s runtime has no pip", spec.Kind)
+		}
+		if !ValidPHPVersion(j.Runtime.PHP) {
+			return fmt.Errorf("invalid PHP version %q", j.Runtime.PHP)
+		}
+		if !ValidComposerAPIVersion(j.Runtime.ComposerPluginAPI) || !ValidComposerAPIVersion(j.Runtime.ComposerRuntimeAPI) {
+			return fmt.Errorf("invalid Composer plugin API version %q or runtime API version %q", j.Runtime.ComposerPluginAPI, j.Runtime.ComposerRuntimeAPI)
+		}
+		return nil
+	}
 	if spec.Kind == KindPython {
 		if j.Manager == ManagerPip && !ValidPythonVersion(j.Runtime.Pip) {
 			return fmt.Errorf("a pip job needs the version of pip")
@@ -364,9 +390,10 @@ func (j *Job) validateRuntime() error {
 }
 
 // RunsFromImage reports whether the manager is the one the runtime image
-// carries, so that a job for it brings no tool: pip, the go command, gradle and cargo.
+// carries, so that a job for it brings no tool: pip, the go command, gradle,
+// cargo and Composer.
 func RunsFromImage(m Manager) bool {
-	return m == ManagerPip || m == ManagerGo || m == ManagerGradle || m == ManagerCargo
+	return m == ManagerPip || m == ManagerGo || m == ManagerGradle || m == ManagerCargo || m == ManagerComposer
 }
 
 // validateTool requires the tool a manager needs, and none for pip and go, with
@@ -446,6 +473,8 @@ func (j *Job) validateInputs() error {
 		return j.validateCargoInputs()
 	case ManagerBundler:
 		return j.validateBundlerInputs()
+	case ManagerComposer:
+		return j.validateComposerInputs()
 	}
 	if len(j.Inputs) > MaxInputs {
 		return fmt.Errorf("%d inputs exceed %d", len(j.Inputs), MaxInputs)
@@ -458,7 +487,7 @@ func (j *Job) validateInputs() error {
 			return fmt.Errorf("input %q is not an input of %s", in.Path, j.Manager)
 		}
 		if in.Role != "" {
-			return fmt.Errorf("input %q has a role, which only a %s or %s job uses", in.Path, ManagerCargo, ManagerBundler)
+			return fmt.Errorf("input %q has a role, which only a %s, %s or %s job uses", in.Path, ManagerCargo, ManagerBundler, ManagerComposer)
 		}
 		if seen[in.Path] {
 			return fmt.Errorf("duplicate input %q", in.Path)
@@ -574,7 +603,7 @@ func (s *Step) Validate(m Manager) error {
 	if len(s.Packages) > MaxPackages {
 		return fmt.Errorf("%d packages exceed %d", len(s.Packages), MaxPackages)
 	}
-	needPkgs := s.Op == OpUvUpgrade || s.Op == OpUvUpgradeChain || s.Op == OpGoGet || s.Op == OpGradleUpdateLocks || s.Op == OpCargoUpdate || s.Op == OpCargoUnlock || s.Op == OpBundlerPin
+	needPkgs := s.Op == OpUvUpgrade || s.Op == OpUvUpgradeChain || s.Op == OpGoGet || s.Op == OpGradleUpdateLocks || s.Op == OpCargoUpdate || s.Op == OpCargoUnlock || s.Op == OpBundlerPin || s.Op == OpComposerUpdate
 	if needPkgs != (len(s.Packages) > 0) {
 		if needPkgs {
 			return fmt.Errorf("%s needs packages", s.Op)
@@ -606,6 +635,14 @@ func (s *Step) Validate(m Manager) error {
 	if s.Op == OpBundlerPin && len(s.Packages) > MaxBundlerPin {
 		return fmt.Errorf("%s takes at most %d gems, not %d", s.Op, MaxBundlerPin, len(s.Packages))
 	}
+	if s.Op == OpComposerUpdate {
+		if len(s.Packages) > MaxComposerUpdate {
+			return fmt.Errorf("%s takes at most %d packages, not %d", s.Op, MaxComposerUpdate, len(s.Packages))
+		}
+		if s.Scratch {
+			return fmt.Errorf("%s changes the working tree and is not a scratch step", s.Op)
+		}
+	}
 	if (s.RequireHashes || s.Target != nil) && s.Op != OpPipDryRun {
 		return fmt.Errorf("require_hashes and target are only for %s", OpPipDryRun)
 	}
@@ -632,7 +669,7 @@ func (s *Step) Validate(m Manager) error {
 }
 
 // validatePackage checks a package of a uv.upgrade, uv.upgrade_chain, go.get,
-// gradle.update_locks, cargo.update, cargo.unlock or bundler.pin step. For gradle.update_locks it is a group:artifact name
+// gradle.update_locks, cargo.update, cargo.unlock, bundler.pin or composer.update step. For gradle.update_locks it is a group:artifact name
 // alone. For go.get it is a module path and an exact version. For uv it is a
 // Python project name and normalized versions. uv.upgrade needs a version and
 // takes no lowest version; uv.upgrade_chain takes a version, a lowest version
@@ -652,6 +689,9 @@ func validatePackage(op Op, p Package) error {
 	}
 	if op == OpBundlerPin {
 		return validateBundlerPackage(p)
+	}
+	if op == OpComposerUpdate {
+		return validateComposerPackage(p)
 	}
 	if op == OpGradleUpdateLocks {
 		if !ValidGradleDependency(p.Name) {

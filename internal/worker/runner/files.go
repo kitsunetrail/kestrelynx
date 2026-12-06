@@ -228,6 +228,10 @@ func changedSettings(tree string, job *worker.Job) (string, error) {
 		// A Bundler job returns every input it names, but Bundler may rewrite
 		// the lockfile alone; any other changed input is refused here.
 		outputs = []string{bundlerLockName}
+	case worker.ManagerComposer:
+		// A Composer job returns both its inputs, but composer update may
+		// rewrite the lockfile alone; a changed composer.json is refused here.
+		outputs = []string{worker.ComposerLockName}
 	}
 	for _, in := range job.Inputs {
 		if contains(outputs, in.Path) {

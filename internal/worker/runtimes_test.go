@@ -71,6 +71,14 @@ func TestRuntimeTableIsConsistent(t *testing.T) {
 				!ValidRubyGemsVersion(r.RubyGems) || (r.GemrcSHA256 != "" && !ValidSHA256(r.GemrcSHA256)) {
 				t.Errorf("%s: %+v", r.ID, r)
 			}
+		case KindComposer:
+			if r.VersionEnv() != "COMPOSER_VERSION" || r.Interpreter() != ComposerPHPPath || r.InterpreterName() != "php" || r.Pip != "" ||
+				r.Image != "composer" || r.Label() != "Composer "+r.Series || r.Tag != r.Series || r.ExactTag != r.Version ||
+				r.EOL != "" || r.Support != "" || r.EndOfLife(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)) ||
+				!r.VolumesEmpty || len(r.Volumes) != 0 || !slices.Contains(r.CoveredPaths, ComposerWebRoot) ||
+				!ValidPHPVersion(r.PHP) || !ValidComposerAPIVersion(r.ComposerPluginAPI) || !ValidComposerAPIVersion(r.ComposerRuntimeAPI) {
+				t.Errorf("%s: %+v", r.ID, r)
+			}
 		default:
 			t.Errorf("%s: unexpected kind %q", r.ID, r.Kind)
 		}
@@ -292,7 +300,7 @@ func TestLongTermSupportAndTheDefaultNodeRuntime(t *testing.T) {
 func TestManagerKinds(t *testing.T) {
 	for m, want := range map[Manager]RuntimeKind{
 		ManagerNpm: KindNode, ManagerPnpm: KindNode, ManagerUv: KindPython, ManagerPip: KindPython, ManagerGo: KindGolang,
-		ManagerGradle: KindGradle, ManagerCargo: KindRust, ManagerBundler: KindRuby,
+		ManagerGradle: KindGradle, ManagerCargo: KindRust, ManagerBundler: KindRuby, ManagerComposer: KindComposer,
 	} {
 		if got := KindFor(m); got != want {
 			t.Errorf("KindFor(%s) = %q, want %q", m, got, want)
@@ -303,7 +311,7 @@ func TestManagerKinds(t *testing.T) {
 	}
 	// A manager the protocol does not have is no kind at all, and no row of
 	// the table is of that kind.
-	for _, m := range []Manager{"", "composer", "yarn", "Go", "GO", "Cargo", "Bundler"} {
+	for _, m := range []Manager{"", "php", "yarn", "Go", "GO", "Cargo", "Bundler", "Composer"} {
 		if k := KindFor(m); k != "" {
 			t.Errorf("KindFor(%q) = %q", m, k)
 		}

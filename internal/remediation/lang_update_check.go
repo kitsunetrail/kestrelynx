@@ -12,7 +12,7 @@ import (
 // sourceScanTypes is the scanner result type of each manager's lockfile.
 var sourceScanTypes = map[DependencyManager]string{
 	ManagerNpm: "npm", ManagerPnpm: "pnpm", ManagerUv: "uv", ManagerPip: "pip", ManagerGo: typeGoModule, ManagerMaven: "pom", ManagerGradle: "gradle",
-	ManagerCargo: typeCargo, ManagerBundler: "bundler",
+	ManagerCargo: typeCargo, ManagerBundler: "bundler", ManagerComposer: typeComposer,
 }
 
 // sourceCheck scans the dependency files before and after the update under
@@ -27,10 +27,12 @@ func (r *updateRun) sourceCheck(ctx context.Context, before, after map[string][]
 	scan := func(files map[string][]byte) (scanner.FSScan, *updateFailure) {
 		var res scanner.FSScan
 		var err error
-		if r.it.Manager == ManagerBundler {
-			// Trivy compares gem versions as RubyGems does and, when it cannot
-			// read a requirement, says so in its log and reports no finding. The
-			// log is read, and a scan it warns in is not one to compare.
+		if r.it.Manager == ManagerBundler || r.it.Manager == ManagerComposer {
+			// Trivy compares gem versions as RubyGems does (and Composer
+			// versions by rules of their own) and, when it cannot read a
+			// requirement or a version, says so in its log and reports no
+			// finding. The log is read, and a scan it warns in is not one to
+			// compare.
 			res, err = cfg.Scanner.ScanFSWith(ctx, files, cfg.Prepared, scanner.FSOptions{ReadLog: true})
 			if err == nil && (!res.LogRead || res.Warned) {
 				return res, &updateFailure{category: CategoryNotComparable, reason: ReasonSourceScanIncomplete, detail: "the log of the scan could not be read, or it reported a problem with comparing versions"}
@@ -138,6 +140,16 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 			}
 		}
 	}
+	if m == ManagerComposer {
+		// Every package of the lockfiles this program wrote for the scans must
+		// be in the result of each.
+		for i, s := range []scanner.ImageScan{before, after} {
+			if why := composerScanGap(r.composerScans[i], s, typ); why != "" {
+				return &updateFailure{category: CategoryNotComparable, reason: ReasonSourceScanIncomplete,
+					detail: fmt.Sprintf("the scan of the %s files does not list %s", [2]string{"original", "updated"}[i], why)}
+			}
+		}
+	}
 	key := func(n string) string {
 		if m.scheme() == schemePEP440 {
 			return normalizePyName(n)
@@ -197,10 +209,10 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 		})
 		return vs
 	}
-	if m == ManagerBundler {
-		// A finding of a gem is told apart by the gem, its version and the
-		// vulnerability: a gem moved to a version that has the same
-		// vulnerability is a new finding, as for Cargo.
+	if m == ManagerBundler || m == ManagerComposer {
+		// A finding of a gem (or of a Composer package) is told apart by the
+		// package, its version and the vulnerability: one moved to a version
+		// that has the same vulnerability is a new finding, as for Cargo.
 		was, now := cargoFindings(before, typ), cargoFindings(after, typ)
 		for k, f := range was {
 			if _, still := now[k]; still {
@@ -279,6 +291,10 @@ func (r *updateRun) evaluateSourceCheck(sc *SourceCheck, before, after scanner.I
 		}
 	} else if m == ManagerCargo {
 		if fail := r.cargoSourceVerdict(cargoFindings(before, typ), cargoFindings(after, typ), pkgsBefore, pkgsAfter); fail != nil {
+			return fail
+		}
+	} else if m == ManagerComposer {
+		if fail := r.composerSourceVerdict(cargoFindings(before, typ), cargoFindings(after, typ)); fail != nil {
 			return fail
 		}
 	} else {
@@ -446,4 +462,50 @@ func bundlerScanGap(l *bundlerLock, s scanner.ImageScan, typ string) string {
 		}
 	}
 	return ""
+}
+
+// composerScanGap names a package of a lockfile written for a scan that the
+// scan does not list at its version in the result of composer.lock, "" when
+// it lists them all.
+func composerScanGap(listed []composerScanned, s scanner.ImageScan, typ string) string {
+	have := map[composerScanned]bool{}
+	for _, rp := range s.Packages {
+		if rp.Type == typ && rp.Target == composerLockName {
+			for _, p := range rp.Packages {
+				have[composerScanned{p.Name, p.Version}] = true
+			}
+		}
+	}
+	for _, p := range listed {
+		if !have[p] {
+			return p.Name + " at " + p.Version
+		}
+	}
+	return ""
+}
+
+// composerSourceVerdict judges the scans of a Composer update by package
+// version, with the names and versions as composer.lock writes them (the
+// image may write the same version another way). Before, each of the
+// vulnerabilities of each target is reported for the version it had. After,
+// none of them is reported for the version the update took it to. That both
+// versions were scanned is told by composerScanGap.
+func (r *updateRun) composerSourceVerdict(was, now map[cargoFindingKey]scanner.Finding) *updateFailure {
+	for _, t := range r.composerTargets {
+		after := r.adopted[t.Key]
+		if after == "" {
+			return failedFailure(ReasonUpdateInputInvalid, "the update records no version for %s", t.Name)
+		}
+		for _, i := range r.set.byName[t.Key] {
+			for _, c := range r.it.Packages[i].CVEs {
+				if _, ok := was[cargoFindingKey{t.Name, t.From, c.VulnID}]; !ok {
+					return manualFailure(ReasonSourceTargetNotDetectedBefore, "the scan of the original files does not report %s for %s %s", c.VulnID, t.Name, t.From)
+				}
+				if _, ok := now[cargoFindingKey{t.Name, after, c.VulnID}]; ok {
+					return manualFailure(ReasonSourceTargetStillDetected, "the scan of the updated files still reports %s for %s %s", c.VulnID, t.Name, after)
+				}
+			}
+		}
+	}
+	return nil
 }

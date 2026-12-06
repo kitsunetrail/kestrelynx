@@ -113,6 +113,8 @@ func testRuntime(m Manager) Runtime {
 		id = "gradle9.8.2-jdk21"
 	case KindRuby:
 		id = "ruby3.4"
+	case KindComposer:
+		id = "composer2"
 	case KindRust:
 		// The table holds one Rust row, of the newest stable release, which
 		// the weekly update replaces.

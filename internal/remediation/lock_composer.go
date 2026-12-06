@@ -217,6 +217,9 @@ func readComposerPackage(e *cjValue, dev bool) (*composerPackage, error) {
 	if n == nil || n.Kind != cjString || !composerNameRE.MatchString(n.Str) {
 		return nil, fmt.Errorf("name is not a lower case vendor/name")
 	}
+	if len(n.Str) > maxPackagistNameLen {
+		return nil, fmt.Errorf("the name %q... is over %d bytes", cjShort(n.Str), maxPackagistNameLen)
+	}
 	p.Name = n.Str
 	v := e.get("version")
 	if v == nil || v.Kind != cjString || v.Str == "" {
@@ -270,8 +273,14 @@ func readComposerLinks(v *cjValue, what string) ([]composerLink, error) {
 	}
 	links := make([]composerLink, 0, len(v.Obj))
 	for _, m := range v.Obj {
+		if len(m.Key) > maxPackagistNameLen {
+			return nil, fmt.Errorf("%s names %q..., a name too long to be one of a package", what, cjShort(m.Key))
+		}
 		if m.Value.Kind != cjString {
 			return nil, fmt.Errorf("%s of %q is not a string", what, cjShort(m.Key))
+		}
+		if composerConstraintTooLarge(m.Value.Str) {
+			return nil, fmt.Errorf("%s gives %q a constraint too long to be read", what, cjShort(m.Key))
 		}
 		links = append(links, composerLink{Name: m.Key, Constraint: m.Value.Str})
 	}

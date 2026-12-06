@@ -226,6 +226,9 @@ type LanguageUpdate struct {
 	// Bundler records what a Bundler update did to Gemfile.lock besides moving
 	// its targets.
 	Bundler *BundlerLockChange `json:"bundler,omitempty"`
+	// Composer records what a Composer update did to composer.lock besides
+	// moving its targets.
+	Composer *ComposerLockChange `json:"composer,omitempty"`
 }
 
 // Outcomes of ChainUpdate.
@@ -356,10 +359,16 @@ type HashedFile struct {
 // comparison of a running image (VerificationResult), and is identified by
 // the commit the files were read from and the hashes of the files scanned.
 type SourceCheck struct {
-	CommitSHA  string                 `json:"commit_sha"`
-	Before     []HashedFile           `json:"before"`
-	After      []HashedFile           `json:"after"`
-	Conditions scanner.ScanConditions `json:"conditions"`
+	CommitSHA string       `json:"commit_sha"`
+	Before    []HashedFile `json:"before"`
+	After     []HashedFile `json:"after"`
+	// SourceBefore and SourceAfter are the dependency files of the repository
+	// before and after, when the files scanned are not those themselves but
+	// were written from them (a Composer update scans lockfiles that hold only
+	// the names and versions of composer.lock).
+	SourceBefore []HashedFile           `json:"source_before,omitempty"`
+	SourceAfter  []HashedFile           `json:"source_after,omitempty"`
+	Conditions   scanner.ScanConditions `json:"conditions"`
 	// Resolved are the vulnerabilities found before and not after, Remaining
 	// those found in both scans (the same package and vulnerability, at
 	// whichever version) and Introduced those found only after. The lists

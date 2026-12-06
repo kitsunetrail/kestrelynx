@@ -63,8 +63,8 @@ func (u *LangUpdater) newJobWithin(m worker.Manager, env *jobEnvironment, inputs
 		Outputs:         worker.OutputNames(m),
 		DeadlineSeconds: deadline, StepTimeoutSeconds: deadline,
 	}
-	if m == worker.ManagerCargo || m == worker.ManagerBundler {
-		// A Cargo or Bundler job names its files by path, each with its role
+	if m == worker.ManagerCargo || m == worker.ManagerBundler || m == worker.ManagerComposer {
+		// A Cargo, Bundler or Composer job names its files by path, each with its role
 		// (see cargoJobFiles), and returns every one of them.
 		job.Inputs, job.Outputs = cargoJobFiles(inputs, roles)
 		return job
@@ -471,9 +471,9 @@ func jobStatusFailure(res worker.Result, manager worker.Manager) *updateFailure 
 	}
 	s := res.Steps[len(res.Steps)-1]
 	detail := fmt.Sprintf("step %s (%s) exited with %d", s.ID, s.Op, s.ExitCode)
-	// What Bundler printed is not kept: it is the container's own word, and the
-	// Gemfile it ran on was not the project's.
-	if tail := lastLines(s.Stderr, 3); tail != "" && manager != worker.ManagerBundler {
+	// What Bundler or Composer printed is not kept: it is the container's own
+	// word, and the Gemfile or composer.json it ran on was not the project's.
+	if tail := lastLines(s.Stderr, 3); tail != "" && manager != worker.ManagerBundler && manager != worker.ManagerComposer {
 		detail += ": " + clip(tail, 300)
 	}
 	switch {

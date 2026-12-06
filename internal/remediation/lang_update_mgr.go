@@ -23,6 +23,14 @@ func (r *updateRun) run(ctx context.Context) *updateFailure {
 		r.upd.Notes = uniqueSorted(r.upd.Notes)
 		return out
 	}
+	if r.it.Manager == ManagerComposer {
+		// A Composer project's composer.lock is updated by a work container
+		// with a composer.json this program wrote, and the lock that results
+		// is assembled and checked here.
+		out := r.runComposerUpdate(ctx)
+		r.upd.Notes = uniqueSorted(r.upd.Notes)
+		return out
+	}
 	if r.it.Manager == ManagerMaven {
 		// A Maven reactor is read, edited and checked by this program alone.
 		out := r.runMaven(ctx)

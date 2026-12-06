@@ -92,6 +92,7 @@ var planReasonTexts = map[string]struct{ en, ja string }{
 	"composer_plugin_added":                {"the update brings in a Composer plugin that config.allow-plugins neither allows nor forbids by name", "更新で新しく入る Composer のプラグインについて、config.allow-plugins にその名前を指定した許可・不許可がない"},
 	"composer_platform_unsupported":        {"config.platform or platform-overrides sets more than the PHP version", "config.platform か platform-overrides に、PHP の版のほかの指定がある"},
 	"php_version_unknown":                  {"the PHP version of the project is not known", "プロジェクトの PHP の版が分からない"},
+	"composer_runtime_unavailable":         {"no Composer image of the runtime table has been run on the platform the update runs on", "更新を実行する環境で動作を確かめた Composer の実行環境が、実行環境の一覧にない"},
 	"php_version_mismatch":                 {"the PHP version of the project does not meet what composer.json or a package of composer.lock requires", "PHP の版が、composer.json か composer.lock のパッケージの要求を満たさない"},
 	"newer_series_tag_list_incomplete":     {"the whole tag list, which newer series are chosen from, could not be read to the end", "新しい系列を選ぶためのタグ一覧の全体を最後まで取得できなかった"},
 	"newer_series_reserved":                {"checking newer series stopped to leave time and registry requests to pull requests", "PR の処理の分の時間とレジストリへの要求を残すため、新しい系列の確認を止めた"},

@@ -19,11 +19,15 @@ func TestDockerCoverPathsAreTheOnesTheContainerDoesNotCoverForEveryRuntime(t *te
 	}
 	for _, id := range remediation.DefaultRuntimeIDs() {
 		spec, _ := worker.LookupRuntime(id)
-		// The GEM_HOME of an official ruby image is writable by everyone, so its
-		// container covers it with a tmpfs; no other row has such a path.
+		// The GEM_HOME of an official ruby image and the web root of the
+		// composer image are writable by everyone, so their containers cover
+		// them with a tmpfs; no other row has such a path.
 		var want []string
-		if spec.Kind == worker.KindRuby {
+		switch spec.Kind {
+		case worker.KindRuby:
 			want = []string{"/usr/local/bundle"}
+		case worker.KindComposer:
+			want = []string{"/var/www/html"}
 		}
 		if got := dockerCoverPaths(spec); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", id, got, want)
@@ -93,19 +97,19 @@ func TestOnDemandRuntimeTakesOnlyGradleRowsTestedOnThePlatform(t *testing.T) {
 	}
 }
 
-func TestReadOnlyRootForRustAndRubyRows(t *testing.T) {
+func TestReadOnlyRootForRustRubyAndComposerRows(t *testing.T) {
 	seen := map[worker.RuntimeKind]bool{}
 	for _, r := range worker.Runtimes() {
 		if !r.HasImage() {
 			continue
 		}
-		want := r.Kind == worker.KindRust || r.Kind == worker.KindRuby
+		want := r.Kind == worker.KindRust || r.Kind == worker.KindRuby || r.Kind == worker.KindComposer
 		if got := readOnlyRootFor(r); got != want {
 			t.Errorf("%s: read-only root = %v, want %v", r.ID, got, want)
 		}
 		seen[r.Kind] = true
 	}
-	if !seen[worker.KindRuby] || !seen[worker.KindRust] {
+	if !seen[worker.KindRuby] || !seen[worker.KindRust] || !seen[worker.KindComposer] {
 		t.Errorf("kinds seen: %v", seen)
 	}
 }

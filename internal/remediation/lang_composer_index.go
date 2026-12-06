@@ -82,6 +82,9 @@ type PackagistMetadata struct {
 	Name       string
 	Releases   []PackagistRelease
 	Advisories []PackagistAdvisory
+	// refs is how many fields its releases carry together, which is what
+	// keeping the file costs.
+	refs int
 }
 
 // PackagistRoot is what packages.json says that the remediation uses.
@@ -254,19 +257,33 @@ func parsePackagistRoot(body []byte, base string) (PackagistRoot, error) {
 func parsePackagistMalware(body []byte) (PackagistMalware, error) {
 	var raw struct {
 		Filter *struct {
-			Malware map[string]string `json:"malware"`
+			Malware json.RawMessage `json:"malware"`
 		} `json:"filter"`
 	}
 	if err := json.Unmarshal(body, &raw); err != nil {
 		return nil, fmt.Errorf("the list of flagged versions: %w: %v", errPackagistUnreadable, clip(err.Error(), 200))
 	}
-	if raw.Filter == nil || raw.Filter.Malware == nil {
+	if raw.Filter == nil || len(raw.Filter.Malware) == 0 || string(raw.Filter.Malware) == "null" {
 		return nil, fmt.Errorf("the list of flagged versions has no malware list: %w", errPackagistUnreadable)
 	}
-	if len(raw.Filter.Malware) > maxMalwareNames {
-		return nil, fmt.Errorf("the list of flagged versions names %d packages: %w", len(raw.Filter.Malware), errPackagistOverLimit)
+	// The names are read one by one, so that a list of more names than one
+	// may hold is given up at the bound.
+	out := PackagistMalware{}
+	bad := false
+	err := limitedObject(raw.Filter.Malware, maxMalwareNames, func(k string, v json.RawMessage) {
+		var versions string
+		if json.Unmarshal(v, &versions) != nil {
+			bad = true
+		}
+		out[k] = versions
+	})
+	switch {
+	case errors.Is(err, errPackagistOverLimit):
+		return nil, fmt.Errorf("the list of flagged versions names more than %d packages: %w", maxMalwareNames, errPackagistOverLimit)
+	case err != nil || bad:
+		return nil, fmt.Errorf("the list of flagged versions: %w: its malware list is not an object of strings", errPackagistUnreadable)
 	}
-	return PackagistMalware(raw.Filter.Malware), nil
+	return out, nil
 }
 
 // flags reports whether the list flags the version of the package. known is
@@ -301,17 +318,121 @@ func (m PackagistMalware) flags(name string, v composerVersion) (flagged, known 
 // that differ from the release before it, and "__unset" for a field the
 // release before had and it has not), and the security-advisories list.
 func parsePackagistMetadata(body []byte, name string) (*PackagistMetadata, error) {
-	var raw struct {
-		Minified   string                       `json:"minified"`
-		Packages   map[string][]json.RawMessage `json:"packages"`
-		Advisories []struct {
-			ID       string `json:"advisoryId"`
-			Affected string `json:"affectedVersions"`
-		} `json:"security-advisories"`
+	// The file is read member by member, so that a list of more releases or
+	// advisories than a file may hold is given up at the bound, before all of
+	// it is held.
+	unreadable := func(err error) error {
+		if errors.Is(err, errPackagistOverLimit) {
+			return err
+		}
+		return fmt.Errorf("the metadata file of %s is not readable: %v", name, clip(err.Error(), 200))
 	}
+	var raw struct {
+		Minified   string
+		Advisories []PackagistAdvisory
+	}
+	var entries []json.RawMessage
+	sawPackages, named := false, false
 	dec := json.NewDecoder(bytes.NewReader(body))
-	if err := dec.Decode(&raw); err != nil {
-		return nil, fmt.Errorf("the metadata file of %s is not readable: %v", name, clip(err.Error(), 200))
+	if err := jsonDelim(dec, '{'); err != nil {
+		return nil, unreadable(err)
+	}
+	for dec.More() {
+		key, err := jsonKey(dec)
+		if err != nil {
+			return nil, unreadable(err)
+		}
+		switch key {
+		case "minified":
+			var v json.RawMessage
+			if err := dec.Decode(&v); err != nil {
+				return nil, unreadable(err)
+			}
+			// A value that is not a string is no abbreviation that is known.
+			if json.Unmarshal(v, &raw.Minified) != nil {
+				raw.Minified = "?"
+			}
+		case "packages":
+			if sawPackages {
+				return nil, fmt.Errorf("the metadata file of %s has the member packages twice", name)
+			}
+			sawPackages = true
+			if err := jsonDelim(dec, '{'); err != nil {
+				return nil, unreadable(err)
+			}
+			for n := 0; dec.More(); n++ {
+				pkg, err := jsonKey(dec)
+				switch {
+				case err != nil:
+					return nil, unreadable(err)
+				case n > 0:
+					return nil, fmt.Errorf("the metadata file of %s describes more than the one package", name)
+				case pkg != name:
+					return nil, fmt.Errorf("the metadata file asked for %s describes another package", name)
+				}
+				named = true
+				if err := jsonDelim(dec, '['); err != nil {
+					return nil, unreadable(err)
+				}
+				for dec.More() {
+					if len(entries) >= maxPackagistReleases {
+						return nil, fmt.Errorf("the metadata file of %s lists more than %d releases: %w", name, maxPackagistReleases, errPackagistOverLimit)
+					}
+					var e json.RawMessage
+					if err := dec.Decode(&e); err != nil {
+						return nil, unreadable(err)
+					}
+					entries = append(entries, e)
+				}
+				if err := jsonDelim(dec, ']'); err != nil {
+					return nil, unreadable(err)
+				}
+			}
+			if err := jsonDelim(dec, '}'); err != nil {
+				return nil, unreadable(err)
+			}
+		case "security-advisories":
+			if jsonNextIs(dec, body, 'n') {
+				// null: the file lists none.
+				var null json.RawMessage
+				if err := dec.Decode(&null); err != nil || string(null) != "null" {
+					return nil, fmt.Errorf("the security advisories of the metadata file of %s are not a list", name)
+				}
+				continue
+			}
+			// A member of another form may list advisories this cannot read:
+			// the file is not one to tell a version free of advisories from.
+			if !jsonNextIs(dec, body, '[') {
+				return nil, fmt.Errorf("the security advisories of the metadata file of %s are not a list", name)
+			}
+			if err := jsonDelim(dec, '['); err != nil {
+				return nil, unreadable(err)
+			}
+			for dec.More() {
+				if len(raw.Advisories) >= maxPackagistAdvs {
+					return nil, fmt.Errorf("the metadata file of %s lists more than %d advisories: %w", name, maxPackagistAdvs, errPackagistOverLimit)
+				}
+				var a struct {
+					ID       string `json:"advisoryId"`
+					Affected string `json:"affectedVersions"`
+				}
+				if err := dec.Decode(&a); err != nil {
+					return nil, unreadable(err)
+				}
+				raw.Advisories = append(raw.Advisories, PackagistAdvisory{ID: a.ID, Affected: a.Affected})
+			}
+			if err := jsonDelim(dec, ']'); err != nil {
+				return nil, unreadable(err)
+			}
+		default:
+			var skip json.RawMessage
+			if err := dec.Decode(&skip); err != nil {
+				return nil, unreadable(err)
+			}
+		}
+	}
+	if err := jsonDelim(dec, '}'); err != nil {
+		return nil, unreadable(err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, fmt.Errorf("the metadata file of %s has data after its value", name)
@@ -319,18 +440,8 @@ func parsePackagistMetadata(body []byte, name string) (*PackagistMetadata, error
 	if raw.Minified != "" && raw.Minified != "composer/2.0" {
 		return nil, fmt.Errorf("the metadata file of %s is abbreviated as %q, which is not understood", name, clip(raw.Minified, 40))
 	}
-	if len(raw.Packages) != 1 {
-		return nil, fmt.Errorf("the metadata file of %s describes %d packages, not the one", name, len(raw.Packages))
-	}
-	entries, ok := raw.Packages[name]
-	if !ok {
-		return nil, fmt.Errorf("the metadata file asked for %s describes another package", name)
-	}
-	if len(entries) > maxPackagistReleases {
-		return nil, fmt.Errorf("the metadata file of %s lists %d releases: %w", name, len(entries), errPackagistOverLimit)
-	}
-	if len(raw.Advisories) > maxPackagistAdvs {
-		return nil, fmt.Errorf("the metadata file of %s lists %d advisories: %w", name, len(raw.Advisories), errPackagistOverLimit)
+	if !named {
+		return nil, fmt.Errorf("the metadata file of %s describes no package", name)
 	}
 	out := &PackagistMetadata{Name: name}
 	minified := raw.Minified != ""
@@ -339,8 +450,11 @@ func parsePackagistMetadata(body []byte, name string) (*PackagistMetadata, error
 	refs := 0
 	links := packagistLinkCache{}
 	for i, e := range entries {
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(e, &fields); err != nil {
+		fields := map[string]json.RawMessage{}
+		if err := limitedObject(e, maxPackagistFields, func(k string, v json.RawMessage) { fields[k] = v }); err != nil {
+			if errors.Is(err, errPackagistOverLimit) {
+				return nil, fmt.Errorf("release %d of the metadata file of %s has more than %d fields: %w", i, name, maxPackagistFields, errPackagistOverLimit)
+			}
 			return nil, fmt.Errorf("release %d of the metadata file of %s is not an object", i, name)
 		}
 		if cur == nil || !minified {
@@ -367,9 +481,9 @@ func parsePackagistMetadata(body []byte, name string) (*PackagistMetadata, error
 		}
 		r, err := packagistRelease(cur, links)
 		if err != nil {
-			return nil, fmt.Errorf("release %d of the metadata file of %s: %v", i, name, err)
+			return nil, fmt.Errorf("release %d of the metadata file of %s: %w", i, name, err)
 		}
-		if got := fieldString(cur, "name"); got != "" && got != name {
+		if got := links.str(cur, "name"); got != "" && got != name {
 			return nil, fmt.Errorf("release %s of the metadata file of %s is named %q", clip(r.Version, 40), name, clip(got, 60))
 		}
 		key := r.Version
@@ -382,10 +496,80 @@ func parsePackagistMetadata(body []byte, name string) (*PackagistMetadata, error
 		seen[key] = true
 		out.Releases = append(out.Releases, r)
 	}
-	for _, a := range raw.Advisories {
-		out.Advisories = append(out.Advisories, PackagistAdvisory{ID: a.ID, Affected: a.Affected})
-	}
+	out.Advisories = raw.Advisories
+	out.refs = refs
 	return out, nil
+}
+
+// jsonDelim reads the next token of a JSON stream and requires it to be the
+// delimiter.
+func jsonDelim(dec *json.Decoder, want rune) error {
+	t, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if d, ok := t.(json.Delim); !ok || rune(d) != want {
+		return fmt.Errorf("%v where %c is expected", t, want)
+	}
+	return nil
+}
+
+// jsonKey reads the key of the next member of the object a JSON stream is in.
+func jsonKey(dec *json.Decoder) (string, error) {
+	t, err := dec.Token()
+	if err != nil {
+		return "", err
+	}
+	k, ok := t.(string)
+	if !ok {
+		return "", fmt.Errorf("%v where the name of a member is expected", t)
+	}
+	return k, nil
+}
+
+// jsonNextIs reports whether the value a JSON stream is about to read starts
+// with the character: the first one after the member's colon and the white
+// space that follows it.
+func jsonNextIs(dec *json.Decoder, body []byte, c byte) bool {
+	for i := int(dec.InputOffset()); i < len(body); i++ {
+		switch body[i] {
+		case ' ', '\t', '\n', '\r', ':':
+			continue
+		}
+		return body[i] == c
+	}
+	return false
+}
+
+// limitedObject reads a JSON object member by member and gives up, with
+// errPackagistOverLimit, at one member more than max, before the rest is
+// held. A name given twice is handed over twice, in order.
+func limitedObject(raw []byte, max int, each func(key string, val json.RawMessage)) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if err := jsonDelim(dec, '{'); err != nil {
+		return err
+	}
+	for n := 0; dec.More(); n++ {
+		if n >= max {
+			return errPackagistOverLimit
+		}
+		k, err := jsonKey(dec)
+		if err != nil {
+			return err
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return err
+		}
+		each(k, v)
+	}
+	if err := jsonDelim(dec, '}'); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("data after the object")
+	}
+	return nil
 }
 
 // fieldString is a field of a release that is a string, "" otherwise.
@@ -418,6 +602,49 @@ type packagistLinksRead struct {
 	source *composerSource
 	dist   *composerDist
 	err    error
+	// text is the member read as a string, when it was asked for as one, and
+	// at the time it reads as, when it was asked for as a time.
+	text   string
+	isText bool
+	at     time.Time
+	atOK   bool
+	isTime bool
+}
+
+// time is a field of a release that is a time, read once for the releases
+// that carry it on, whether it reads as one or not.
+func (c packagistLinkCache) time(fields map[string]json.RawMessage, key string) (time.Time, bool) {
+	raw, ok := fields[key]
+	if !ok || len(raw) == 0 {
+		return time.Time{}, false
+	}
+	r := c[&raw[0]]
+	if !r.isTime {
+		r.isTime = true
+		if s := fieldString(fields, key); s != "" && len(s) <= 64 {
+			if t, err := time.Parse(time.RFC3339, s); err == nil {
+				r.at, r.atOK = t, true
+			}
+		}
+		c[&raw[0]] = r
+	}
+	return r.at, r.atOK
+}
+
+// str is a field of a release that is a string, "" otherwise. The decoded
+// string is shared by the releases that carry the field on, so a long value
+// the first release states is held once, not once for each release.
+func (c packagistLinkCache) str(fields map[string]json.RawMessage, key string) string {
+	raw, ok := fields[key]
+	if !ok || len(raw) == 0 {
+		return ""
+	}
+	r := c[&raw[0]]
+	if !r.isText {
+		r.text, r.isText = fieldString(fields, key), true
+		c[&raw[0]] = r
+	}
+	return r.text
 }
 
 func (c packagistLinkCache) read(raw json.RawMessage) ([]composerLink, error) {
@@ -435,7 +662,7 @@ func (c packagistLinkCache) read(raw json.RawMessage) ([]composerLink, error) {
 
 // packagistRelease reads the fields of one release.
 func packagistRelease(fields map[string]json.RawMessage, links packagistLinkCache) (PackagistRelease, error) {
-	r := PackagistRelease{fields: fields, Version: fieldString(fields, "version"), Type: fieldString(fields, "type")}
+	r := PackagistRelease{fields: fields, Version: links.str(fields, "version"), Type: links.str(fields, "type")}
 	if r.Version == "" {
 		return r, errors.New("it has no version")
 	}
@@ -451,7 +678,7 @@ func packagistRelease(fields map[string]json.RawMessage, links packagistLinkCach
 		dst *[]composerLink
 	}{{"require", &r.Require}, {"conflict", &r.Conflict}, {"replace", &r.Replace}, {"provide", &r.Provide}} {
 		if *l.dst, err = links.read(fields[l.key]); err != nil {
-			return r, fmt.Errorf("%s of %s: %v", l.key, clip(r.Version, 40), err)
+			return r, fmt.Errorf("%s of %s: %w", l.key, clip(r.Version, 40), err)
 		}
 	}
 	if raw, ok := fields["source"]; ok && len(raw) > 0 && string(raw) != "null" {
@@ -486,11 +713,7 @@ func packagistRelease(fields map[string]json.RawMessage, links packagistLinkCach
 		}
 		r.Dist = c.dist
 	}
-	if s := fieldString(fields, "published-time"); s != "" {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			r.Published, r.PublishedOK = t, true
-		}
-	}
+	r.Published, r.PublishedOK = links.time(fields, "published-time")
 	return r, nil
 }
 
@@ -501,18 +724,34 @@ func packagistLinks(raw json.RawMessage) ([]composerLink, error) {
 		return nil, nil
 	}
 	if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '[' {
-		var arr []json.RawMessage
-		if err := json.Unmarshal(raw, &arr); err != nil || len(arr) != 0 {
+		// Only the empty array is read; one that holds anything is given up
+		// at its first element.
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		if err := jsonDelim(dec, '['); err != nil || dec.More() {
+			return nil, errors.New("it is an array that is not empty")
+		}
+		if err := jsonDelim(dec, ']'); err != nil {
+			return nil, errors.New("it is an array that is not empty")
+		}
+		if _, err := dec.Token(); err != io.EOF {
 			return nil, errors.New("it is an array that is not empty")
 		}
 		return nil, nil
 	}
-	var m map[string]string
-	if err := json.Unmarshal(raw, &m); err != nil {
+	m := map[string]string{}
+	bad := false
+	err := limitedObject(raw, maxPackagistLinks, func(k string, v json.RawMessage) {
+		var c string
+		if json.Unmarshal(v, &c) != nil {
+			bad = true
+		}
+		m[k] = c
+	})
+	switch {
+	case errors.Is(err, errPackagistOverLimit):
+		return nil, fmt.Errorf("it names more than %d packages: %w", maxPackagistLinks, errPackagistOverLimit)
+	case err != nil || bad:
 		return nil, errors.New("it is not an object of strings")
-	}
-	if len(m) > maxPackagistLinks {
-		return nil, fmt.Errorf("it names %d packages", len(m))
 	}
 	out := make([]composerLink, 0, len(m))
 	for name, c := range m {

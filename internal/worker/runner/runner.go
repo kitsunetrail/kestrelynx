@@ -144,10 +144,11 @@ func Run(cfg Config, jobPath string) error {
 		return reject("%v", err)
 	}
 	if cfg.Environment != nil && !cfg.Environment.SkipSelfCheck && cfg.Environment.SelfCheck.Kubernetes == nil {
-		// In a Docker container the Rust and the Ruby images run with a
-		// read-only root, and only they: the toolchain directories of the one
-		// and the gem directory of the other are writable by everyone, and
-		// the volume for the input exists only in that layout.
+		// In a Docker container the Rust, Ruby and Composer images run with a
+		// read-only root, and only they: the toolchain directories of the
+		// first and the gem directory of the second are writable by everyone,
+		// the Composer image is kept like them, and the volume for the input
+		// exists only in that layout.
 		if needsReadOnlyRoot(job.Manager) != readOnlyRoot {
 			return finish(&worker.Result{Status: worker.StatusEnvironmentRejected,
 				Error: sanitize(fmt.Sprintf("a %s job and a container with a read-only root (%v) do not go together", job.Manager, readOnlyRoot))})
@@ -191,7 +192,7 @@ func Run(cfg Config, jobPath string) error {
 // whose root filesystem is read only: the image of its runtime leaves places
 // writable by everyone that the job must not change.
 func needsReadOnlyRoot(m worker.Manager) bool {
-	return m == worker.ManagerCargo || m == worker.ManagerBundler
+	return m == worker.ManagerCargo || m == worker.ManagerBundler || m == worker.ManagerComposer
 }
 
 // malformedError means job.json was read but is not a well-formed job. It is
@@ -296,6 +297,12 @@ func execute(cfg Config, job *worker.Job, base string, files map[string][]byte, 
 		// The children get gem, home and settings directories of their own,
 		// empty.
 		if err := cfg.prepareRubyDirs(); err != nil {
+			return fail(worker.StatusEnvironmentRejected, "%v", err)
+		}
+	}
+	if job.Manager == worker.ManagerComposer {
+		// The children get a home and a cache of their own, empty.
+		if err := cfg.prepareComposerDirs(); err != nil {
 			return fail(worker.StatusEnvironmentRejected, "%v", err)
 		}
 	}

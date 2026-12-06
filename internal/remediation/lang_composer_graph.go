@@ -54,6 +54,9 @@ func composerLinks(where string, links []composerLink) ([]composerLink, error) {
 	seen := make(map[string]bool, len(links))
 	for i, l := range links {
 		name := strings.ToLower(l.Name)
+		if len(name) > maxPackagistNameLen {
+			return nil, unsupported(ReasonUnsupportedLockfile, "%s names %s..., a name too long to be one of a package", where, clip(name, 60))
+		}
 		if seen[name] {
 			return nil, unsupported(ReasonUnsupportedLockfile, "%s names %s twice", where, clip(name, 60))
 		}
@@ -178,6 +181,9 @@ func newComposerGraph(lock *composerLock, man *composerManifest) (*composerGraph
 		v, ok := parseComposerVersion(p.Version)
 		if !ok {
 			return nil, composerLockUnsupported("has %s at %q, which is not a version that can be compared", p.Name, clip(p.Version, 40))
+		}
+		if len(p.Name) > maxPackagistNameLen {
+			return nil, composerLockUnsupported("has a package whose name is over %d bytes", maxPackagistNameLen)
 		}
 		n := &composerLockNode{pkg: p, ver: v}
 		where := "composer.lock: " + p.Name
@@ -414,6 +420,9 @@ func moreOf(n int) string {
 // one package for a name, counting the names a package replaces (not those it
 // provides) as its own.
 func (g *composerGraph) checkNames() error {
+	if n := g.nodes[g.rootName]; n != nil && g.rootName != "" {
+		return composerLockUnsupported("holds the package %s, which is the name of the root package", n.pkg.Name)
+	}
 	names := make([]string, 0, len(g.replaces))
 	for name := range g.replaces {
 		names = append(names, name)

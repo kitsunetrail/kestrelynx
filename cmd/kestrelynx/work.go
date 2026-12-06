@@ -276,7 +276,7 @@ func newDockerWorkClient(cfg config.Config, spec worker.RuntimeSpec, platform, i
 		ExpectEnv: expect, CoverPaths: dockerCoverPaths(spec),
 		// The Rust and Ruby images leave their toolchain and gem directories
 		// writable by everyone, which only a read-only root keeps the job from
-		// changing.
+		// changing; the Composer image is run the same way.
 		ReadOnlyRoot: readOnlyRootFor(spec),
 		Entrypoint:   workEntrypoint, Env: workEnv, AllowedEnvKeys: workEnvKeys,
 		InstanceID: instance, Limits: workTransferLimits(), Log: log,
@@ -290,7 +290,7 @@ func newDockerWorkClient(cfg config.Config, spec worker.RuntimeSpec, platform, i
 // readOnlyRootFor says whether the container of a row runs with a read-only
 // root.
 func readOnlyRootFor(spec worker.RuntimeSpec) bool {
-	return spec.Kind == worker.KindRust || spec.Kind == worker.KindRuby
+	return spec.Kind == worker.KindRust || spec.Kind == worker.KindRuby || spec.Kind == worker.KindComposer
 }
 
 // dockerCoverPaths are the covered paths of a row that the container does not

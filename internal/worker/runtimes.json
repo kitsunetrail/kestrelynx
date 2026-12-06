@@ -433,6 +433,34 @@
       }
     },
     {
+      "id": "composer2",
+      "kind": "composer",
+      "series": "2",
+      "version": "2.11.3",
+      "php": "8.5.13",
+      "composer_plugin_api": "2.11.0",
+      "composer_runtime_api": "2.2.2",
+      "image": "composer",
+      "tag": "2",
+      "exact_tag": "2.11.3",
+      "index_digest": "sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365",
+      "platforms": {
+        "linux/amd64": "sha256:00c34bf107ea859ce808b598ac1edad6ad3879136fc4425c8c8ab3cfb45b1b83",
+        "linux/arm64": "sha256:272b76325f09d97d4db42ea83936a60fbdd98423c1e600ae7d2d6036b34ed62f"
+      },
+      "covered_paths": [
+        "/tmp",
+        "/var/tmp",
+        "/var/www/html"
+      ],
+      "volumes_empty": true,
+      "healthcheck": false,
+      "checked": "2026-12-07",
+      "tested": {
+        "linux/amd64": "sha256:00c34bf107ea859ce808b598ac1edad6ad3879136fc4425c8c8ab3cfb45b1b83"
+      }
+    },
+    {
       "id": "gradle8.0.1-jdk17",
       "kind": "gradle",
       "series": "8",

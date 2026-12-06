@@ -1,0 +1,8 @@
+{
+    "name": "kestrelynx/it-project",
+    "description": "A project for the integration test",
+    "require": {
+        "monolog/monolog": "^3.0",
+        "symfony/polyfill-mbstring": "^1.27"
+    }
+}

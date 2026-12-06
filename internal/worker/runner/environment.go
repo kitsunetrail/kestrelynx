@@ -149,6 +149,18 @@ func (c *Config) prepareEnvironment(job *worker.Job) error {
 		}
 		return nil
 	}
+	if spec.Kind == worker.KindComposer {
+		// php and the Composer file are run by their absolute paths; there is
+		// nothing to link into the directory of the tools. The directories
+		// the children use are made first: the checks run php with them.
+		if err := c.prepareComposerDirs(); err != nil {
+			return &environmentError{err}
+		}
+		if err := c.checkComposer(spec, job, timeout); err != nil {
+			return &environmentError{err}
+		}
+		return nil
+	}
 	interp := env.interpreter(spec)
 	if spec.Kind == worker.KindRuby {
 		// The directories the children use are made first: the checks run

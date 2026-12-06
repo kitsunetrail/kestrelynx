@@ -386,17 +386,21 @@ func (f *phpFlow) scan(n int, files map[string][]byte) (scanner.FSScan, error) {
 	var seen []string
 	for _, name := range names {
 		var lock struct {
-			Packages []struct{ Name, Version string }
+			Packages    []struct{ Name, Version string }
+			PackagesDev []struct{ Name, Version string } `json:"packages-dev"`
 		}
-		if err := json.Unmarshal(files[name], &lock); err != nil || len(lock.Packages) != 1 {
-			return scanner.FSScan{}, fmt.Errorf("%s is not a lockfile of one package", name)
+		if err := json.Unmarshal(files[name], &lock); err != nil || len(lock.Packages)+len(lock.PackagesDev) == 0 {
+			return scanner.FSScan{}, fmt.Errorf("%s is not a lockfile of packages", name)
 		}
-		p := lock.Packages[0]
-		seen = append(seen, p.Name+" "+p.Version)
-		packages = append(packages, scanner.ResultPackages{Target: name, Class: inventory.ClassLang, Type: typeComposer, Packages: []scanner.Package{{Name: p.Name, Version: p.Version}}})
-		for _, id := range f.vulns[p.Name+" "+p.Version] {
-			findings = append(findings, scanner.Finding{Class: inventory.ClassLang, Type: typeComposer, Target: name, Package: p.Name, InstalledVer: p.Version, VulnID: id, Status: scanner.StatusFixed, Severity: scanner.SeverityHigh})
+		var ps []scanner.Package
+		for _, p := range append(lock.Packages, lock.PackagesDev...) {
+			seen = append(seen, p.Name+" "+p.Version)
+			ps = append(ps, scanner.Package{Name: p.Name, Version: p.Version})
+			for _, id := range f.vulns[p.Name+" "+p.Version] {
+				findings = append(findings, scanner.Finding{Class: inventory.ClassLang, Type: typeComposer, Target: name, Package: p.Name, InstalledVer: p.Version, VulnID: id, Status: scanner.StatusFixed, Severity: scanner.SeverityHigh})
+			}
 		}
+		packages = append(packages, scanner.ResultPackages{Target: name, Class: inventory.ClassLang, Type: typeComposer, Packages: ps})
 	}
 	f.runs = append(f.runs, seen)
 	return scanner.FSScan{Conditions: fsConds, LogRead: true, Report: scanner.ImageScan{Packages: packages, Findings: findings, TrivyVersion: "0.71.2"}}, nil
@@ -462,8 +466,8 @@ func newAFlow(t *testing.T, mutate func(p *phpProject, extra map[string][]Packag
 }
 
 // The target of a package is the lowest version that is clean, however the
-// findings word the fix; it is set as the package's lower bound, and the item
-// ends as one left to a person, since composer.lock is not updated.
+// findings word the fix; it is set as the package's lower bound, and the
+// update goes on to it.
 func TestComposerStageChoosesTargets(t *testing.T) {
 	f := newAFlow(t, nil)
 	it, fail := f.selectTargets()
@@ -491,14 +495,18 @@ func TestComposerStageChoosesTargets(t *testing.T) {
 		t.Errorf("scan = %v", f.runs[0])
 	}
 
-	// The whole stage: no package is left to update, because nothing carries
-	// the update out; the item says so.
+	// The whole stage goes on from the target: the container takes a/a to it
+	// and the item ends as a pull request candidate.
+	f.containerReturns(map[string]string{"a/a": "1.0.2"}, nil)
 	it = f.run()
-	if it.Category != CategoryManual || it.Reason != ReasonUnsupportedLockfile || !strings.Contains(it.Detail, "is not carried out") {
+	if it.Category != CategoryPRCandidate || it.Reason != ReasonUpdateVerified {
 		t.Fatalf("item = %s %s (%s)", it.Category, it.Reason, it.Detail)
 	}
-	if p := f.pkg(it, "a/a"); p.Action != ActionManual || p.Reason != ReasonUnsupportedLockfile || len(it.Artifacts) != 0 || it.UpdateExecuted {
+	if p := f.pkg(it, "a/a"); p.Action != ActionUpdate || p.AdoptedVersion != "1.0.2" || p.SelectionLowerBound != "1.0.2" || len(it.Artifacts) != 1 || !it.UpdateExecuted {
 		t.Errorf("a/a = %+v artifacts %d", p, len(it.Artifacts))
+	}
+	if got := f.work().jobs; len(got) != 1 || len(got[0].Steps) != 1 || got[0].Steps[0].Packages[0] != (worker.Package{Name: "a/a", Version: "1.0.2"}) {
+		t.Errorf("jobs = %+v", got)
 	}
 	if it.waitIntent == nil || !it.waitIntent.Clear {
 		t.Errorf("wait = %+v", it.waitIntent)
@@ -837,8 +845,9 @@ func TestComposerStageCooldown(t *testing.T) {
 			cool("3 days")(p, extra)
 			extra["a/a"] = []PackagistRelease{published("1.0.1", phpNow.Add(-90*24*time.Hour)), published("1.0.2", phpNow.Add(-3*24*time.Hour))}
 		})
+		f.containerReturns(map[string]string{"a/a": "1.0.2"}, nil)
 		it := f.run()
-		if it.Category != CategoryManual || it.Reason != ReasonUnsupportedLockfile {
+		if it.Category != CategoryPRCandidate || it.Reason != ReasonUpdateVerified {
 			t.Fatalf("item = %s %s (%s)", it.Category, it.Reason, it.Detail)
 		}
 		if it.RetryAfter != nil || (it.waitIntent != nil && !it.waitIntent.Clear) {

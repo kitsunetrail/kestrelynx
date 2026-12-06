@@ -62,4 +62,7 @@ const (
 	// ReasonPHPVersionMismatch: the PHP version of the project does not meet
 	// what composer.json or a package of composer.lock requires of PHP.
 	ReasonPHPVersionMismatch Reason = "php_version_mismatch"
+	// ReasonComposerRuntimeUnavailable: no Composer image of the runtime
+	// table has been run on the platform of the jobs.
+	ReasonComposerRuntimeUnavailable Reason = "composer_runtime_unavailable"
 )

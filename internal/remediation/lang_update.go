@@ -797,6 +797,15 @@ type updateRun struct {
 	// Bundler update changed. cargoRoles holds the roles of its files too.
 	bundlerLocks     [2]*bundlerLock
 	bundlerArtifacts []ArtifactFile
+	// composer is what a Composer item's update has read of the project and
+	// of Packagist, composerTargets the packages it took to their targets,
+	// composerScans the packages of the lock before and after that the scans
+	// have to list, and composerArtifacts the file it changed. cargoRoles
+	// holds the roles of its files too.
+	composer          *composerRun
+	composerTargets   []composerUpdateTarget
+	composerScans     [2][]composerScanned
+	composerArtifacts []ArtifactFile
 	// depRec records the dependents runs of a Cargo update, depRun is the run
 	// being judged by the source check, depAdopted what the adopted run made
 	// of the crates fixed only in other series (by package index), and
@@ -869,6 +878,10 @@ func (r *updateRun) succeed() {
 	case ManagerBundler:
 		// A Bundler update changes Gemfile.lock and nothing else.
 		it.Artifacts = r.bundlerArtifacts
+		return
+	case ManagerComposer:
+		// A Composer update changes composer.lock and nothing else.
+		it.Artifacts = r.composerArtifacts
 		return
 	case ManagerCargo:
 		// A Cargo update changes Cargo.lock and nothing else. A crate fixed

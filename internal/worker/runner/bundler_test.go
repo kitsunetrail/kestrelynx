@@ -824,7 +824,7 @@ func TestBundlerJobWithAnImageBundlerLoaded(t *testing.T) {
 
 func TestNeedsReadOnlyRoot(t *testing.T) {
 	for m, want := range map[worker.Manager]bool{
-		worker.ManagerCargo: true, worker.ManagerBundler: true,
+		worker.ManagerCargo: true, worker.ManagerBundler: true, worker.ManagerComposer: true,
 		worker.ManagerNpm: false, worker.ManagerPnpm: false, worker.ManagerUv: false, worker.ManagerPip: false, worker.ManagerGo: false, worker.ManagerGradle: false,
 	} {
 		if got := needsReadOnlyRoot(m); got != want {

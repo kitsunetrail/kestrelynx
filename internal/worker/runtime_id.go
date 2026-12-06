@@ -17,12 +17,15 @@ import (
 //	rust1.<minor>                rust1.100
 //	ruby<major>.<minor>          ruby3.4
 //	gradle<version>-jdk<major>   gradle9.8.2-jdk21
+//	composer<major>              composer2
 var (
 	nodeIDRe   = regexp.MustCompile(`^node([1-9][0-9]{0,2})$`)
 	pythonIDRe = regexp.MustCompile(`^python(3\.(?:0|[1-9][0-9]?))$`)
 	golangIDRe = regexp.MustCompile(`^golang(1\.(?:0|[1-9][0-9]{0,2}))$`)
 	rustIDRe   = regexp.MustCompile(`^rust(1\.(?:0|[1-9][0-9]{0,2}))$`)
 	rubyIDRe   = regexp.MustCompile(`^ruby([1-9][0-9]?\.(?:0|[1-9][0-9]?))$`)
+	// composerIDRe names the series of Composer by its major version.
+	composerIDRe = regexp.MustCompile(`^composer([1-9][0-9]?)$`)
 )
 
 // RuntimeFromID reads the kind, the series and, for Gradle, the version and
@@ -47,6 +50,9 @@ func RuntimeFromID(id string) (RuntimeSpec, bool) {
 	}
 	if m := rubyIDRe.FindStringSubmatch(id); m != nil {
 		return RuntimeSpec{ID: id, Kind: KindRuby, Series: m[1]}, true
+	}
+	if m := composerIDRe.FindStringSubmatch(id); m != nil {
+		return RuntimeSpec{ID: id, Kind: KindComposer, Series: m[1]}, true
 	}
 	if rest, ok := strings.CutPrefix(id, "gradle"); ok {
 		version, jdk, ok := strings.Cut(rest, "-jdk")

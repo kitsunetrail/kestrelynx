@@ -126,6 +126,11 @@ type RuntimeRecord struct {
 	// version of the RubyGems a Ruby image carries.
 	Pip      string `json:"pip,omitempty"`
 	RubyGems string `json:"rubygems,omitempty"`
+	// PHP is the version of the PHP a Composer image runs Composer with, and
+	// ComposerPluginAPI the plugin-api-version its Composer writes into a
+	// lock.
+	PHP               string `json:"php,omitempty"`
+	ComposerPluginAPI string `json:"composer_plugin_api,omitempty"`
 	// Image is the pinned reference (repository and index digest) and
 	// Platform the digest of the manifest for the platform the job ran on.
 	Image    string `json:"image,omitempty"`
@@ -206,6 +211,7 @@ func (u *LangUpdater) prepareJob(ctx context.Context, m worker.Manager, ts ToolS
 	env := &jobEnvironment{runtime: spec.JobRuntime(), spec: spec}
 	env.rtRec = &RuntimeRecord{
 		ID: spec.ID, Version: spec.Version, Pip: spec.Pip, RubyGems: spec.RubyGems, Image: spec.ImageRef(),
+		PHP: spec.PHP, ComposerPluginAPI: spec.ComposerPluginAPI,
 		Platform: u.cfg.Platform, Digest: spec.Platforms[u.cfg.Platform], Support: spec.Support, EOL: spec.EOL,
 		Basis: ts.RuntimeBasis, Declared: ts.RuntimeDeclared, Excluded: ts.RuntimeExcluded, EnginesFloor: ts.NodeFloor,
 	}

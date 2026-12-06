@@ -12,8 +12,14 @@ import (
 )
 
 // maxPackagistTotalBytes bounds the metadata files one item's update reads,
-// together.
-const maxPackagistTotalBytes = 256 << 20
+// together, and maxPackagistHeldRefs the fields the releases of the files it
+// keeps carry, together (the files of the packages it updates and of those
+// the update brings in; a package with some hundreds of releases carries
+// tens of thousands).
+const (
+	maxPackagistTotalBytes = 256 << 20
+	maxPackagistHeldRefs   = 4000000
+)
 
 var (
 	// errPackagistNames: the item would look up more package names than one
@@ -29,24 +35,46 @@ var (
 
 // composerRun is what the update of one Composer item has read from
 // Packagist: the metadata files by package name, kept so that a later step of
-// the same item does not read them again, and the bytes that spent.
+// the same item does not read them again, the single releases kept of the
+// files that were not (see release), the names looked up and the bytes that
+// spent.
 type composerRun struct {
 	meta  map[string]*PackagistMetadata
+	one   map[string]composerOneRelease
+	names map[string]bool
 	bytes int64
+	// held is how many fields the releases of the files kept in meta carry
+	// together.
+	held int
+	// st is the project as the choice of the targets read it, which the
+	// update goes on from.
+	st *composerState
 }
 
-func newComposerRun() *composerRun { return &composerRun{meta: map[string]*PackagistMetadata{}} }
+// composerState is a Composer project read for an update: the two files as
+// the plan recorded them, what they hold, and what the choice of the targets
+// asked of Packagist about the repository as a whole.
+type composerState struct {
+	lockData, manData []byte
+	// lockMode is the file mode of composer.lock in the repository.
+	lockMode string
+	lock     *composerLock
+	man      *composerManifest
+	graph    *composerGraph
+	env      composerTargetEnv
+	root     PackagistRoot
+}
 
-// metadata is the metadata file of a package. A package looked up before is
-// not looked up again; one Packagist lacks is ErrReleaseNotFound each time.
-func (r *composerRun) metadata(ctx context.Context, idx PackagistIndex, name string) (*PackagistMetadata, error) {
-	if m, ok := r.meta[name]; ok {
-		if m == nil {
-			return nil, ErrReleaseNotFound
-		}
-		return m, nil
-	}
-	if len(r.meta) >= maxComposerIndexNames {
+func newComposerRun() *composerRun {
+	return &composerRun{meta: map[string]*PackagistMetadata{}, one: map[string]composerOneRelease{}, names: map[string]bool{}}
+}
+
+// fetch reads the metadata file of a package within the item's bounds: the
+// names one update looks up, each counted once however often its file is
+// read, and the bytes of the files together. A package Packagist lacks is
+// ErrReleaseNotFound, now and each time after.
+func (r *composerRun) fetch(ctx context.Context, idx PackagistIndex, name string) (*PackagistMetadata, error) {
+	if !r.names[name] && len(r.names) >= maxComposerIndexNames {
 		return nil, errPackagistNames
 	}
 	limit := int64(maxPackagistBytes)
@@ -58,6 +86,7 @@ func (r *composerRun) metadata(ctx context.Context, idx PackagistIndex, name str
 	}
 	m, n, err := idx.Metadata(ctx, name, limit)
 	r.bytes += n
+	r.names[name] = true
 	switch {
 	case errors.Is(err, ErrReleaseNotFound):
 		r.meta[name] = nil
@@ -65,14 +94,35 @@ func (r *composerRun) metadata(ctx context.Context, idx PackagistIndex, name str
 	case err != nil:
 		return nil, err
 	}
+	return m, nil
+}
+
+// metadata is the metadata file of a package. A package looked up before is
+// not looked up again; one Packagist lacks is ErrReleaseNotFound each time.
+func (r *composerRun) metadata(ctx context.Context, idx PackagistIndex, name string) (*PackagistMetadata, error) {
+	if m, ok := r.meta[name]; ok {
+		if m == nil {
+			return nil, ErrReleaseNotFound
+		}
+		return m, nil
+	}
+	m, err := r.fetch(ctx, idx, name)
+	if err != nil {
+		return nil, err
+	}
+	// What is kept of the files, together, is bounded too: a file describes
+	// far more than its size (see maxPackagistFieldRefs).
+	if r.held+m.refs > maxPackagistHeldRefs {
+		return nil, errPackagistTotal
+	}
+	r.held += m.refs
 	r.meta[name] = m
 	return m, nil
 }
 
 // runComposer is the update of a Composer item. It chooses the version each
-// package is to be taken to (see composerSelectTargets) and then stops: the
-// update of composer.lock itself is not made, so an item with a target ends
-// as one left to a person that says so.
+// package is to be taken to (see composerSelectTargets) and then updates
+// composer.lock to them (see runComposerUpdate).
 func (u *LangUpdater) runComposer(ctx context.Context, it *LanguageItem, n int) {
 	run := newComposerRun()
 	var upd []int
@@ -100,13 +150,20 @@ func (u *LangUpdater) runComposer(ctx context.Context, it *LanguageItem, n int) 
 		clearBundlerWait(it)
 		return
 	}
-	upd = upd[:0]
-	for i, p := range it.Packages {
-		if p.Action == ActionUpdate {
-			upd = append(upd, i)
-		}
+	set, fail := newUpdateSet(it)
+	if fail != nil {
+		fail.apply(it, set.idx)
+		return
 	}
-	manualFailure(ReasonUnsupportedLockfile, "the versions to take the packages to were chosen, and updating composer.lock to them is not carried out").apply(it, upd)
+	res := &updateRun{u: u, it: it, n: n, set: set, full: set, upd: &LanguageUpdate{}, composer: run}
+	if fail := res.run(ctx); fail != nil {
+		it.Update = res.upd
+		it.SourceCheck = res.check
+		fail.apply(it, set.idx)
+		applyBundlerWait(it, fail)
+		return
+	}
+	res.succeed()
 	clearBundlerWait(it)
 }
 
@@ -220,11 +277,12 @@ func (u *LangUpdater) composerSelectTargets(ctx context.Context, it *LanguageIte
 		return failedFailure(ReasonUpdateInputInvalid, "the plan has no record of the Composer project")
 	}
 	dir := it.Source.Directory
-	lockData, fail := u.rereadRecorded(ctx, it, pathIn(dir, "composer.lock"))
+	lockFile, fail := u.rereadRecordedFile(ctx, it, pathIn(dir, composerLockName))
 	if fail != nil {
 		return fail
 	}
-	manData, fail := u.rereadRecorded(ctx, it, pathIn(dir, "composer.json"))
+	lockData := lockFile.Content
+	manData, fail := u.rereadRecorded(ctx, it, pathIn(dir, composerManifestName))
 	if fail != nil {
 		return fail
 	}
@@ -306,8 +364,10 @@ func (u *LangUpdater) composerSelectTargets(ctx context.Context, it *LanguageIte
 	}
 
 	chosen := map[int]PackagistRelease{}
+	var root PackagistRoot
 	if len(inputs) > 0 {
-		root, err := cfg.Packagist.Root(ctx)
+		var err error
+		root, err = cfg.Packagist.Root(ctx)
 		if err != nil {
 			it.Packages = pkgs
 			return lookupFailure(ctx, err, "the root file of Packagist")
@@ -397,6 +457,7 @@ func (u *LangUpdater) composerSelectTargets(ctx context.Context, it *LanguageIte
 		}
 	}
 	it.Packages = pkgs
+	run.st = &composerState{lockData: lockData, manData: manData, lockMode: lockFile.Mode, lock: lock, man: man, graph: graph, env: env, root: root}
 	return nil
 }
 

@@ -229,6 +229,18 @@ func (c *Config) childEnv(m worker.Manager) []string {
 		if c.bundleGemfile != "" {
 			env["BUNDLE_GEMFILE"] = c.bundleGemfile
 		}
+	case worker.ManagerComposer:
+		// The php of the image runs the Composer file of the image, with a home
+		// and a cache of their own, empty and in the tmpfs, so neither the
+		// image's COMPOSER_HOME nor a credential, a setting of the project
+		// (COMPOSER, COMPOSER_VENDOR_DIR, COMPOSER_POLICY*), a php.ini
+		// directory or a proxy reaches the command. It runs as the job user, so
+		// the image's COMPOSER_ALLOW_SUPERUSER is not needed.
+		env["PATH"] = filepath.Dir(worker.ComposerPHPPath) + ":/usr/bin:/bin"
+		env["COMPOSER_HOME"] = c.composerDir(composerHomeName)
+		env["COMPOSER_CACHE_DIR"] = c.composerDir(composerCacheName)
+		env["COMPOSER_ROOT_VERSION"] = "dev-main"
+		env["COMPOSER_NO_INTERACTION"] = "1"
 	case worker.ManagerGo:
 		// Only these go settings reach the command: modules come from the
 		// public proxy and are checked against the public checksum database,

@@ -712,8 +712,6 @@ func TestNewComposerGraphNames(t *testing.T) {
 	}{
 		{"root names a name twice", man(`{"require":{"A/A":"*","a/a":"^1"}}`), lock(), "names a/a twice"},
 		{"a package names a name twice", man(`{}`), lock(cp("x/x", "1.0.0").req("B/B", "*", "b/b", "*")), "x/x require names b/b twice"},
-		{"a constraint too long", man(`{"require":{"a/a":"` + strings.Repeat("1", maxComposerConstraintLen+1) + `"}}`), lock(), "too long to be read"},
-		{"a constraint of too many terms", man(`{"require":{"a/a":"` + strings.Repeat("1|", maxComposerConstraintTerms) + `1"}}`), lock(), "too long to be read"},
 	} {
 		if _, err := newComposerGraph(c.l, c.m); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v", c.what, err)

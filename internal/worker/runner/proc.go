@@ -66,10 +66,10 @@ func runProc(ctx context.Context, cfg *Config, m worker.Manager, argv []string, 
 // runProcKeeping is runProc that also keeps the first keep bytes of the
 // child's standard output (none when keep is 0), in procResult.head.
 func runProcKeeping(ctx context.Context, cfg *Config, m worker.Manager, argv []string, dir string, keep int) procResult {
-	if m == worker.ManagerCargo || m == worker.ManagerBundler {
-		// A Cargo job names the cargo of the toolchain, and a Bundler job the
-		// ruby of the image, by their absolute paths; nothing of the tools
-		// directory is involved.
+	if m == worker.ManagerCargo || m == worker.ManagerBundler || m == worker.ManagerComposer {
+		// A Cargo job names the cargo of the toolchain, a Bundler job the
+		// ruby of the image and a Composer job the php of the image, by their
+		// absolute paths; nothing of the tools directory is involved.
 		if !filepath.IsAbs(argv[0]) {
 			return procResult{exitCode: -1, err: fmt.Errorf("the program %q of a %s job is not an absolute path", argv[0], m)}
 		}

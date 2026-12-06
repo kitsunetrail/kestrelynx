@@ -28,18 +28,22 @@ const (
 	// KindRuby is the official ruby image (slim): one row for each series of
 	// Ruby.
 	KindRuby RuntimeKind = "ruby"
+	// KindComposer is the official composer image: one row for the series of
+	// Composer the table follows. The row's version is the version of
+	// Composer, and the image carries the PHP that runs it.
+	KindComposer RuntimeKind = "composer"
 )
 
 // RuntimeSpec is one row of the runtime table.
 type RuntimeSpec struct {
 	// ID names the runtime in a job ("node24", "python3.13", "golang1.26",
-	// "gradle9.8.2-jdk21", "rust1.100", "ruby3.4").
+	// "gradle9.8.2-jdk21", "rust1.100", "ruby3.4", "composer2").
 	ID   string      `json:"id"`
 	Kind RuntimeKind `json:"kind"`
-	// Series is the major version of Node.js and Gradle or the X.Y of Python,
-	// Go, Rust and Ruby.
+	// Series is the major version of Node.js, Gradle and Composer or the X.Y of
+	// Python, Go, Rust and Ruby.
 	Series string `json:"series"`
-	// Version is the exact Node.js, Python, Go, Rust, Ruby or Gradle version of the pinned
+	// Version is the exact Node.js, Python, Go, Rust, Ruby, Gradle or Composer version of the pinned
 	// image, and Pip the version of the pip it carries (Python only). Both are
 	// empty for a runtime that has no image.
 	Version string `json:"version,omitempty"`
@@ -50,6 +54,13 @@ type RuntimeSpec struct {
 	// GemrcSHA256 the SHA-256 of its system-wide gemrc ("" when it has none).
 	RubyGems    string `json:"rubygems,omitempty"`
 	GemrcSHA256 string `json:"gemrc_sha256,omitempty"`
+	// PHP is the version of the PHP a Composer image carries, ComposerPluginAPI
+	// the plugin API version of its Composer (what it writes as
+	// plugin-api-version in a lock) and ComposerRuntimeAPI its runtime API
+	// version.
+	PHP                string `json:"php,omitempty"`
+	ComposerPluginAPI  string `json:"composer_plugin_api,omitempty"`
+	ComposerRuntimeAPI string `json:"composer_runtime_api,omitempty"`
 	// Image is the repository of the official image on Docker Hub, Tag the
 	// series tag the table is updated from and ExactTag the tag of the exact
 	// version. IndexDigest is the digest of the image index, and Platforms
@@ -72,7 +83,7 @@ type RuntimeSpec struct {
 	Healthcheck  bool     `json:"healthcheck,omitempty"`
 	// Support is the maintenance state and EOL the date support ends (the
 	// first of the month where only the month is published, EOLMonthOnly). A
-	// Gradle row has neither: Gradle publishes no end of support.
+	// Gradle or Composer row has neither: they publish no end of support.
 	Support      string `json:"support"`
 	EOL          string `json:"eol"`
 	EOLMonthOnly bool   `json:"eol_month_only,omitempty"`
@@ -177,17 +188,18 @@ type runtimeTableFile struct {
 // runtimeImages is the repository of the official image of each kind on Docker
 // Hub. A row that pins an image names exactly this one.
 var runtimeImages = map[RuntimeKind]string{
-	KindNode: "node", KindPython: "python", KindGolang: "golang", KindGradle: "gradle", KindRust: "rust", KindRuby: "ruby",
+	KindNode: "node", KindPython: "python", KindGolang: "golang", KindGradle: "gradle", KindRust: "rust", KindRuby: "ruby", KindComposer: "composer",
 }
 
 // imageCoverPaths are the paths of an official image that a work container may
 // cover with a tmpfs of its own: the places the images in use leave writable
-// by everyone (the gem directory of the Ruby images among them), the volume
+// by everyone (the gem directory of the Ruby images and the web root of the
+// Composer image among them), the volume
 // the Gradle images declare and the directory of their service manager. A row whose image needs another place covered cannot be run
 // by this build. The program in the container allows a tmpfs at exactly these
 // and at its own directories.
 var imageCoverPaths = []string{
-	TmpDir, "/var/tmp", "/run/lock", "/go", RubyGemHome,
+	TmpDir, "/var/tmp", "/run/lock", "/go", RubyGemHome, ComposerWebRoot,
 	"/home/gradle", "/home/gradle/.gradle", "/var/lib/pebble/default",
 }
 
@@ -283,18 +295,21 @@ func checkRuntimeRow(r RuntimeSpec) error {
 	if r.Kind == KindGradle && (id.Version != r.Version || id.JDK != r.JDK) {
 		return fmt.Errorf("runtime %q does not match its Gradle version %q and JDK %q", r.ID, r.Version, r.JDK)
 	}
-	if r.Kind != KindGradle {
+	if !r.hasNoSupportDates() {
 		if _, err := time.Parse("2006-01-02", r.EOL); err != nil {
 			return fmt.Errorf("runtime %q: eol %q is not a date", r.ID, r.EOL)
 		}
-	} else if r.EOL != "" || r.Support != "" || r.LTSFrom != "" || r.Pip != "" {
-		return fmt.Errorf("runtime %q: a Gradle row has no end of support, long-term support or pip", r.ID)
+	} else if r.EOL != "" || r.Support != "" || r.LTSFrom != "" || r.Pip != "" || r.EOLMonthOnly {
+		return fmt.Errorf("runtime %q: a %s row has no end of support, long-term support or pip", r.ID, r.Kind)
 	}
 	if r.Kind != KindGradle && r.JDK != "" {
 		return fmt.Errorf("runtime %q: only a Gradle row has a JDK", r.ID)
 	}
 	if r.Kind != KindRuby && (r.RubyGems != "" || r.GemrcSHA256 != "") {
 		return fmt.Errorf("runtime %q: only a Ruby row has a RubyGems version and a gemrc", r.ID)
+	}
+	if r.Kind != KindComposer && (r.PHP != "" || r.ComposerPluginAPI != "" || r.ComposerRuntimeAPI != "") {
+		return fmt.Errorf("runtime %q: only a Composer row has a PHP version and Composer API versions", r.ID)
 	}
 	if r.LTSFrom != "" {
 		if _, err := time.Parse("2006-01-02", r.LTSFrom); err != nil || r.Kind != KindNode {
@@ -305,7 +320,7 @@ func checkRuntimeRow(r RuntimeSpec) error {
 		// A series that is out of support has its dates and nothing of an
 		// image. A Gradle row cannot be written this way: its version is part
 		// of its id.
-		if r.IndexDigest != "" || len(r.Platforms) != 0 || r.Version != "" || r.RubyGems != "" || r.GemrcSHA256 != "" {
+		if r.IndexDigest != "" || len(r.Platforms) != 0 || r.Version != "" || r.RubyGems != "" || r.GemrcSHA256 != "" || r.Kind == KindComposer {
 			return fmt.Errorf("runtime %q has no image but carries image fields", r.ID)
 		}
 		return nil
@@ -325,6 +340,11 @@ func checkRuntimeRow(r RuntimeSpec) error {
 		}
 		if r.GemrcSHA256 != "" && !ValidSHA256(r.GemrcSHA256) {
 			return fmt.Errorf("runtime %q: gemrc sha256 %q is invalid", r.ID, r.GemrcSHA256)
+		}
+	}
+	if r.Kind == KindComposer {
+		if !ValidPHPVersion(r.PHP) || !ValidComposerAPIVersion(r.ComposerPluginAPI) || !ValidComposerAPIVersion(r.ComposerRuntimeAPI) {
+			return fmt.Errorf("runtime %q: its PHP version %q or Composer API versions %q and %q are invalid", r.ID, r.PHP, r.ComposerPluginAPI, r.ComposerRuntimeAPI)
 		}
 	}
 	if !digestRe.MatchString(r.IndexDigest) {
@@ -347,8 +367,15 @@ func checkRuntimeRow(r RuntimeSpec) error {
 	if r.Kind == KindGradle && r.ExactTag != r.Tag {
 		return fmt.Errorf("runtime %q: the tag of a Gradle image names its exact version", r.ID)
 	}
+	if r.Kind == KindComposer && r.ExactTag != r.Version {
+		return fmt.Errorf("runtime %q: the exact tag of a Composer image is its version", r.ID)
+	}
 	return nil
 }
+
+// hasNoSupportDates reports whether the kind publishes no end of support: a
+// row of it has no support state, end of support or long-term support.
+func (r RuntimeSpec) hasNoSupportDates() bool { return r.Kind == KindGradle || r.Kind == KindComposer }
 
 // repeats reports whether a value is in the list more than once.
 func repeats(list []string) bool {
@@ -431,12 +458,14 @@ func (r RuntimeSpec) VersionEnv() string {
 		return "RUST_VERSION"
 	case KindRuby:
 		return "RUBY_VERSION"
+	case KindComposer:
+		return "COMPOSER_VERSION"
 	}
 	return ""
 }
 
-// Interpreter is the absolute path of the node, python, go or ruby executable
-// the official image provides. It is empty for a kind the table does not have, and
+// Interpreter is the absolute path of the node, python, go, ruby or php
+// executable the official image provides. It is empty for a kind the table does not have, and
 // for Rust, whose cargo and rustc are in a directory that depends on the exact
 // version and the architecture (CargoToolchainBin).
 func (r RuntimeSpec) Interpreter() string {
@@ -451,6 +480,8 @@ func (r RuntimeSpec) Interpreter() string {
 		return GradleExecutable
 	case KindRuby:
 		return RubyExecutable
+	case KindComposer:
+		return ComposerPHPPath
 	}
 	return ""
 }
@@ -471,6 +502,8 @@ func (r RuntimeSpec) InterpreterName() string {
 		return "cargo"
 	case KindRuby:
 		return "ruby"
+	case KindComposer:
+		return "php"
 	}
 	return ""
 }
@@ -485,6 +518,10 @@ const (
 // RubyGemHome is the directory the official ruby image keeps its gems in
 // (GEM_HOME), which the image leaves writable by everyone.
 const RubyGemHome = "/usr/local/bundle"
+
+// ComposerWebRoot is the directory the official composer image leaves writable
+// by everyone, from the PHP image it is built on.
+const ComposerWebRoot = "/var/www/html"
 
 // RubyExecutable is the ruby of the official ruby image. It is a variable only
 // so that tests of the program can point it at a program they made.
@@ -578,13 +615,18 @@ func (r RuntimeSpec) Label() string {
 		return "Rust " + r.Series
 	case KindRuby:
 		return "Ruby " + r.Series
+	case KindComposer:
+		return "Composer " + r.Series
 	}
 	return string(r.Kind) + " " + r.Series
 }
 
 // JobRuntime is the Runtime a job for this runtime carries.
 func (r RuntimeSpec) JobRuntime() Runtime {
-	return Runtime{ID: r.ID, Version: r.Version, Pip: r.Pip, RubyGems: r.RubyGems, GemrcSHA256: r.GemrcSHA256}
+	return Runtime{
+		ID: r.ID, Version: r.Version, Pip: r.Pip, RubyGems: r.RubyGems, GemrcSHA256: r.GemrcSHA256,
+		PHP: r.PHP, ComposerPluginAPI: r.ComposerPluginAPI, ComposerRuntimeAPI: r.ComposerRuntimeAPI,
+	}
 }
 
 // KindFor is the kind of runtime a manager needs. A manager the protocol does
@@ -603,6 +645,8 @@ func KindFor(m Manager) RuntimeKind {
 		return KindRust
 	case ManagerBundler:
 		return KindRuby
+	case ManagerComposer:
+		return KindComposer
 	}
 	return ""
 }

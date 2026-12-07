@@ -212,6 +212,35 @@ func bundlerRestoreFromRecord(it *LanguageItem, rec *PRRecord) {
 	}
 }
 
+// composerRestoreFromRecord gives the packages of a Composer item that the pull
+// request it is tied to leaves to a person what the record says of them: they
+// are manual with the reason they had when the pull request was made.
+func composerRestoreFromRecord(it *LanguageItem, rec *PRRecord) {
+	if it.Manager != ManagerComposer || rec.Lang == nil {
+		return
+	}
+	for i := range it.Packages {
+		p := &it.Packages[i]
+		if p.Ecosystem != typeComposerVendor || p.Action != ActionUpdate || !composerPlannedPackage(*p) {
+			continue
+		}
+		// A package the update took to another version or took away,
+		// though the search left it to a person, is part of the pull request.
+		for _, e := range rec.Lang.Packages {
+			if e.Ecosystem == p.Ecosystem && e.Name == p.matchName() && e.From == cargoFrom(*p) {
+				p.AdoptedVersion, p.Removed, p.Reason, p.Detail = e.Adopted, e.Removed, ReasonUpdateAlreadyProposed, ""
+				break
+			}
+		}
+		for _, x := range rec.Lang.Remaining {
+			if x.Planned && x.Ecosystem == p.Ecosystem && x.Name == p.matchName() {
+				manualPackage(p, x.Reason, x.Detail)
+				break
+			}
+		}
+	}
+}
+
 // cargoVulnKeys lists the vulnerabilities of a Cargo crate with the fixes each
 // names, sorted; nil for every other package.
 func cargoVulnKeys(p LanguagePackage) []string {
@@ -373,6 +402,7 @@ func BindProposedLanguageUpdatesAt(plan *Plan, store PRStorage, now time.Time) (
 			it.waitIntent = &langWaitIntent{Clear: true}
 			cargoRestoreFromRecord(it, rec)
 			bundlerRestoreFromRecord(it, rec)
+			composerRestoreFromRecord(it, rec)
 			bound++
 			continue
 		}
@@ -391,10 +421,11 @@ func BindProposedLanguageUpdatesAt(plan *Plan, store PRStorage, now time.Time) (
 				it.priorWait = &w
 			}
 		}
-		if w := it.priorWait; it.chainStopped == nil && w != nil && w.Kind == releaseAgeWait && w.RetryAfter.After(now) {
+		if w := it.priorWait; it.chainStopped == nil && w != nil && w.Kind == releaseAgeWait && w.RetryAfter.After(now) && composerWaitHolds(it, w) {
 			retry := w.RetryAfter
 			deferItem(it, ReasonReleaseTooNew, releaseAgeWaitDetail(it, retry))
 			it.RetryAfter = &retry
+			composerRestoreWaited(it, w)
 			continue
 		}
 		if openOn(*it) {

@@ -75,6 +75,9 @@ type LangUpdateConfig struct {
 	// whether or not it has been recorded as tested: the integration test
 	// that does the recording runs a row before it is.
 	cargoRuntimeID string
+	// composerRuntimeID is the same for the Composer row of a Composer
+	// update.
+	composerRuntimeID string
 	// Program returns the bytes of the work program for Platform, checked
 	// against the hash this build was released with. It is called whenever a
 	// job is made, so the bytes that are sent are the ones that were checked.
@@ -291,6 +294,10 @@ func (f *updateFailure) apply(it *LanguageItem, upd []int) {
 
 // matchName is the name packages of one manager are matched by.
 func (p LanguagePackage) matchName() string {
+	if p.Ecosystem == typeComposerVendor {
+		// Composer names are not case sensitive.
+		return strings.ToLower(p.Name)
+	}
 	if p.Normalized != "" {
 		return p.Normalized
 	}
@@ -865,6 +872,9 @@ func (r *updateRun) succeed() {
 			p.CargoHolds = r.holdsOf(p, d.reason)
 			p.LeftOut = true
 		}
+	}
+	if it.Manager == ManagerComposer {
+		composerSettleLeftToPerson(it)
 	}
 	switch it.Manager {
 	case ManagerMaven:

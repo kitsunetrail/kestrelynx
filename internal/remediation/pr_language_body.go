@@ -41,6 +41,8 @@ func registryName(t *prText, m DependencyManager) string {
 		return t.RegistryCrates
 	case ManagerBundler:
 		return t.RegistryRubyGems
+	case ManagerComposer:
+		return t.RegistryPackagist
 	}
 	return string(m)
 }
@@ -48,7 +50,7 @@ func registryName(t *prText, m DependencyManager) string {
 // installCheck is an example of a CI step that installs from the changed
 // files; for Go and Cargo, one that builds and tests with go.mod or Cargo.lock
 // as it is. A Bundler update has a script of several lines instead (see
-// bundlerCheckScript).
+// bundlerCheckScript), and so has a Composer update (see composerCheckScript).
 func installCheck(m DependencyManager) string {
 	switch m {
 	case ManagerNpm:
@@ -181,9 +183,12 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 	}
 
 	if len(planned) > 0 {
-		if it.Manager == ManagerBundler {
+		switch it.Manager {
+		case ManagerBundler:
 			b.WriteString(t.LBundlerPlannedRemaining)
-		} else {
+		case ManagerComposer:
+			b.WriteString(t.LComposerPlannedRemaining)
+		default:
 			b.WriteString(t.LCargoPlannedRemaining)
 		}
 		for i, x := range planned {
@@ -193,6 +198,10 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 			}
 			if it.Manager == ManagerBundler {
 				fmt.Fprintf(&b, t.LBundlerPlannedLine, mdCode(x.Name), mdCode(string(x.Reason)))
+				continue
+			}
+			if it.Manager == ManagerComposer {
+				fmt.Fprintf(&b, t.LComposerPlannedLine, mdCode(x.Name), mdCode(string(x.Reason)))
 				continue
 			}
 			fmt.Fprintf(&b, t.LOtherVersionLine, mdCode(x.Name), mdCode(x.From), mdCode(string(x.Reason)))
@@ -358,6 +367,9 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 		if c := up.Bundler; c != nil {
 			writeBundlerUpdate(t, &b, c, it.Ruby, registryName(t, it.Manager), bundlerRubySide(it, pkgs, c))
 		}
+		if c := up.Composer; c != nil {
+			writeComposerUpdate(t, &b, in.Language, c, it.Composer, up.Runtime, registryName(t, it.Manager), composerSeveralCopies(pkgs))
+		}
 		for _, n := range up.Notes {
 			fmt.Fprintf(&b, t.LNote, mdCode(n))
 		}
@@ -365,8 +377,16 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 
 	if sc := it.SourceCheck; sc != nil {
 		b.WriteString(t.LSourceHead)
-		fmt.Fprintf(&b, t.LBefore, hashedFileList(t, sc.Before))
-		fmt.Fprintf(&b, t.LAfter, hashedFileList(t, sc.After))
+		if it.Manager == ManagerComposer && len(sc.SourceBefore) > 0 && len(sc.SourceAfter) > 0 {
+			// The files scanned hold only the names and versions of the
+			// lockfiles of the repository and of the pull request, which are
+			// given by their own hashes.
+			fmt.Fprintf(&b, t.LComposerSourceScanned, hashedFileList(t, sc.Before), hashedFileList(t, sc.After))
+			fmt.Fprintf(&b, t.LComposerSourceLock, hashedFileList(t, sc.SourceBefore), hashedFileList(t, sc.SourceAfter))
+		} else {
+			fmt.Fprintf(&b, t.LBefore, hashedFileList(t, sc.Before))
+			fmt.Fprintf(&b, t.LAfter, hashedFileList(t, sc.After))
+		}
 		fmt.Fprintf(&b, t.LSourceCounts, sc.Counts[0], sc.Counts[1], sc.Counts[2])
 		switch sc.Basis {
 		case "":
@@ -406,6 +426,8 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 		fmt.Fprintf(&b, t.LCargoBuildCheck, mdCode(installCheck(it.Manager)))
 	case ManagerBundler:
 		fmt.Fprintf(&b, t.LBundlerBuildCheck, bundlerCheckScript(in.Root))
+	case ManagerComposer:
+		fmt.Fprintf(&b, t.LComposerBuildCheck, composerCheckScript(in.Root, t.LComposerScriptNote))
 	case ManagerNpm, ManagerPnpm, ManagerUv, ManagerPip:
 		fmt.Fprintf(&b, t.LInstallCheck, mdCode(installCheck(it.Manager)))
 	default:
@@ -653,6 +675,8 @@ func manifestFileName(m DependencyManager) string {
 		return "Cargo.toml"
 	case ManagerBundler:
 		return "Gemfile"
+	case ManagerComposer:
+		return "composer.json"
 	}
 	return ""
 }
@@ -1080,6 +1104,184 @@ func writeBundlerUpdate(t *prText, b *strings.Builder, c *BundlerLockChange, rub
 				break
 			}
 			fmt.Fprintf(b, t.LBundlerRubySideLine, mdCode(p.Name), mdCode(p.Installed))
+		}
+	}
+}
+
+// composerCheckScript is the example of a CI job for a Composer update: it
+// validates composer.json against composer.lock, installs from the lock, and
+// checks the platform requirements, which belongs in the image that runs the
+// project (note says so). Each line is indented to sit in a fenced block of a
+// list item.
+func composerCheckScript(root, note string) string {
+	lines := []string{"set -e"}
+	if root != "" && root != "." {
+		lines = append(lines, "cd "+shellWord("./"+root))
+	}
+	lines = append(lines,
+		"composer validate --no-check-publish",
+		"composer install",
+		note,
+		"composer check-platform-reqs",
+	)
+	var b strings.Builder
+	b.WriteString("    ```sh\n")
+	for _, l := range lines {
+		b.WriteString("    " + l + "\n")
+	}
+	b.WriteString("    ```\n")
+	return b.String()
+}
+
+// SeveralCopies reports whether the package was found, at the version it has,
+// in more than one installed.json of one running image (entity names the
+// image; "" asks of any image). A lock update cannot tell which of the copies
+// it fixes.
+func (p *LanguagePackage) SeveralCopies(entity string) bool {
+	targets := map[string]map[string]bool{}
+	for _, o := range p.Origins {
+		if o.Target == "" || (entity != "" && o.Entity != entity) {
+			continue
+		}
+		if targets[o.Entity] == nil {
+			targets[o.Entity] = map[string]bool{}
+		}
+		targets[o.Entity][o.Target] = true
+	}
+	for _, t := range targets {
+		if len(t) > 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// composerSeveralCopies lists the updated packages that were found in more
+// than one installed.json of one running image.
+func composerSeveralCopies(updated []LanguagePackage) []LanguagePackage {
+	var out []LanguagePackage
+	for i := range updated {
+		if updated[i].SeveralCopies("") {
+			out = append(out, updated[i])
+		}
+	}
+	return out
+}
+
+// composerPeriodIn words a cooldown period in the language of the body.
+func composerPeriodIn(lang BodyLanguage, seconds int64) string {
+	if lang != BodyJA {
+		return composerPeriodText(seconds)
+	}
+	for _, u := range []struct {
+		n    int64
+		name string
+	}{{86400, "日"}, {3600, "時間"}, {60, "分"}} {
+		if seconds%u.n == 0 {
+			return fmt.Sprintf("%d %s", seconds/u.n, u.name)
+		}
+	}
+	return fmt.Sprintf("%d 秒", seconds)
+}
+
+// writeComposerUpdate describes what ran in the work container for a Composer
+// update, what was checked of the composer.lock it returned, and what the file
+// changed: the packages asked for, the other packages that moved, were added
+// or were removed, the extensions and the requirements on Composer the new
+// versions ask for, and the packages that were found in more than one
+// installed.json of one image.
+func writeComposerUpdate(t *prText, b *strings.Builder, lang BodyLanguage, c *ComposerLockChange, rec *ComposerRecord, rt *RuntimeRecord, registry string, several []LanguagePackage) {
+	b.WriteString(t.LComposerHead)
+	b.WriteString(t.LComposerRan)
+	if rt != nil && rt.Version != "" {
+		fmt.Fprintf(b, t.LComposerVersion, mdCode(rt.Version))
+	}
+	b.WriteString(t.LComposerInputs)
+	if rec != nil && rec.PHPVersion != "" {
+		var from string
+		switch rec.PHPVersionFrom {
+		case phpVersionFromConfig:
+			from = t.LComposerPHPConfig
+		case phpVersionFromLock:
+			from = t.LComposerPHPLock
+		case phpVersionFromImage:
+			from = t.LComposerPHPImage
+		default:
+			from = mdCode(rec.PHPVersionFrom)
+		}
+		fmt.Fprintf(b, t.LComposerPHP, mdCode(rec.PHPVersion), from)
+		if rec.PHPVersionFrom == phpVersionFromImage {
+			b.WriteString(t.LComposerPHPImageNote)
+		}
+	}
+	if rec != nil && rec.HasRepositories {
+		b.WriteString(t.LComposerRepos)
+	}
+	fmt.Fprintf(b, t.LComposerChecked, registry)
+	if rec != nil && rec.CooldownSeconds > 0 {
+		fmt.Fprintf(b, t.LComposerCooldown, composerPeriodIn(lang, rec.CooldownSeconds))
+	}
+	if c.PluginAPIFrom != "" && c.PluginAPITo != "" && c.PluginAPIFrom != c.PluginAPITo {
+		fmt.Fprintf(b, t.LComposerPluginAPI, mdCode(c.PluginAPIFrom), mdCode(c.PluginAPITo))
+	}
+	if len(c.Targets) > 0 {
+		fmt.Fprintf(b, "\n**%s (%d)**\n\n", t.LComposerTargetsTitle, len(c.Targets))
+		for i, x := range c.Targets {
+			if i == maxListedEntries {
+				fmt.Fprintf(b, t.LineMore, len(c.Targets)-maxListedEntries)
+				break
+			}
+			fmt.Fprintf(b, t.LComposerTarget, mdCode(x.Name), mdCode(x.From), mdCode(x.To))
+		}
+	}
+	if len(c.Others) > 0 {
+		fmt.Fprintf(b, "\n**%s (%d)**\n\n", t.LComposerOthersTitle, len(c.Others))
+		for i, x := range c.Others {
+			if i == maxListedEntries {
+				fmt.Fprintf(b, t.LineMore, len(c.Others)-maxListedEntries)
+				break
+			}
+			switch {
+			case x.From == "":
+				fmt.Fprintf(b, t.LComposerAdded, mdCode(x.Name), mdCode(x.To))
+			case x.To == "":
+				fmt.Fprintf(b, t.LComposerRemoved, mdCode(x.Name), mdCode(x.From))
+			default:
+				fmt.Fprintf(b, t.LComposerChanged, mdCode(x.Name), mdCode(x.From), mdCode(x.To))
+			}
+		}
+	}
+	if len(c.NewExtensions) > 0 {
+		fmt.Fprintf(b, "\n**%s (%d)**\n\n", t.LComposerExtTitle, len(c.NewExtensions))
+		b.WriteString(t.LComposerExtIntro)
+		for i, x := range c.NewExtensions {
+			if i == maxListedEntries {
+				fmt.Fprintf(b, t.LineMore, len(c.NewExtensions)-maxListedEntries)
+				break
+			}
+			fmt.Fprintf(b, t.LComposerExtLine, mdCode(x))
+		}
+	}
+	if len(c.ComposerRequirements) > 0 {
+		fmt.Fprintf(b, "\n**%s (%d)**\n\n", t.LComposerToolTitle, len(c.ComposerRequirements))
+		b.WriteString(t.LComposerToolIntro)
+		for i, x := range c.ComposerRequirements {
+			if i == maxListedEntries {
+				fmt.Fprintf(b, t.LineMore, len(c.ComposerRequirements)-maxListedEntries)
+				break
+			}
+			fmt.Fprintf(b, t.LComposerToolLine, mdCode(x.Package), mdCode(x.Version), mdCode(x.Name), mdCode(x.Constraint))
+		}
+	}
+	if len(several) > 0 {
+		fmt.Fprintf(b, "\n**%s (%d)**\n\n", t.LComposerSeveralTitle, len(several))
+		b.WriteString(t.LComposerSeveralIntro)
+		for i, p := range several {
+			if i == maxListedEntries {
+				fmt.Fprintf(b, t.LineMore, len(several)-maxListedEntries)
+				break
+			}
+			fmt.Fprintf(b, t.LComposerSeveralLine, mdCode(p.Name), mdCode(p.Installed))
 		}
 	}
 }

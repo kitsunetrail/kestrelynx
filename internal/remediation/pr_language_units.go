@@ -93,12 +93,6 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		return u
 	}
 
-	if it.Manager == ManagerComposer {
-		// The pull request of a Composer update is not made yet: nothing is
-		// written, and the item stays in the plan with this outcome.
-		return manual(ReasonArtifactsUnusable, "a pull request for an update of %s is not made yet", it.Manager.LockfileName())
-	}
-
 	var lockPaths []string
 	for _, f := range it.Source.Files {
 		if f.Repository != "" {
@@ -148,12 +142,16 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		// A Bundler update changes Gemfile.lock and nothing else.
 		return manual(ReasonArtifactsUnusable, "a Bundler update changes %s only, and the item lists %d file(s)", ld.lockPath, len(it.Artifacts))
 	}
+	if it.Manager == ManagerComposer && (len(it.Artifacts) != 1 || it.Artifacts[0].Path != ld.lockPath) {
+		// A Composer update changes composer.lock and nothing else.
+		return manual(ReasonArtifactsUnusable, "a Composer update changes %s only, and the item lists %d file(s)", ld.lockPath, len(it.Artifacts))
+	}
 
 	rec := LangRecord{Manager: string(it.Manager), InputFingerprint: LanguageInputFingerprint(*it)}
 	ld.legacyFP = legacyCargoFingerprint(*it)
-	if it.Manager == ManagerCargo || it.Manager == ManagerBundler {
+	if it.Manager == ManagerCargo || it.Manager == ManagerBundler || it.Manager == ManagerComposer {
 		// The SHA-256 the update recorded, which a plan read back from its
-		// file still has (the content is not kept there). Both managers move
+		// file still has (the content is not kept there). These managers move
 		// more than the targets, so the same targets can make another file.
 		rec.LockSHA256 = it.Artifacts[0].SHA256
 	}
@@ -163,8 +161,8 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 			continue
 		}
 		switch {
-		case p.Removed && (it.Manager != ManagerCargo || p.Ecosystem != typeCargo || p.Installed == "" || p.AdoptedVersion != ""):
-			return manual(ReasonArtifactsUnusable, "%s is marked as no longer used, which only a Cargo crate with an installed version and no version it is updated to can be", p.Name)
+		case p.Removed && !((it.Manager == ManagerCargo && p.Ecosystem == typeCargo) || (it.Manager == ManagerComposer && p.Ecosystem == typeComposerVendor)) || p.Removed && (p.Installed == "" || p.AdoptedVersion != ""):
+			return manual(ReasonArtifactsUnusable, "%s is marked as no longer used, which only a Cargo crate or a Composer package with an installed version and no version it is updated to can be", p.Name)
 		case !p.Removed && p.AdoptedVersion == "":
 			return manual(ReasonArtifactsUnusable, "%s has no version the update resolved to", p.Name)
 		}
@@ -232,6 +230,23 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 				continue
 			}
 			rec.Remaining = append(rec.Remaining, LangRemaining{Ecosystem: p.Ecosystem, Name: p.matchName(), Reason: p.Reason, Planned: true, Detail: clipRunes(p.Detail, maxRemainingDetail)})
+			ld.view.Remaining = append(ld.view.Remaining, PRLanguageRemaining{
+				Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed,
+				Target: p.SelectionLowerBound, Reason: p.Reason, Detail: p.Detail, Planned: true,
+			})
+		}
+	}
+	if it.Manager == ManagerComposer {
+		// A package the plan matched to composer.lock for which the search for
+		// a target found none stays with a person, with the reason it was left
+		// for; the pull request says so, and a plan that ties its item to the
+		// pull request gives the package that reason again.
+		for i := range it.Packages {
+			p := it.Packages[i]
+			if p.Action != ActionManual || !composerPlannedPackage(p) {
+				continue
+			}
+			rec.Remaining = append(rec.Remaining, LangRemaining{Ecosystem: p.Ecosystem, Name: p.matchName(), From: cargoFrom(p), Reason: p.Reason, Planned: true, Detail: clipRunes(p.Detail, maxRemainingDetail)})
 			ld.view.Remaining = append(ld.view.Remaining, PRLanguageRemaining{
 				Name: p.Name, Ecosystem: p.Ecosystem, Relation: string(p.Relation), From: p.Installed,
 				Target: p.SelectionLowerBound, Reason: p.Reason, Detail: p.Detail, Planned: true,
@@ -440,9 +455,17 @@ func cargoChainMoves(c *CargoLockChange, entries []LangKeyEntry) []LangChainMove
 	return sortedLangChain(out)
 }
 
-// cargoFrom is the installed version of a Cargo crate, which the records of a
-// pull request tell its crates apart by, and "" for every other package.
+// cargoFrom is the installed version of a Cargo crate or a Composer package,
+// which the records of a pull request tell them apart by, and "" for every
+// other package. A Composer version is in its normalized form, so that a scan
+// that writes it another way ("v2.1.0" for "2.1.0") is the same package.
 func cargoFrom(p LanguagePackage) string {
+	if p.Ecosystem == typeComposerVendor {
+		if v, ok := parseComposerVersion(p.Installed); ok {
+			return v.String()
+		}
+		return p.Installed
+	}
 	if p.Ecosystem == typeCargo {
 		return p.Installed
 	}

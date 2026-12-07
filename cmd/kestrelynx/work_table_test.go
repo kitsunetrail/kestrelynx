@@ -143,7 +143,7 @@ func TestKubernetesImagesFollowTheRuntimeTable(t *testing.T) {
 		}
 		repos[repo] = true
 	}
-	for _, want := range []string{"docker.io/library/node", "docker.io/library/python", "docker.io/library/golang", "docker.io/library/gradle", "docker.io/library/rust", "docker.io/library/ruby"} {
+	for _, want := range []string{"docker.io/library/node", "docker.io/library/python", "docker.io/library/golang", "docker.io/library/gradle", "docker.io/library/rust", "docker.io/library/ruby", "docker.io/library/composer"} {
 		if !repos[want] {
 			t.Errorf("no probe image of %s in %v", want, probes)
 		}

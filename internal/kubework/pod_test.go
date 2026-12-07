@@ -272,3 +272,39 @@ func TestBuildPodOfARubyImageMountsNothingAtTheGemDirectory(t *testing.T) {
 		t.Errorf("%d volumes", n)
 	}
 }
+
+// The Pod of a composer image has no volume at the web root the image leaves
+// open to everyone, and none at /var/tmp: the read-only root is what keeps the
+// job from writing there, and the job's Composer home and cache are under the
+// memory volume of the home.
+func TestBuildPodOfAComposerImageMountsNothingAtTheWebRoot(t *testing.T) {
+	p := testParams()
+	p.WorkImage = "docker.io/library/composer@sha256:" + strings.Repeat("6", 64)
+	p.Env = append(p.Env, "HOME=/home/worker", "COMPOSER_HOME=/home/worker/composer-home", "COMPOSER_CACHE_DIR=/home/worker/composer-cache")
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	pod := BuildPod(p)
+	if mustJSON(normalized(pod)) == mustJSON(normalized(BuildPod(testParams()))) {
+		t.Error("the image and environment are not in the Pod")
+	}
+	work := workOf(pod)
+	if sec := secOf(work); sec["readOnlyRootFilesystem"] != true {
+		t.Errorf("security context: %+v", sec)
+	}
+	mounted := map[string]bool{}
+	for _, m := range work["volumeMounts"].([]any) {
+		mounted[m.(pm)["mountPath"].(string)] = true
+	}
+	for _, path := range []string{"/var/www/html", "/var/tmp", "/var/www"} {
+		if mounted[path] {
+			t.Errorf("a mount at %s", path)
+		}
+	}
+	if !mounted["/tmp"] || !mounted["/home/worker"] {
+		t.Errorf("mounts: %v", mounted)
+	}
+	if n := len(specOf(pod)["volumes"].([]any)); n != 5 {
+		t.Errorf("%d volumes", n)
+	}
+}

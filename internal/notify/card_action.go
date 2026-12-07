@@ -210,6 +210,10 @@ type cardAction struct {
 	// Seconds is the cooldown period of the composer.json of a Composer
 	// project, when the item waits for it.
 	Seconds int64
+	// Several says the package the line is about was found at the same
+	// version in more than one installed.json of the image the card is of, so
+	// that an update of the lockfile does not say which copy it fixes.
+	Several bool
 
 	// Command is the command of the Dockerfile that updates the OS packages,
 	// of actRebuildUpgrade.

@@ -444,8 +444,9 @@ func TestIntegrationLangUpdate(t *testing.T) {
 	// table update), whatever the reason.
 	for _, r := range worker.Runtimes() {
 		// A Gradle row is one of many pairs of a version and a JDK; the ones its
-		// own integration test runs are recorded by that test.
-		if r.HasImage() && r.Kind != worker.KindGradle && !r.EndOfLife(now) && !ran[r.ID] {
+		// own integration test runs are recorded by that test. The Composer row
+		// is run by TestIntegrationComposerUpdate here and in internal/docker.
+		if r.HasImage() && r.Kind != worker.KindGradle && r.Kind != worker.KindComposer && !r.EndOfLife(now) && !ran[r.ID] {
 			t.Errorf("the runtime %s is in the table and in support, and no case ran in it and passed", r.ID)
 		}
 	}

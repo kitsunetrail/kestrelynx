@@ -1,11 +1,12 @@
 name: Runtime table
 
 # Moves the pins of internal/worker/runtimes.json (the official Node.js, Python,
-# Go, Gradle, Rust and Ruby images the update containers run in) to the images the series tags
+# Go, Gradle, Rust, Ruby and Composer images the update containers run in) to the images the series tags
 # point at now, and opens a pull request when something changed. The pull
 # request is made only after the new images pass every check:
 #   - the tags are resolved to image index digests, and both platforms are run
-#     to read the exact versions of Node.js, Python, pip, Go, Ruby and RubyGems
+#     to read the exact versions of Node.js, Python, pip, Go, Ruby, RubyGems,
+#     Composer and PHP, and the plugin and runtime API versions of Composer
 #   - the image configuration declares no volumes and no health check
 #   - the final filesystem of each platform holds exactly the paths the table
 #     says are covered by a tmpfs as writable by the job user
@@ -33,6 +34,12 @@ name: Runtime table
 #     the ruby executable, the default gem directory and the system-wide gemrc
 #     that the work program fixes, records the sha256 of that gemrc, and stops
 #     when it holds more than default arguments of the gem command
+#   - the Composer row (series 2) is the image the tag composer:2 points at; it
+#     is run like the others, reads its versions from the image, has no support
+#     dates and is not replaced by a newer series; it counts as tested only
+#     after two tests have run the image and passed: the Docker test of the
+#     update of a lock file, and the update test that runs the main process's
+#     checks over a lock file a real update wrote
 # After the pull request is merged, runtimes-publish.yml publishes the table to
 # GHCR and running instances fetch it; the container image carries it from its
 # next build on.
@@ -121,6 +128,25 @@ jobs:
           KESTRELYNX_IT_TESTED_RUNTIMES: ${{ runner.temp }}/tested-runtimes.txt
         run: go test ./internal/docker -run 'TestIntegrationBundlerPinAndRelock$' -count=1 -timeout 30m
 
+      # The Composer image is run by two tests. Each adds the runtime it ran
+      # and passed to a file of its own, and the row is recorded only when both
+      # files name it: the second test runs a real update through the checks of
+      # the main process, which tells that the lock entries a new Composer
+      # writes are still the ones those checks expect.
+      - name: Composer update test against the new image
+        if: steps.changed.outputs.changed == 'true'
+        env:
+          KESTRELYNX_DOCKER_IT: "1"
+          KESTRELYNX_IT_TESTED_RUNTIMES: ${{ runner.temp }}/tested-composer-docker.txt
+        run: go test ./internal/docker -run 'TestIntegrationComposerUpdate$' -count=1 -timeout 30m
+
+      - name: Composer pull request candidate test against the new image
+        if: steps.changed.outputs.changed == 'true'
+        env:
+          KESTRELYNX_WORKER_IT: "1"
+          KESTRELYNX_IT_TESTED_RUNTIMES: ${{ runner.temp }}/tested-composer-update.txt
+        run: go test ./internal/remediation -run 'TestIntegrationComposerUpdate$' -count=1 -timeout 30m
+
       # The test writes the runtimes its cases ran in and passed; a row no case
       # ran in (a series just added, for instance) is checked by the steps above
       # but carries no record of an integration test.
@@ -129,6 +155,10 @@ jobs:
         run: |
           set -eu
           ids=$(cat "$RUNNER_TEMP/tested-runtimes.txt")
+          # A runtime two tests run counts only when both passed.
+          touch "$RUNNER_TEMP/tested-composer-docker.txt" "$RUNNER_TEMP/tested-composer-update.txt"
+          both=$(comm -12 <(sort -u "$RUNNER_TEMP/tested-composer-docker.txt") <(sort -u "$RUNNER_TEMP/tested-composer-update.txt"))
+          ids=$(echo $ids $both)
           if [ -n "$ids" ]; then
             python3 scripts/update_runtimes.py mark-tested --platform linux/amd64 --only $ids
           fi

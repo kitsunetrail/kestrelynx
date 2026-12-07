@@ -146,9 +146,30 @@ type LangWaitRecord struct {
 	Count int `json:"count,omitempty"`
 	// StopReason is the reason of a chain_stopped record.
 	StopReason Reason `json:"stop_reason,omitempty"`
+	// Planned are, for a Composer item put off for the age of a release, the
+	// packages the search for a target had already left to a person, with
+	// their reasons: the pass that applies the wait again does not run the
+	// search and gives them back. Empty for every other record.
+	Planned []LangWaitPlanned `json:"planned,omitempty"`
+	// PlannedComplete says Planned holds every such package of the item, and
+	// is the only form of the record the wait is applied again from. A record
+	// of a Composer item without it (one that did not fit, or one written
+	// before the list was kept) is not applied: the update runs again.
+	PlannedComplete bool `json:"planned_complete,omitempty"`
 	// LastSeenAt is the last time an item with these inputs was in the plan.
 	LastSeenAt time.Time `json:"last_seen_at"`
 }
+
+// LangWaitPlanned is a package of a waiting item that was left to a person.
+type LangWaitPlanned struct {
+	Ecosystem string `json:"ecosystem"`
+	Name      string `json:"name"`
+	Reason    Reason `json:"reason"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// maxWaitPlanned is the most packages a wait record keeps the reasons of.
+const maxWaitPlanned = 256
 
 // isStop reports whether the record is a stop of the chain update.
 func (w LangWaitRecord) isStop() bool { return w.Kind == chainStoppedKind }

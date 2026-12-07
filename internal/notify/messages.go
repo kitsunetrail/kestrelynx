@@ -426,6 +426,7 @@ type messages struct {
 	CardLangRubySide         string // "the copy Ruby itself bundles stays (%s)" (the reason)
 	CardLangUnknownSideFile  string // "whether updating %[1]s also fixes the copy found in another place cannot be told (%[2]s)" (the file, the reason)
 	CardLangUnknownSide      string // "whether this pull request fixes the copy found elsewhere cannot be told (%s)" (the reason)
+	CardLangSeveral          string // "the same version is also in another installed.json of the image, so which copy updating %s fixes cannot be told" (the file)
 	CardLangUnconfirmed      string
 	// The pull request clause of an action line. %[1]s names the pull
 	// requests, or is the reason of a clause that names none; %[2]s of
@@ -638,6 +639,7 @@ type messages struct {
 	PlanRuntimeEOLNoDate         string // the same for a runtime the table has no date for (runtime name)
 	PlanRubyCooldown             string // "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets" (days)
 	PlanComposerCooldown         string // "a version the update brings in was published less than %s ago, the cooldown period composer.json sets" (period)
+	PlanComposerSeveral          string // "%[1]s %[2]s: the same version is also in another installed.json of the image, so which copy updating %[3]s fixes cannot be told" (name, installed, file)
 	PeriodDays                   string // "%d days"
 	PeriodHours                  string // "%d hours"
 	PeriodMinutes                string // "%d minutes"
@@ -979,6 +981,7 @@ var enMessages = messages{
 	CardLangRubySide:         "the copy Ruby itself bundles stays (%s)",
 	CardLangUnknownSideFile:  "whether updating %[1]s also fixes the copy found in another place cannot be told (%[2]s)",
 	CardLangUnknownSide:      "whether this pull request fixes the copy found in another place cannot be told (%s)",
+	CardLangSeveral:          "the same version is also in another installed.json of the image, so which copy updating %s fixes cannot be told",
 	CardLangUnconfirmed:      "the update to %s could not be confirmed",
 
 	CardPR:              "Pull Request %s",
@@ -1178,6 +1181,7 @@ var enMessages = messages{
 	PlanRuntimeEOLNoDate:         "%[1]s is past the end of its support; upgrade the runtime before updating",
 	PlanRubyCooldown:             "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets",
 	PlanComposerCooldown:         "a version the update brings in was published less than %s ago, the cooldown period composer.json sets",
+	PlanComposerSeveral:          "%[1]s %[2]s: the same version is also in another installed.json of the image, so which copy updating %[3]s fixes cannot be told",
 	PeriodDays:                   "%d days",
 	PeriodHours:                  "%d hours",
 	PeriodMinutes:                "%d minutes",
@@ -1515,6 +1519,7 @@ var jaMessages = messages{
 	CardLangRubySide:         "Ruby 本体に同梱の写しは残る(%s)",
 	CardLangUnknownSideFile:  "%[1]s の更新で別の場所の写しも直るかは分からない(%[2]s)",
 	CardLangUnknownSide:      "別の場所にある写しをこの PR が直すかは分からない(%s)",
+	CardLangSeveral:          "同じ版が別の installed.json にもあり、%s の更新でどの写しが直るかは分からない",
 	CardLangUnconfirmed:      "%s の更新内容を確認できない",
 
 	CardPR:              "Pull Request %s",
@@ -1714,6 +1719,7 @@ var jaMessages = messages{
 	PlanRuntimeEOLNoDate:         "%[1]s はサポート終了。実行環境を上げてから更新してください",
 	PlanRubyCooldown:             "更新で入る版の公開から、Gemfile の cooldown の %d 日が経っていない",
 	PlanComposerCooldown:         "更新で入る版の公開から、composer.json の cooldown の期間(%s)が経っていない",
+	PlanComposerSeveral:          "%[1]s %[2]s: 同じ版が別の installed.json にもあり、%[3]s の更新でどの写しが直るかは分からない",
 	PeriodDays:                   "%d 日",
 	PeriodHours:                  "%d 時間",
 	PeriodMinutes:                "%d 分",

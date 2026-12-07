@@ -298,7 +298,10 @@ func (o FindingOrigin) key() string {
 // LanguagePackage is one package version running in the image, with what the
 // unit's dependency files say about it.
 type LanguagePackage struct {
-	Name string `json:"name"` // as the image reports it
+	// searchLeft says the search for a target version of a Composer item made
+	// the package manual in this pass. It is not part of the record.
+	searchLeft bool
+	Name       string `json:"name"` // as the image reports it
 	// Normalized is the Python name used for matching (PEP 503); empty for
 	// other ecosystems.
 	Normalized string `json:"normalized,omitempty"`

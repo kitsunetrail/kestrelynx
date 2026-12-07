@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update internal/worker/runtimes.json from the official Node.js, Python, Go, Gradle, Rust and Ruby images.
+"""Update internal/worker/runtimes.json from the official Node.js, Python, Go, Gradle, Rust, Ruby and Composer images.
 
 The update containers run in the official images the table pins by digest. This
 script moves the pins forward and checks that the new images are still safe to
@@ -29,6 +29,11 @@ use. It needs the docker CLI (with buildx); Trivy runs from its container image.
                system configuration directory of RubyGems) and the sha256 of
                the system-wide gemrc, which may hold nothing but default
                arguments of the gem command.
+               The Composer row is made from the image its tag (composer:2)
+               points at: the run reads the Composer version, the PHP
+               version and the plugin and runtime API versions of that Composer
+               from the image itself, and the image's own versions must agree
+               with them. The row has no support dates.
   mark-tested  record the manifest digest of a platform for the runtimes named
                with --only, the ones whose fixtures passed on it; no other row
                is recorded
@@ -67,14 +72,15 @@ KINDS = {
     "ruby": {"product": "ruby", "image": "ruby", "tag": "%s-slim-trixie", "prefix": ""},
 }
 # The environment variable of the image that holds the exact version.
-VERSION_ENV = {"node": "NODE_VERSION", "python": "PYTHON_VERSION", "golang": "GOLANG_VERSION", "ruby": "RUBY_VERSION"}
+VERSION_ENV = {"node": "NODE_VERSION", "python": "PYTHON_VERSION", "golang": "GOLANG_VERSION", "ruby": "RUBY_VERSION",
+               "composer": "COMPOSER_VERSION"}
 # Paths the official images leave writable by everyone; a new row starts from
 # them and the scan of the image has to agree.
 STANDARD_COVERED_PATHS = ["/tmp", "/var/tmp", "/run/lock"]
 # The Go image also leaves its GOPATH writable by everyone, and the Ruby images
 # their gem directory.
 EXTRA_COVERED_PATHS = {"golang": ["/go"], "ruby": ["/usr/local/bundle"]}
-FIELD_ORDER = ["id", "kind", "series", "version", "jdk", "pip", "rubygems", "gemrc_sha256", "image", "tag", "exact_tag", "index_digest", "platforms",
+FIELD_ORDER = ["id", "kind", "series", "version", "jdk", "pip", "rubygems", "gemrc_sha256", "php", "composer_plugin_api", "composer_runtime_api", "image", "tag", "exact_tag", "index_digest", "platforms",
                "covered_paths", "volumes_empty", "volumes", "healthcheck", "support", "eol", "eol_month_only", "lts_from",
                "checked", "tested"]
 
@@ -179,7 +185,9 @@ def docker_run(pinned, platform, *args, user=None):
 
 def exact_versions(row, pinned, platform):
     """Return (language version, pip version) the image reports for a platform;
-    for a Ruby image the second is the RubyGems version."""
+    for a Ruby image the second is the RubyGems version, and for a Composer
+    image the version is Composer's and the second is the tuple of the PHP
+    version and the plugin and runtime API versions."""
     if row["kind"] == "node":
         out = docker_run(pinned, platform, "node", "--version")
         if not out.startswith("v"):
@@ -193,6 +201,8 @@ def exact_versions(row, pinned, platform):
         return f[2][2:], ""
     if row["kind"] == "ruby":
         return ruby_versions(row, pinned, platform)
+    if row["kind"] == "composer":
+        return composer_versions(row, pinned, platform)
     if row["kind"] != "python":
         raise Failure("%s: no way to read the version of a %s image" % (row.get("id"), row["kind"]))
     py = "python" + row["series"]
@@ -240,6 +250,38 @@ def ruby_versions(row, pinned, platform):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", rubygems):
         raise Failure("ruby printed the versions %r and %r" % (version, rubygems))
     return version, rubygems
+
+
+# The places of the official composer image the work program fixes: the php
+# executable and the Composer file, which php runs directly.
+COMPOSER_PHP = "/usr/local/bin/php"
+COMPOSER_FILE = "/usr/bin/composer"
+# The Composer file is loaded as a phar and its autoloader is required; no
+# command of Composer runs. The path of the file is the first argument.
+COMPOSER_FACTS_SCRIPT = ('Phar::loadPhar($argv[1], "composer.phar");\n'
+                         'require "phar://composer.phar/vendor/autoload.php";\n'
+                         'echo "php=", PHP_VERSION, "\\n";\n'
+                         'echo "composer=", Composer\\Composer::VERSION, "\\n";\n'
+                         'echo "plugin_api=", Composer\\Plugin\\PluginInterface::PLUGIN_API_VERSION, "\\n";\n'
+                         'echo "runtime_api=", Composer\\Composer::RUNTIME_API_VERSION, "\\n";\n')
+COMPOSER_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+def composer_versions(row, pinned, platform):
+    """Return (Composer version, (PHP version, plugin API version, runtime API
+    version)) the image reports for a platform, read from the constants of the
+    Composer file by the image's own php."""
+    out = docker_run(pinned, platform, COMPOSER_PHP, "-r", COMPOSER_FACTS_SCRIPT, COMPOSER_FILE, user=JOB_USER)
+    facts = {}
+    for line in out.split("\n"):
+        key, sep, val = line.partition("=")
+        if not sep or key in facts or key not in ("php", "composer", "plugin_api", "runtime_api"):
+            raise Failure("%s %s: php printed %r" % (row["id"], platform, out))
+        facts[key] = val
+    if set(facts) != {"php", "composer", "plugin_api", "runtime_api"}:
+        raise Failure("%s %s: php printed %r" % (row["id"], platform, out))
+    for key, val in facts.items():
+        if not COMPOSER_VERSION_RE.match(val):
+            raise Failure("%s %s: php printed %r as %s" % (row["id"], platform, val, key))
+    return facts["composer"], (facts["php"], facts["plugin_api"], facts["runtime_api"])
 
 
 def check_gemrc(content):
@@ -1028,7 +1070,7 @@ def cmd_resolve_rust(table, only, today, report, registry=None, stable=None, fac
 
 # ---- the commands ----
 
-IMAGE_FIELDS = ("version", "pip", "rubygems", "gemrc_sha256", "exact_tag", "index_digest", "platforms")
+IMAGE_FIELDS = ("version", "pip", "rubygems", "gemrc_sha256", "php", "composer_plugin_api", "composer_runtime_api", "exact_tag", "index_digest", "platforms")
 
 
 def add_new_series(table, only, today, report):
@@ -1073,7 +1115,8 @@ def resolve_row(row, facts, today, report):
     versions, gemrcs = set(), set()
     for plat in PLATFORMS:
         run("docker", "pull", "--quiet", "--platform", plat, pinned[plat])
-        versions.add(exact_versions(row, pinned[plat], plat))
+        got = exact_versions(row, pinned[plat], plat)
+        versions.add(got)
         cfg = image_config(pinned[plat], plat)
         if cfg.get("Volumes"):
             raise Failure("%s %s declares volumes: %s" % (rid, plat, sorted(cfg["Volumes"])))
@@ -1085,6 +1128,8 @@ def resolve_row(row, facts, today, report):
             raise Failure("%s %s: %s is %r, the executable reports %r" % (rid, plat, key, env.get(key), next(iter(versions))[0]))
         if row["kind"] == "ruby":
             gemrcs.add(gemrc_sha256(row, pinned[plat], plat))
+        if row["kind"] == "composer" and env.get("PHP_VERSION") != got[1][0]:
+            raise Failure("%s %s: PHP_VERSION is %r, php reports %r" % (rid, plat, env.get("PHP_VERSION"), got[1][0]))
         writable = scan_image(pinned[plat], plat)
         if sorted(writable) != sorted(row["covered_paths"]):
             raise Failure("%s %s: the job user could write %s, the table covers %s" % (rid, plat, writable, row["covered_paths"]))
@@ -1093,14 +1138,22 @@ def resolve_row(row, facts, today, report):
     if len(gemrcs) > 1:
         raise Failure("%s: the platforms have different gemrc files: %s" % (rid, sorted(gemrcs)))
     version, pip = versions.pop()
+    if row["kind"] == "composer" and resolve_index(row["image"], version)[0] != index:
+        # The exact tag of a Composer image is the version alone.
+        raise Failure("%s:%s is not the image %s:%s points at" % (row["image"], version, row["image"], row["tag"]))
     findings = trivy(pinned["linux/amd64"], "linux/amd64")
-    extra = ("rubygems " if row["kind"] == "ruby" else "pip ") + (pip or "-")
+    if row["kind"] == "composer":
+        extra = "php %s, plugin API %s, runtime API %s" % pip
+    else:
+        extra = ("rubygems " if row["kind"] == "ruby" else "pip ") + (pip or "-")
     new = dict(row)
     new.update(version=version, index_digest=index, platforms=manifests, exact_tag=version + row["tag"][len(row["series"]):])
     if row["kind"] == "python":
         new["pip"] = pip
     if row["kind"] == "ruby":
         new["rubygems"], new["gemrc_sha256"] = pip, gemrcs.pop()
+    if row["kind"] == "composer":
+        new["php"], new["composer_plugin_api"], new["composer_runtime_api"] = pip
     if facts:
         refresh_facts(new, facts)
     image_changed = any(new.get(f) != row.get(f) for f in IMAGE_FIELDS)

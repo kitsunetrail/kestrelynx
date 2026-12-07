@@ -245,12 +245,16 @@ func applyLanguageWaits(recs []LangWaitRecord, items []*LanguageItem, now time.T
 			case ti >= 0 && recs[ti].Kind == w.Kind:
 				recs[ti].Count++
 				recs[ti].RetryAfter = w.RetryAfter
+				recs[ti].Planned, recs[ti].PlannedComplete = composerWaitPlanned(it)
 			case ti >= 0:
 				recs[ti].Kind, recs[ti].Count, recs[ti].RetryAfter = w.Kind, 1, w.RetryAfter
+				recs[ti].Planned, recs[ti].PlannedComplete = composerWaitPlanned(it)
 			default:
+				planned, complete := composerWaitPlanned(it)
 				recs = append(recs, LangWaitRecord{
 					Repo: it.Source.Repository, BaseBranch: it.Source.BaseBranch, LockPath: languageLockPath(*it),
 					InputFingerprint: it.inputFingerprint, Kind: w.Kind, RetryAfter: w.RetryAfter, Count: 1, LastSeenAt: now,
+					Planned: planned, PlannedComplete: complete,
 				})
 			}
 		}
@@ -300,4 +304,53 @@ func ApplyWaitSaveFailure(plan *Plan, err error) {
 // waitNotRecordedDetail is the detail given to what could not wait.
 func waitNotRecordedDetail(kind string) string {
 	return fmt.Sprintf("%s (%s)", waitNotRecorded, kind)
+}
+
+// composerWaitPlanned are the packages of a Composer item that the plan
+// matched to composer.lock and that are with a person as the item is put off,
+// as a wait record keeps them, and whether the list holds every such package
+// (the count and the details are bounded). Nil and false for an item of
+// another manager.
+func composerWaitPlanned(it *LanguageItem) (out []LangWaitPlanned, complete bool) {
+	if it.Manager != ManagerComposer {
+		return nil, false
+	}
+	for _, p := range it.Packages {
+		if p.Action != ActionManual || !composerPlannedPackage(p) {
+			continue
+		}
+		if len(out) == maxWaitPlanned {
+			return out, false
+		}
+		out = append(out, LangWaitPlanned{Ecosystem: p.Ecosystem, Name: p.matchName(), Reason: p.Reason, Detail: clipRunes(p.Detail, maxRemainingDetail)})
+	}
+	return out, true
+}
+
+// composerRestoreWaited gives the packages of a Composer item that is put off
+// again from the record of its wait the reasons the record kept for them: they
+// are with a person, and only the others wait.
+func composerRestoreWaited(it *LanguageItem, w *LangWaitRecord) {
+	if it.Manager != ManagerComposer || w == nil {
+		return
+	}
+	for i := range it.Packages {
+		p := &it.Packages[i]
+		if p.Ecosystem != typeComposerVendor || p.Action != ActionUpdate || !composerPlannedPackage(*p) {
+			continue
+		}
+		for _, x := range w.Planned {
+			if x.Ecosystem == p.Ecosystem && x.Name == p.matchName() {
+				manualPackage(p, x.Reason, x.Detail)
+				break
+			}
+		}
+	}
+}
+
+// composerWaitHolds reports whether the record of an item's wait may be
+// applied again without running the update: for a Composer item only when it
+// holds every package left to a person, which the pass that wrote it saved.
+func composerWaitHolds(it *LanguageItem, w *LangWaitRecord) bool {
+	return it.Manager != ManagerComposer || w.PlannedComplete
 }

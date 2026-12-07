@@ -228,8 +228,8 @@ runtime:
 # KestreLynx uses HTTPS to public or configured private image registries and
 # GitHub for mapped sources; Trivy downloads databases and comparison images.
 #
-# Language updates use public npm, PyPI, the Go module proxy and checksum database, Maven Central, the crates.io index and RubyGems.
-# Docker or Kubernetes nodes fetch official Node.js, Python, Go, Gradle, Rust and Ruby images from Docker Hub or the configured mirror.
+# Language updates use public npm, PyPI, the Go module proxy and checksum database, Maven Central, the crates.io index, RubyGems and Packagist.
+# Docker or Kubernetes nodes fetch official Node.js, Python, Go, Gradle, Rust, Ruby and Composer images from Docker Hub or the configured mirror.
 #
 # With remediation disabled, scans and notifications are unchanged.
 #
@@ -557,10 +557,10 @@ runtime:
 #     # job's deadline for startup and reporting (internal maximum: 60m).
 #     dependency_jobs_per_cycle: 3
 #     job_timeout: 6m
-#   # Language updates use official Docker Hub Node.js, Python, Go, Gradle, Rust and Ruby images,
+#   # Language updates use official Docker Hub Node.js, Python, Go, Gradle, Rust, Ruby and Composer images,
 #   # pinned by digest in a table bundled with KestreLynx.
 #   #
-#   # The table lists supported series for Node.js, Python, Go, Gradle, Rust and Ruby.
+#   # The table lists supported series for Node.js, Python, Go, Gradle, Rust, Ruby and Composer.
 #   # End-of-life series require manual handling.
 #   #
 #   # KestreLynx fetches npm, pnpm and uv from public registries, checks them
@@ -601,7 +601,7 @@ runtime:
 #   #   # Optional Docker Hub mirror: lowercase host[:port][/path], with no
 #   #   # scheme, tag or digest; empty uses Docker Hub.
 #   #   registry: registry.example.com:5000/dockerhub
-#   #   # The mirror serves library/node, library/python, library/golang, library/gradle, library/rust and library/ruby under this path,
+#   #   # The mirror serves library/node, library/python, library/golang, library/gradle, library/rust, library/ruby and library/composer under this path,
 #   #   # with the same digests; a mirror that changes an image is refused.
 #   #   runtime_table:
 #   #     # Fetch the published runtime table at startup and before each scan

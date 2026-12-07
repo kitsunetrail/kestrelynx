@@ -133,6 +133,13 @@ func (rd renderer) actionLine(c pkgCard) string {
 				kept = append(kept, cl)
 			}
 		}
+		if a.Several {
+			file := msg.CardDependencyFiles
+			if a.File != "" {
+				file = litMrkdwn(a.File)
+			}
+			kept = append(kept, fmt.Sprintf(msg.CardLangSeveral, file))
+		}
 		for _, r := range a.Sides {
 			why := planReasonText(msg.Lang, string(r))
 			switch {

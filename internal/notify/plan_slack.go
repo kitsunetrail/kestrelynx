@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/kitsunetrail/kestrelynx/internal/remediation"
+	"github.com/kitsunetrail/kestrelynx/internal/worker"
 )
 
 // Caps on the lists a line of the plan message names by item.
@@ -1285,6 +1286,7 @@ func (b *planBuilder) languageUnit(u remediation.PRUnit) planEntry {
 			left = leftOutOf(li)
 		}
 		planned = b.plannedManual(li, false)
+		b.composerSeveralLines(&e, li)
 	}
 	b.leftOutLines(&e, left, planned, b.lockName(u.Path, u.ItemKey))
 	return e
@@ -1491,7 +1493,7 @@ func (b *planBuilder) packageLines(e *planEntry, tag planTag, label, file string
 				groups = append(groups, g)
 			}
 			g.bullets = append(g.bullets, bullet)
-			if cmd := bundlerCommandLine(x); cmd != "" {
+			if cmd := packageCommandLine(x); cmd != "" {
 				g.bullets = append(g.bullets, cmd)
 			}
 			continue
@@ -1525,7 +1527,7 @@ func (b *planBuilder) packageLines(e *planEntry, tag planTag, label, file string
 			}
 			line = fmt.Sprintf(b.msg.PlanPackageReason, name, from, target, b.reason(x.reason)+b.holdClause(x), note+b.bomRaise(x))
 		}
-		if cmd := bundlerCommandLine(x); cmd != "" {
+		if cmd := packageCommandLine(x); cmd != "" {
 			hints = append(hints, cmd)
 		}
 		e.line(tag, kv(label, line))
@@ -1573,6 +1575,7 @@ func (b *planBuilder) languageItem(li remediation.LanguageItem) planEntry {
 		}
 		e.plain(file)
 		e.line(tagCandidate, kv(b.msg.PlanLblCandidate, value))
+		b.composerSeveralLines(&e, li)
 		b.plannedLines(&e, li)
 	case remediation.CategoryRebuildExpected:
 		var pkgs []remediation.LanguagePackage
@@ -1628,6 +1631,7 @@ func (b *planBuilder) languageItem(li remediation.LanguageItem) planEntry {
 			e.plain(file)
 			e.line(tagCandidate, kv(b.msg.PlanLblCandidate, b.joined(changes)))
 		}
+		b.composerSeveralLines(&e, li)
 		b.leftOutLines(&e, leftOutOf(li), b.plannedManual(li, false), path.Base(languageFile(li)))
 	case remediation.CategoryManual, remediation.CategoryNotComparable, remediation.CategoryFailed, remediation.CategoryDeferred:
 		label, tag, _ := b.outcome(li.Category)
@@ -1771,6 +1775,51 @@ func bundlerCommandLine(x pkgLine) string {
 		return ""
 	}
 	return "    " + codeSpan("bundle update --conservative "+x.name)
+}
+
+// composerCommandLine is the command a person runs to take a package of
+// composer.lock to a newer version together with what it depends on, on a line
+// of its own under the package; "" for a package that is not one the file
+// lists or whose name is not one a command is shown for.
+func composerCommandLine(x pkgLine) string {
+	name := strings.ToLower(x.name)
+	if x.manager != remediation.ManagerComposer || !x.inFile || !worker.ValidComposerName(name) {
+		return ""
+	}
+	return "    " + codeSpan("composer update "+name+" --with-dependencies")
+}
+
+// packageCommandLine is the command line a manager gives under a package that
+// needs a person, "" for a manager that gives none.
+func packageCommandLine(x pkgLine) string {
+	if cmd := bundlerCommandLine(x); cmd != "" {
+		return cmd
+	}
+	return composerCommandLine(x)
+}
+
+// composerSeveralLines names, under the label of what needs a decision, the
+// packages of a Composer item that the update takes to a new version and that
+// were found at the same version in more than one installed.json of one image:
+// an update of the lockfile does not say which copy it fixes.
+func (b *planBuilder) composerSeveralLines(e *planEntry, li remediation.LanguageItem) {
+	if li.Manager != remediation.ManagerComposer {
+		return
+	}
+	var several []remediation.LanguagePackage
+	for i := range li.Packages {
+		if p := li.Packages[i]; p.Action == remediation.ActionUpdate && p.SeveralCopies("") {
+			several = append(several, p)
+		}
+	}
+	file := litMrkdwn(path.Base(languageFile(li)))
+	for i, p := range several {
+		if i == planLeftOuts {
+			e.line(tagDecide, kv(b.msg.PlanLblDecide, strings.TrimSpace(fmt.Sprintf(b.msg.PlanMore, len(several)-planLeftOuts))))
+			break
+		}
+		e.line(tagDecide, kv(b.msg.PlanLblDecide, fmt.Sprintf(b.msg.PlanComposerSeveral, litMrkdwn(p.Name), litMrkdwn(p.Installed), file)))
+	}
 }
 
 // lockVersions are the versions the files list for a package that is listed

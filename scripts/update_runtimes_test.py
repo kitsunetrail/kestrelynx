@@ -1308,6 +1308,114 @@ class RubyTest(unittest.TestCase):
             self.assertEqual(self.resolve(row=dict(row, **{field: value}))["tested"], {}, field)
 
 
+def composer_row(**over):
+    row = {"id": "composer2", "kind": "composer", "series": "2", "image": "composer", "tag": "2",
+           "covered_paths": ["/tmp", "/var/tmp", "/var/www/html"], "volumes_empty": True, "healthcheck": False,
+           "checked": "2026-12-01", "tested": {}}
+    row.update(over)
+    return row
+
+
+class ComposerTest(unittest.TestCase):
+    def facts_output(self, **over):
+        f = dict(php="8.5.13", composer="2.11.3", plugin_api="2.11.0", runtime_api="2.2.2")
+        f.update(over)
+        return "".join("%s=%s\n" % (k, v) for k, v in f.items())
+
+    def read_versions(self, out):
+        saved = u.docker_run
+        seen = []
+        try:
+            u.docker_run = lambda pinned, plat, *a, **k: seen.append((a, k)) or out.rstrip("\n")
+            row = {"id": "composer2", "kind": "composer", "series": "2"}
+            return u.exact_versions(row, "composer@sha256:" + "a" * 64, "linux/amd64"), seen
+        finally:
+            u.docker_run = saved
+
+    def test_the_fields_of_the_composer_row_are_written_in_the_table_order(self):
+        keys = list(u.ordered(dict(reversed(list(composer_row().items())), version="2.11.3", php="8.5.13", composer_plugin_api="2.11.0",
+                                   composer_runtime_api="2.2.2", exact_tag="2.11.3")))
+        self.assertEqual(keys, [k for k in u.FIELD_ORDER if k in keys])
+        self.assertLess(keys.index("version"), keys.index("php"))
+        self.assertLess(keys.index("composer_runtime_api"), keys.index("image"))
+
+    def test_the_versions_are_read_from_the_composer_file_by_the_php_of_the_image(self):
+        got, seen = self.read_versions(self.facts_output())
+        self.assertEqual(got, ("2.11.3", ("8.5.13", "2.11.0", "2.2.2")))
+        args = seen[0][0]
+        self.assertEqual((args[0], args[1]), ("/usr/local/bin/php", "-r"))  # not whatever php is on PATH
+        self.assertEqual(args[3], "/usr/bin/composer")
+        for const in ("PluginInterface::PLUGIN_API_VERSION", "Composer::RUNTIME_API_VERSION", "Composer::VERSION", "PHP_VERSION"):
+            self.assertIn(const, args[2])
+        self.assertEqual(seen[0][1], {"user": "10001:10001"})
+
+    def test_output_that_is_not_the_four_versions_is_a_failure(self):
+        good = self.facts_output()
+        for name, out in {
+            "a missing line": good.rsplit("\n", 2)[0],
+            "a repeated line": good + "php=8.5.13\n",
+            "an unknown key": good + "extra=1.2.3\n",
+            "no value": self.facts_output(php=""),
+            "a version of two numbers": self.facts_output(composer="2.11"),
+            "a suffix": self.facts_output(plugin_api="2.11.0-dev"),
+            "text": "Fatal error: Uncaught Error",
+        }.items():
+            with self.assertRaises(u.Failure, msg=name):
+                self.read_versions(out)
+
+    def resolve(self, report=None, row=None, env=None, exact_index=None, paths=None):
+        index, amd, arm = "sha256:" + "1" * 64, "sha256:" + "2" * 64, "sha256:" + "3" * 64
+        names = ("resolve_index", "run", "exact_versions", "image_config", "scan_image", "trivy")
+        saved = {n: getattr(u, n) for n in names}
+        try:
+            tags = {"2": index, "2.11.3": exact_index or index}
+            u.resolve_index = lambda image, tag: (tags[tag], {"linux/amd64": amd, "linux/arm64": arm})
+            u.run = lambda *cmd, **kw: fake_process()
+            u.exact_versions = lambda row, ref, plat: ("2.11.3", ("8.5.13", "2.11.0", "2.2.2"))
+            u.image_config = lambda ref, plat: {"Env": env or ["PHP_VERSION=8.5.13", "COMPOSER_VERSION=2.11.3"]}
+            u.scan_image = lambda ref, plat: paths or ["/tmp", "/var/tmp", "/var/www/html"]
+            u.trivy = lambda ref, plat: []
+            return u.resolve_row(row or composer_row(), None, "2026-12-07", [] if report is None else report)
+        finally:
+            for n, f in saved.items():
+                setattr(u, n, f)
+
+    def test_a_resolved_row_records_the_versions_the_exact_tag_and_no_support_dates(self):
+        report = []
+        new = self.resolve(report=report)
+        self.assertEqual((new["version"], new["php"], new["composer_plugin_api"], new["composer_runtime_api"], new["exact_tag"]),
+                         ("2.11.3", "8.5.13", "2.11.0", "2.2.2", "2.11.3"))
+        for k in ("eol", "support", "pip", "rubygems", "gemrc_sha256"):
+            self.assertNotIn(k, new)
+        self.assertEqual(report[0], "- composer2: 2.11.3 (php 8.5.13, plugin API 2.11.0, runtime API 2.2.2)  -> sha256:111111111111")
+
+    def test_the_images_own_versions_have_to_agree_with_what_php_reports(self):
+        for name, env in {
+            "composer": ["PHP_VERSION=8.5.13", "COMPOSER_VERSION=2.11.2"],
+            "php": ["PHP_VERSION=8.5.12", "COMPOSER_VERSION=2.11.3"],
+            "no php": ["COMPOSER_VERSION=2.11.3"],
+        }.items():
+            with self.assertRaises(u.Failure, msg=name):
+                self.resolve(env=env)
+
+    def test_the_exact_tag_has_to_be_the_image_the_series_tag_points_at(self):
+        with self.assertRaises(u.Failure):
+            self.resolve(exact_index="sha256:" + "9" * 64)
+
+    def test_what_the_job_user_could_write_has_to_be_what_the_row_covers(self):
+        with self.assertRaises(u.Failure):
+            self.resolve(paths=["/tmp", "/var/tmp", "/run/lock", "/var/www/html"])
+
+    def test_a_row_whose_php_or_api_versions_changed_loses_its_test_record(self):
+        tested = {"linux/amd64": "sha256:" + "2" * 64}
+        row = dict(self.resolve(), tested=tested)
+        self.assertEqual(self.resolve(row=row)["tested"], tested)
+        for field, value in (("php", "8.5.12"), ("composer_plugin_api", "2.10.0"), ("composer_runtime_api", "2.2.1")):
+            self.assertEqual(self.resolve(row=dict(row, **{field: value}))["tested"], {}, field)
+
+    def test_support_dates_and_new_series_do_not_look_at_composer(self):
+        self.assertNotIn("composer", u.KINDS)
+
 
 if __name__ == "__main__":
     unittest.main()

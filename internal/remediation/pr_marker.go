@@ -206,7 +206,7 @@ func (m PRMarker) wellFormed() error {
 // wellFormed checks the language record of a marker.
 func (l LangRecord) wellFormed() error {
 	switch DependencyManager(l.Manager) {
-	case ManagerNpm, ManagerPnpm, ManagerUv, ManagerPip, ManagerGo, ManagerMaven, ManagerGradle, ManagerCargo, ManagerBundler:
+	case ManagerNpm, ManagerPnpm, ManagerUv, ManagerPip, ManagerGo, ManagerMaven, ManagerGradle, ManagerCargo, ManagerBundler, ManagerComposer:
 	default:
 		return fmt.Errorf("unknown manager %q", l.Manager)
 	}
@@ -215,12 +215,13 @@ func (l LangRecord) wellFormed() error {
 	}
 	cargo := DependencyManager(l.Manager) == ManagerCargo
 	bundler := DependencyManager(l.Manager) == ManagerBundler
+	composer := DependencyManager(l.Manager) == ManagerComposer
 	for _, p := range l.Packages {
 		if p.Ecosystem == "" || p.Name == "" || (p.Adopted == "" && !p.Removed) {
 			return errors.New("a package has no ecosystem, name or version")
 		}
-		if p.Removed && (!cargo || p.Ecosystem != typeCargo || p.Adopted != "" || p.From == "") {
-			return errors.New("a package no longer used is not a Cargo crate with the version it is taken from and none it is updated to")
+		if p.Removed && (!((cargo && p.Ecosystem == typeCargo) || (composer && p.Ecosystem == typeComposerVendor)) || p.Adopted != "" || p.From == "") {
+			return errors.New("a package no longer used is not a Cargo crate or a Composer package with the version it is taken from and none it is updated to")
 		}
 	}
 	for _, x := range l.Remaining {
@@ -230,16 +231,16 @@ func (l LangRecord) wellFormed() error {
 		if len(x.CargoHolds) > 0 && x.From == "" {
 			return errors.New("a remaining package names declarations that hold it back without its version")
 		}
-		if x.Detail != "" && !(cargo && x.Ecosystem == typeCargo && (x.Reason == ReasonCargoFixHeldByDependents || x.Planned)) && !(bundler && x.Ecosystem == typeGemspec && x.Planned) {
-			return errors.New("a remaining package has a detail that only a Cargo crate held back by its dependents or left to a person, or a gem left to a person, has")
+		if x.Detail != "" && !(cargo && x.Ecosystem == typeCargo && (x.Reason == ReasonCargoFixHeldByDependents || x.Planned)) && !(bundler && x.Ecosystem == typeGemspec && x.Planned) && !(composer && x.Ecosystem == typeComposerVendor && x.Planned) {
+			return errors.New("a remaining package has a detail that only a Cargo crate held back by its dependents or left to a person, or a gem or a Composer package left to a person, has")
 		}
 		for _, h := range x.CargoHolds {
 			if !cargo || x.Ecosystem != typeCargo || x.Reason != ReasonCargoFixHeldByDependents || h.Name != x.Name || h.From != x.From || h.Parent == "" || h.ParentVersion == "" || h.Req == "" {
 				return errors.New("a remaining package names a declaration that holds it back without its reason, crate or requirement")
 			}
 		}
-		if x.Planned && !(cargo && x.Ecosystem == typeCargo && x.From != "" && x.Reason == ReasonCargoFixInOtherSeries) && !(bundler && x.Ecosystem == typeGemspec && x.From == "") {
-			return errors.New("a remaining package the plan left to a person is not a Cargo crate fixed only in other series or a gem")
+		if x.Planned && !(cargo && x.Ecosystem == typeCargo && x.From != "" && x.Reason == ReasonCargoFixInOtherSeries) && !(bundler && x.Ecosystem == typeGemspec && x.From == "") && !(composer && x.Ecosystem == typeComposerVendor && x.From != "") {
+			return errors.New("a remaining package the plan left to a person is not a Cargo crate fixed only in other series, a gem or a Composer package")
 		}
 		if b := x.MavenBOM; b != nil && (x.Reason != ReasonMavenBOMSeriesUnreached || b.BOM == "" || b.From == "" || b.To == "" || b.Manages == "") {
 			return errors.New("a remaining package names a BOM release without its reason, name or versions")

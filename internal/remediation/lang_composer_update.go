@@ -13,6 +13,10 @@ import (
 // the Composer image that has been run by an integration test on the
 // platform of the jobs. A row nobody ran there is not trusted.
 func (u *LangUpdater) composerRuntime() (worker.RuntimeSpec, bool) {
+	if id := u.cfg.composerRuntimeID; id != "" {
+		rt, ok := worker.LookupRuntime(id)
+		return rt, ok && rt.Kind == worker.KindComposer && rt.HasImage()
+	}
 	for _, rt := range worker.Runtimes() {
 		if rt.Kind == worker.KindComposer && rt.HasImage() && rt.IsTestedOn(u.cfg.Platform) {
 			return rt, true

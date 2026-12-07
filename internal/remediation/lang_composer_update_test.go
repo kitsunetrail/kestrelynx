@@ -315,15 +315,21 @@ func TestComposerUpdateWithADependencyThatMoves(t *testing.T) {
 	}
 }
 
-func TestComposerUpdateCandidateIsNotMadeIntoAPullRequestYet(t *testing.T) {
+// A Composer update that passed its checks is a unit of the pull request
+// stage: it changes composer.lock only, and its record names the lock that was
+// checked.
+func TestComposerUpdateCandidateIsMadeIntoAPullRequestUnit(t *testing.T) {
 	f := newComposerUpdateFlow(t, nil)
 	it := f.run()
 	if it.Category != CategoryPRCandidate {
 		t.Fatalf("item = %s %s (%s)", it.Category, it.Reason, it.Detail)
 	}
 	u := buildLanguageUnit(&it, 0)
-	if !u.manual || u.manualReason != ReasonArtifactsUnusable || !strings.Contains(u.manualDetail, "composer.lock") {
-		t.Errorf("unit = manual %v %s (%s)", u.manual, u.manualReason, u.manualDetail)
+	if u.manual || u.path != it.Artifacts[0].Path || u.lang == nil || u.lang.record == nil {
+		t.Fatalf("unit = manual %v %s (%s), path %q", u.manual, u.manualReason, u.manualDetail, u.path)
+	}
+	if rec := u.lang.record; rec.Manager != "composer" || rec.LockSHA256 != it.Artifacts[0].SHA256 || len(rec.Packages) != 1 || rec.Packages[0].Name != "a/a" || rec.Packages[0].Adopted != "1.0.2" {
+		t.Errorf("record = %+v", rec)
 	}
 }
 

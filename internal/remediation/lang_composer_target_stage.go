@@ -131,7 +131,21 @@ func (u *LangUpdater) runComposer(ctx context.Context, it *LanguageItem, n int) 
 			upd = append(upd, i)
 		}
 	}
-	if fail := u.composerSelectTargets(ctx, it, run); fail != nil {
+	was := make([]bool, len(it.Packages))
+	for i, p := range it.Packages {
+		was[i] = p.Action == ActionUpdate
+	}
+	fail := u.composerSelectTargets(ctx, it, run)
+	if fail == nil {
+		// The packages the search left to a person are marked: the update of
+		// the others may still take one along.
+		for i := range it.Packages {
+			if i < len(was) && was[i] && it.Packages[i].Action == ActionManual {
+				it.Packages[i].searchLeft = true
+			}
+		}
+	}
+	if fail != nil {
 		// The packages the search already left to a person keep their own
 		// reasons; the failure is of those still to be updated.
 		upd = upd[:0]

@@ -252,22 +252,49 @@ RubyのPR本文には、該当するgemがあると次の一覧が加わりま�
 
 「確認したこと」には次の内容が載ります。
 
-- 作業用のRubyの版と公式イメージ、Bundlerの版とアーカイブのSHA-256、`bundler.pin`・`bundler.relock`の終了コード
-- `Gemfile.lock`から作った`Gemfile`でBundlerだけを実行し、gemのインストールやプロジェクト・gemのコードの実行を行わなかったこと
-- 変更は`Gemfile.lock`だけで、`PLATFORMS`・`DEPENDENCIES`・`RUBY VERSION`・`BUNDLED WITH`の各節は元のままであること
-- 新しく入ったgemの版と依存がrubygems.orgの索引と一致し、プロジェクトのRubyがそれらの版の要求を満たすこと
-- `Gemfile.lock`のplatformごとの依存の要求をすべて満たし、版が下がったgemがないこと
-- `Gemfile`でcooldownの日数が1日以上の場合、新しく入った版の公開から指定の日数以上が経過したこと
-- 新しく入った版がRubyGemsの下限を要求する場合だけ、インストール環境が満たす必要のある最も高い下限
+- 作業用のRubyの版、Bundlerの版、`bundler.pin`・`bundler.relock`の終了コード
+- KestreLynxが[Rubyの更新結果の検査](remediation-bundler-logic.md#bundler-update-validation)で確かめた内容
+- `Gemfile`のcooldownの日数、新しく入った版が求めるRubyGemsの下限のうち最も高いもの（それぞれ該当する場合だけ）
 - 更新前後の`Gemfile.lock`全体のスキャンで解消・残存・新規となった所見
-- 「マージ前に、CI で Gemfile.lock をそのまま使うインストールを実行してください」
-    - Bundlerを最初に起動する前に`BUNDLE_FROZEN=true`を設定する案内
-    - `bundle install`の後で、同じBundlerが使うlockfileがこのPRの`Gemfile.lock`であることを確かめる案内
-    - インストール後に`Gemfile.lock`が変わっていないことを確かめる案内
-    - CIでインストールと両方の確認を行うコマンドの例
+- 「マージ前に、CI で Gemfile.lock をそのまま使うインストールを実行してください」という案内とコマンドの例
 
 KestreLynxは、プロジェクトの`Gemfile`を使ったインストールや、アプリケーションのビルド・テスト・動作は確かめていません。
-採用条件は[Rubyの更新結果の検査](remediation-bundler-logic.md#bundler-update-validation)を参照してください。
+
+### PHPのPR {#composer-pull-requests}
+
+PHPのPRは`composer.lock`だけを更新します。
+題名には、対象が1つならパッケージ名と更新前後の版を、複数なら最初のパッケージ名と残りの件数を、`composer.lock`のパスとともに示します。
+
+「変更内容」には、パッケージごとに1行で、更新前後の版と直接依存か間接依存かを示し、依存から外れた場合は使わなくなる名前と版を示します。
+対象が50件を超える場合、51件目以降は件数だけを示します。
+
+| 題名 | 「変更内容」の行 |
+| --- | --- |
+| `Update laminas/laminas-diactoros 2.8.0 to 2.18.1 in phpcool/composer.lock` | `laminas/laminas-diactoros`: `2.8.0` から `2.18.1` へ (直接依存) |
+| `Update guzzlehttp/guzzle and 2 more packages in phpapp/composer.lock` | `guzzlehttp/guzzle`: `7.4.0` から `7.15.2` へ (直接依存)<br>`guzzlehttp/psr7`: `2.1.0` から `2.13.0` へ (間接依存)<br>`laminas/laminas-diactoros`: `2.8.0` から `2.18.1` へ (直接依存) |
+
+PHPのPR本文には、該当する項目があると次の一覧が加わります。
+表のうち「確認したこと」にある一覧は、それぞれ20件を超えた分を件数だけで示します。
+
+| 一覧の見出し | 本文の場所 | 載るもの |
+| --- | --- | --- |
+| 「この PR で脆弱性の解消を確認できなかったパッケージです (括弧内は理由)。」 | 変更内容 | 手動対応に残ったパッケージの名前と理由コード |
+| 「更新の対象にしたパッケージ」 | 確認したこと | 目標版を指定したパッケージの名前と更新前後の版 |
+| 「あわせて版が変わった、追加された、または削除されたパッケージ」 | 確認したこと | 対象以外で版が変わったパッケージの更新前後の版、追加・削除されたパッケージの名前と版 |
+| 「新しく要求される PHP の拡張とライブラリ」 | 確認したこと | 更新前の`composer.json`や`composer.lock`のパッケージが要求していなかった拡張とライブラリの名前 |
+| 「更新または追加されたパッケージが Composer に求めるもの」 | 確認したこと | 要求元のパッケージ名と版、Composer本体やAPIに対して追加・変更された版の条件 |
+| 「ほかの場所にある同じ版」 | 確認したこと | 同じイメージの異なる`installed.json`から所見が報告された対象の名前と稼働版 |
+
+「確認したこと」には次の内容が載ります。
+
+- 作業用の実行環境、Composerの版、`composer.update`の終了コード
+- 解決に使ったPHPの版とその取得元
+- KestreLynxが[PHPの更新結果の検査](remediation-composer-logic.md#composer-checks)で確かめた内容
+- `repositories`の指定、cooldownの期間、`plugin-api-version`の変更（それぞれ該当する場合だけ）
+- Trivyに渡したファイルと`composer.lock`全体の更新前後のハッシュ、更新前後のスキャンで解消・残存・新規となった所見
+- 「マージ前に、CI で composer.lock を確かめるジョブを実行してください」という案内とコマンドの例
+
+KestreLynxは、プロジェクトのイメージで依存をインストールできるか、必要なPHPの拡張やライブラリがあるか、アプリケーションをビルド・テスト・実行できるかは確かめていません。
 
 ## 解消・残存・新規と、KestreLynxが確かめていないこと {#verification-results}
 

@@ -164,6 +164,14 @@ CVE: CVE-2031-0007 (EPSS 0.4%), CVE-2031-0008, CVE-2031-0009
 カードの`対応:`行は、イメージや依存ファイルの更新、再pull・再ビルドによる解消の見込み、PRの状態、判断が必要な理由や更新・確認ができない理由を示します。
 チャンネルの詳細カード・簡略カード、スレッド、差分カードの`検出件数:`の次に表示し、メールに含まれるカードにも同じ行を出します。
 
+カードの`対応:`行だけが変わっても、スレッドの全体レポートは送り直しません。
+再投稿の条件は[Slackスレッドの投稿条件](notification-conditions.md#slack-thread-delivery)を参照してください。
+
+イメージの細かな表示条件は[Slackのカードに出す行](remediation-image-logic.md#newer-series-slack-cards)、候補の選び方は[調べる版](remediation-image-logic.md#newer-series-versions)を参照してください。
+言語パッケージの行の決め方は[カードの対応行](remediation-package-logic.md#card-action-line)を参照してください。
+
+修正計画メッセージの読み方は[表示項目](remediation-results.md#slack-fields)で確認できます。
+
 系列は、3.11と3.13のように、版の先頭2つの数字で区別するまとまりです。
 
 #### 新しい系列での解消と版待ち
@@ -366,25 +374,17 @@ Dockerfileで版を指定して入れているパッケージには、この行�
 | `対応: pnpm-lock.yaml の更新では直せない（依存関係ファイルに稼働中の版のパッケージが載っていない）` | 依存ファイルを更新しても、このパッケージには届かない | かっこ内の理由を確認する |
 
 - PR作成が無効な場合は、候補の行にかっこ内が付かない
-- 行に出るファイル名は、対応付けたパッケージマネージャーに応じて`package-lock.json`・`pnpm-lock.yaml`・`uv.lock`・`requirements.txt`・`go.mod`・`pom.xml`・`gradle.lockfile`・`Cargo.lock`・`Gemfile.lock`になる
+- 行に出るファイル名は、対応付けたパッケージマネージャーに応じて`package-lock.json`・`pnpm-lock.yaml`・`uv.lock`・`requirements.txt`・`go.mod`・`pom.xml`・`gradle.lockfile`・`Cargo.lock`・`Gemfile.lock`・`composer.lock`になる
 - かっこ内の理由の一覧は[更新とPR処理の理由コード](remediation-update-reason-codes.md)を参照する
 
-#### アプリ側以外のgem {#action-gems-outside-app}
+#### 依存ファイルの更新では直らない写し {#action-outside-dependency-files}
 
-KestreLynxは稼働イメージのgemを[置き場所](remediation-bundler-logic.md#bundler-package-selection)でアプリ側のgem、Ruby本体に同梱のgem、置き場所を判定できないgemに分け、`Gemfile.lock`の更新ではアプリ側のgemだけを修正します。
+依存ファイルの更新で直るのは、そのファイルが管理している写しだけです。
+イメージ内のほかの場所にある写しについては、更新では直らないか、直るかどうか分からないことをカードの`対応:`行に表示します。
 
-次の表は、カードにあるgemの置き場所ごとの`対応:`行の表示例と、利用者がすることを示します。
+##### グローバルな node_modules {#action-global-node-modules}
 
-| カードにあるgem | 表示例 | 利用者がすること |
-| --- | --- | --- |
-| Ruby本体に同梱のgemだけ | `対応: Gemfile.lock の更新では直せない（Ruby 本体に同梱の gem で、Gemfile.lock の更新では直らない）` | 修正版のgemを含むRubyに更新する |
-| 同じ名前と版のgemがアプリ側とRuby本体の両方にある | `対応: Pull Request #12 で 3.4.2 に更新（Ruby 本体に同梱の写しは残る(Ruby 本体に同梱の gem で、Gemfile.lock の更新では直らない)）` | PRをマージし、修正版のgemを含むRubyに更新する |
-| 同じ名前と版のgemがアプリ側と置き場所を判定できない場所の両方にある | `対応: Pull Request #12 で 3.4.2 に更新（別の場所にある写しをこの PR が直すかは分からない(gem の置き場所から、Gemfile.lock で管理する gem か分からない)）` | PRをマージし、イメージ内のgemspecの場所と導入元を確認する |
-| 置き場所を判定できないgemだけ | `対応: Gemfile.lock では自動修正できない（gem の置き場所から、Gemfile.lock で管理する gem か分からない）` | イメージ内のgemspecの場所と導入元を確認する |
-
-#### グローバルな node_modules {#action-global-node-modules}
-
-修正計画の理由が`global_node_modules`のパッケージは、依存ファイルの更新では直らないことを示します。
+この行は、修正計画の理由が`global_node_modules`のパッケージに表示します。
 持ち主は、グローバルな`node_modules`直下に入っているnpmやpnpmなどのパッケージです。
 
 持ち主とパッケージの関係に応じた表示例は次のとおりです。
@@ -405,13 +405,26 @@ npmの場合は、ファイル名が`package-lock.json`になります。
 
 持ち主のどの版で直るかは、行に表示しません。
 
-カードの`対応:`行だけが変わっても、スレッドの全体レポートは送り直しません。
-再投稿の条件は[Slackスレッドの投稿条件](notification-conditions.md#slack-thread-delivery)を参照してください。
+##### Rubyのgem {#action-gems-outside-app}
 
-イメージの細かな表示条件は[Slackのカードに出す行](remediation-image-logic.md#newer-series-slack-cards)、候補の選び方は[調べる版](remediation-image-logic.md#newer-series-versions)を参照してください。
-言語パッケージの行の決め方は[カードの対応行](remediation-package-logic.md#card-action-line)を参照してください。
+KestreLynxは稼働イメージのgemを[置き場所](remediation-bundler-logic.md#bundler-package-selection)でアプリ側のgem、Ruby本体に同梱のgem、置き場所を判定できないgemに分け、`Gemfile.lock`の更新ではアプリ側のgemだけを修正します。
 
-修正計画メッセージの読み方は[表示項目](remediation-results.md#slack-fields)で確認できます。
+次の表は、カードにあるgemの置き場所ごとの`対応:`行の表示例と、利用者がすることを示します。
+
+| カードにあるgem | 表示例 | 利用者がすること |
+| --- | --- | --- |
+| Ruby本体に同梱のgemだけ | `対応: Gemfile.lock の更新では直せない（Ruby 本体に同梱の gem で、Gemfile.lock の更新では直らない）` | 修正版のgemを含むRubyに更新する |
+| 同じ名前と版のgemがアプリ側とRuby本体の両方にある | `対応: Pull Request #12 で 3.4.2 に更新（Ruby 本体に同梱の写しは残る(Ruby 本体に同梱の gem で、Gemfile.lock の更新では直らない)）` | PRをマージし、修正版のgemを含むRubyに更新する |
+| 同じ名前と版のgemがアプリ側と置き場所を判定できない場所の両方にある | `対応: Pull Request #12 で 3.4.2 に更新（別の場所にある写しをこの PR が直すかは分からない(gem の置き場所から、Gemfile.lock で管理する gem か分からない)）` | PRをマージし、イメージ内のgemspecの場所と導入元を確認する |
+| 置き場所を判定できないgemだけ | `対応: Gemfile.lock では自動修正できない（gem の置き場所から、Gemfile.lock で管理する gem か分からない）` | イメージ内のgemspecの場所と導入元を確認する |
+
+##### PHPのパッケージ {#composer-slack}
+
+同じイメージの異なる`installed.json`から更新対象と同じ名前と版の所見が報告された場合、どの写しが直るか分からないことをカードの「対応」と修正計画の「要判断」に表示します。
+
+| カードにあるパッケージ | 表示例 | 利用者がすること |
+| --- | --- | --- |
+| 同じイメージの異なる`installed.json`から同じ名前と版の所見が報告されたパッケージ | `対応: Pull Request #12 で 2.18.1 に更新（同じ版が別の installed.json にもあり、composer.lock の更新でどの写しが直るかは分からない）`<br>`要判断: laminas/laminas-diactoros 2.8.0: 同じ版が別の installed.json にもあり、composer.lock の更新でどの写しが直るかは分からない` | PRをマージし、通知の検出元のパスをたどって、イメージ内のどの`installed.json`にその版があるかを確かめる |
 
 ### 更新の注意度 {#upgrade-risk}
 
@@ -453,6 +466,7 @@ npmの場合は、ファイル名が`package-lock.json`になります。
 | `[rustbinary]` | cargo-auditableでビルドしたRustバイナリのパッケージ |
 | `[cargo]` | Cargoの依存ファイルなどで検出したRustのパッケージ |
 | `[gemspec]` | インストール済みのRubyのgem |
+| `[composer-vendor]` | インストール済みのPHPのComposerパッケージ |
 | `[node-runtime]` | Node.js本体の所見 |
 | `[python-runtime]` | Python本体の所見 |
 | `[java-runtime]` | Java本体の所見 |

@@ -127,7 +127,7 @@ To prepare for writing `remediation.mappings` on the environment-specific pages,
 Both `path` and `directory` are relative to the GitHub repository root.
 For example, `path: compose.yml` refers to `compose.yml` at the repository root.
 
-For Maven, Gradle, Rust, or Ruby, set `dependencies.directory` to the following directory.
+For Maven, Gradle, Rust, Ruby, or PHP, set `dependencies.directory` to the following directory.
 
 | Package manager | Directory to specify in `dependencies.directory` |
 | --- | --- |
@@ -135,6 +135,7 @@ For Maven, Gradle, Rust, or Ruby, set `dependencies.directory` to the following 
 | Gradle | The directory containing `gradle.lockfile`, the build script, and settings |
 | Rust | [The directory containing the root `Cargo.toml` and `Cargo.lock`](remediation-dependency-formats.md#cargo-inputs) |
 | Ruby | [The directory containing `Gemfile` and `Gemfile.lock`](remediation-dependency-formats.md#bundler-inputs) |
+| PHP | [The directory containing `composer.json` and `composer.lock`](remediation-dependency-formats.md#composer-inputs) |
 
 For a Maven multi-module project, specify the directory of the root `pom.xml` whose `modules` entries lead to each module.
 If `pom.xml` is at the repository root, specify `.`.

@@ -164,6 +164,14 @@ See [Vulnerability fields](webhook-reference.md#vulnerability-fields) for comple
 The card's `Action:` line shows image or dependency-file updates, expected resolution through repulling or rebuilding, PR status, and reasons a decision is needed or an update or check cannot be completed.
 It appears after `Findings:` in detailed and compact channel cards, thread cards, and diff cards, and also appears on cards included in email.
 
+A change to the card's `Action:` line alone does not resend the full report in the thread.
+See [Slack thread delivery conditions](notification-conditions.md#slack-thread-delivery) for when another report is posted.
+
+See [Lines shown on Slack cards](remediation-image-logic.md#newer-series-slack-cards) for detailed image display conditions and [Versions checked](remediation-image-logic.md#newer-series-versions) for candidate selection.
+See [Card action line](remediation-package-logic.md#card-action-line) for how language package lines are determined.
+
+See [Displayed fields](remediation-results.md#slack-fields) for reading remediation plan messages.
+
 A series groups versions by their first two numbers, so 3.11 and 3.13 are different series.
 
 #### Resolution in a newer series and waiting for a version
@@ -365,25 +373,17 @@ For images with a dependency-file mapping, the following lines describe language
 | `Action: updating pnpm-lock.yaml cannot fix it (the dependency files do not list the package at the running version)` | Updating the dependency files does not reach this package | Review the reason in parentheses |
 
 - When PR creation is disabled, the parenthetical text is omitted from candidate lines
-- The filename in the line is `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `requirements.txt`, `go.mod`, `pom.xml`, `gradle.lockfile`, `Cargo.lock`, or `Gemfile.lock`, depending on the mapped package manager
+- The filename in the line is `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `requirements.txt`, `go.mod`, `pom.xml`, `gradle.lockfile`, `Cargo.lock`, `Gemfile.lock`, or `composer.lock`, depending on the mapped package manager
 - See [Update and PR processing reason codes](remediation-update-reason-codes.md) for the list of reasons shown in parentheses
 
-#### Gems outside the application {#action-gems-outside-app}
+#### Copies that dependency-file updates do not fix {#action-outside-dependency-files}
 
-KestreLynx [classifies gems in the running image by location](remediation-bundler-logic.md#bundler-package-selection) as application gems, gems bundled with Ruby, or gems whose location it cannot identify, and fixes only application gems by updating `Gemfile.lock`.
+Updating a dependency file fixes only the copies it manages.
+For copies elsewhere in the image, the card's `Action:` line indicates when the update cannot fix a copy or when it is unclear whether the update fixes it.
 
-The table shows an example `Action:` line and what to do for each combination of gem locations.
+##### Global node_modules {#action-global-node-modules}
 
-| Gems on the card | Example | What to do |
-| --- | --- | --- |
-| Only a gem bundled with Ruby | `Action: updating Gemfile.lock cannot fix it (the gem is one Ruby itself bundles, which Gemfile.lock does not update)` | Upgrade to a Ruby release that includes the fixed gem |
-| A gem with the same name and version in both the application and Ruby itself | `Action: updated to 3.4.2 in Pull Request #12 (the copy Ruby itself bundles stays (the gem is one Ruby itself bundles, which Gemfile.lock does not update))` | Merge the PR and upgrade to a Ruby release that includes the fixed gem |
-| A gem with the same name and version in both the application and an unidentified location | `Action: updated to 3.4.2 in Pull Request #12 (whether this pull request fixes the copy found in another place cannot be told (where the gem is installed does not tell whether Gemfile.lock manages it))` | Merge the PR and check the gemspec path in the image and where the gem came from |
-| Only a gem whose location could not be identified | `Action: it could not be fixed automatically through Gemfile.lock (where the gem is installed does not tell whether Gemfile.lock manages it)` | Check the gemspec path in the image and where the gem came from |
-
-#### Global node_modules {#action-global-node-modules}
-
-Packages whose remediation reason is `global_node_modules` show that dependency-file updates will not fix them.
+This line appears for packages whose remediation reason is `global_node_modules`.
 The owner is a package such as npm or pnpm installed directly under global `node_modules`.
 
 The following examples distinguish the relationship between the package and its owner.
@@ -404,13 +404,26 @@ Packages showing this line cannot be fixed by updating dependency files; update 
 
 The line does not show which owner version fixes the package.
 
-A change to the card's `Action:` line alone does not resend the full report in the thread.
-See [Slack thread delivery conditions](notification-conditions.md#slack-thread-delivery) for when another report is posted.
+##### Ruby gems {#action-gems-outside-app}
 
-See [Lines shown on Slack cards](remediation-image-logic.md#newer-series-slack-cards) for detailed image display conditions and [Versions checked](remediation-image-logic.md#newer-series-versions) for candidate selection.
-See [Card action line](remediation-package-logic.md#card-action-line) for how language package lines are determined.
+KestreLynx [classifies gems in the running image by location](remediation-bundler-logic.md#bundler-package-selection) as application gems, gems bundled with Ruby, or gems whose location it cannot identify, and fixes only application gems by updating `Gemfile.lock`.
 
-See [Displayed fields](remediation-results.md#slack-fields) for reading remediation plan messages.
+The table shows an example `Action:` line and what to do for each combination of gem locations.
+
+| Gems on the card | Example | What to do |
+| --- | --- | --- |
+| Only a gem bundled with Ruby | `Action: updating Gemfile.lock cannot fix it (the gem is one Ruby itself bundles, which Gemfile.lock does not update)` | Upgrade to a Ruby release that includes the fixed gem |
+| A gem with the same name and version in both the application and Ruby itself | `Action: updated to 3.4.2 in Pull Request #12 (the copy Ruby itself bundles stays (the gem is one Ruby itself bundles, which Gemfile.lock does not update))` | Merge the PR and upgrade to a Ruby release that includes the fixed gem |
+| A gem with the same name and version in both the application and an unidentified location | `Action: updated to 3.4.2 in Pull Request #12 (whether this pull request fixes the copy found in another place cannot be told (where the gem is installed does not tell whether Gemfile.lock manages it))` | Merge the PR and check the gemspec path in the image and where the gem came from |
+| Only a gem whose location could not be identified | `Action: it could not be fixed automatically through Gemfile.lock (where the gem is installed does not tell whether Gemfile.lock manages it)` | Check the gemspec path in the image and where the gem came from |
+
+##### PHP packages {#composer-slack}
+
+If Trivy reports findings for a target’s name and version from different `installed.json` files in the same image, “Action” on the card and “Needs a decision” in the plan indicate that it is unclear which copy the update fixes.
+
+| Package on the card | Example | What to do |
+| --- | --- | --- |
+| Findings for the same name and version reported from different `installed.json` files in one image | `Action: updated to 2.18.1 in Pull Request #12 (the same version is also in another installed.json of the image, so which copy updating composer.lock fixes cannot be told)`<br>`Needs a decision: laminas/laminas-diactoros 2.8.0: the same version is also in another installed.json of the image, so which copy updating composer.lock fixes cannot be told` | Merge the PR and follow the detection paths in the notification to see which copies of `installed.json` contain that version |
 
 ### Upgrade risk {#upgrade-risk}
 
@@ -452,6 +465,7 @@ The following table lists the bracketed labels and what they identify.
 | `[rustbinary]` | Package in a Rust binary built with cargo-auditable |
 | `[cargo]` | Rust package detected in a Cargo dependency file or similar input |
 | `[gemspec]` | Installed Ruby gem |
+| `[composer-vendor]` | Installed PHP Composer package |
 | `[node-runtime]` | Findings for the Node.js runtime itself |
 | `[python-runtime]` | Findings for the Python runtime itself |
 | `[java-runtime]` | Findings for the Java runtime itself |

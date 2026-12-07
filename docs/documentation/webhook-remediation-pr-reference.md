@@ -205,6 +205,7 @@ When `kind` is `language`, `path` identifies the following dependency file.
 | Gradle | `gradle.lockfile` |
 | Rust | `Cargo.lock` |
 | Ruby | `Gemfile.lock` |
+| PHP | `composer.lock` |
 
 Language package PRs may also change dependency files other than `path`.
 
@@ -236,7 +237,7 @@ Its fields are as follows.
 | `location` | string | Edit location or location within a dependency file to which the fix target belongs | — |
 | `vuln_id` | string | ID of the vulnerability resolved | — |
 | `package` | string | Name of the package to fix | — |
-| `version` | string | Running version for a Rust finding, distinguishing versions even for the same vulnerability on the same crate | omitted |
+| `version` | string | Running version for a Rust finding, distinguishing versions even for the same vulnerability on the same crate | omitted for all ecosystems except Rust (Cargo) |
 | `ecosystem` | string | Type of the package to fix, as described in [Packages](webhook-reference.md#package-fields) | omitted |
 
 The following fields have additional notes.
@@ -370,6 +371,7 @@ Its fields are as follows.
 | `gradle` | Gradle |
 | `cargo` | Cargo for Rust |
 | `bundler` | Bundler for Ruby |
+| `composer` | Composer for PHP |
 
 `root` is `.` when it refers to the repository root.
 See [Supported input formats](remediation-reference.md#supported-inputs) for supported dependency file formats.
@@ -388,7 +390,7 @@ Its fields are as follows.
 | `to` | string | Update version adopted by the PR | `""` if `removed` is true |
 | `major` | boolean | Whether the change from `from` to `to` is a major version change | omitted when `false` |
 | `through` | array of strings | Dependents updated along with the target | omitted |
-| `removed` | boolean | `true` if the Rust target was removed from the dependencies | omitted |
+| `removed` | boolean | `true` if the Rust or PHP target was removed from the dependencies | omitted |
 
 `relation` uses the following values.
 
@@ -484,7 +486,7 @@ The value of `planned` distinguishes two kinds of packages.
 | `planned` | Package represented by the element |
 | --- | --- |
 | omitted | A package targeted for an update but left out of the PR update (all languages) |
-| `true` | A package outside the update targets that the PR records for manual handling (Rust and Ruby only) |
+| `true` | A package outside the update targets that the PR records for manual handling (Rust, Ruby, and PHP only) |
 
 The following packages have `planned` set to `true`.
 
@@ -492,6 +494,7 @@ The following packages have `planned` set to `true`.
 | --- | --- |
 | Rust | A crate that still requires manual handling under `cargo_fix_in_other_series` and qualifies for [trials for crates with fixes only in other series](remediation-cargo-logic.md#cargo-other-series-trials) |
 | Ruby | A gem matched to `Gemfile.lock` that requires manual handling because no [target version](remediation-bundler-logic.md#bundler-target-versions) could be selected |
+| PHP | A package whose name and version matched `composer.lock` and that remains for manual handling because the PR could not confirm a fix |
 
 Its fields are as follows.
 
@@ -530,7 +533,7 @@ When `planned` is `true`, `left_out` remains unset and the destination is supple
 | Language | Information supplied |
 | --- | --- |
 | Rust | Keep the plan’s manual handling and `fix_hint`, filling in `detail` only if it is missing |
-| Ruby | Set `action` to `manual` and take `reason` and `detail` from the PR record |
+| Ruby and PHP | Set `action` to `manual` and take `reason` and `detail` from the PR record |
 
 See [Partial PRs](remediation-update-results.md#partial-pull-requests) for interpreting partial updates.
 

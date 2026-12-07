@@ -22,6 +22,7 @@ title: 依存ファイルと版宣言の対応形式
 | Gradleのプラグイン | ビルドスクリプト・settingsのプラグイン宣言 | [プラグインの許可](#gradle-plugins) |
 | Rust | `Cargo.toml`・`Cargo.lock` | [Rustの依存ファイル](#cargo-inputs) |
 | Ruby | `Gemfile`・`Gemfile.lock` | [Rubyの依存ファイル](#bundler-inputs) |
+| PHP | `composer.json`・`composer.lock` | [PHPの依存ファイル](#composer-inputs) |
 | Node.js | `.nvmrc`・`.node-version`・`package.json` | [Node.jsの版宣言](#node-declarations) |
 | Python | `.python-version`・`requires-python` | [Pythonの版宣言](#python-declarations) |
 | パッケージマネージャーの版 | `packageManager`・`tool.uv.required-version` | [ツールの版宣言](#tool-declarations) |
@@ -503,6 +504,23 @@ Gradleの更新には作業用コンテナ・Podを使い、ビルドスクリ�
 この文字列の検査対象は、同じディレクトリの名前が`Gemfile`で始まるファイル（`Gemfile.lock`を除く）と、そこから`eval_gemfile`の文字列リテラルをたどった先のファイルです。
 
 `GIT`・`PATH`節を含む場合の扱いと`cooldown`の書き方は、[Rubyの実行設定](remediation-bundler-logic.md#bundler-worker-settings)を参照してください。
+
+## PHPの依存ファイル {#composer-inputs}
+
+| 対応付けたディレクトリに必要な通常のファイル | 用途 |
+| --- | --- |
+| `composer.json` | プロジェクトの要求と解決に使う設定を読む |
+| `composer.lock` | 稼働版との照合と更新に使う |
+
+| 手動対応になる入力 | 確認する箇所 |
+| --- | --- |
+| 宣言とlockが合わない | `composer.lock`の`content-hash`、`composer.json`の`config.platform.php`とlockの`platform-overrides.php` |
+| lockだけの更新では依存のコードを置き換えられない | `config.vendor-dir`（既定は`vendor`）の`composer/installed.json`や対象のディレクトリがコミットされているか |
+| インストール先を判定できない | 対象の型と`extra.installer-paths` |
+| 解決に必要な入力を再現できない | `wikimedia/composer-merge-plugin`の読み込み先、`config.platform`などのPHP以外の指定、`config.policy`の独自設定 |
+| lockや取得元の設定が対応外 | Composer 1のlock、空でない`aliases`、Packagistの無効化、`config.lock`が`false` |
+
+入力ごとの理由コードは[PHPの候補選定](remediation-composer-logic.md#composer-package-selection)を参照してください。
 
 ## Node.jsの版宣言 {#node-declarations}
 

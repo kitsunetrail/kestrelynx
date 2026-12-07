@@ -4,7 +4,7 @@ title: 作業用コンテナの実行
 
 # 作業用コンテナの実行
 
-KestreLynxは、npm・pnpm・pip・uv・Go・Gradle・Rust・Rubyの更新に作業用コンテナを使い、Kubernetesでは作業用Podとして実行します。
+KestreLynxは、npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPの更新に作業用コンテナを使い、Kubernetesでは作業用Podとして実行します。
 
 Mavenの更新では作業用コンテナを使いません。
 Mavenの処理は[Mavenの候補選定](remediation-maven-logic.md#maven-package-selection)を参照してください。
@@ -27,8 +27,8 @@ Kubernetes固有の作成前後の確認は[作業用Podの実行](#kubernetes-w
 
 ### 公式イメージの固定 {#worker-images}
 
-作業用コンテナには、公式Node.js・Python・Go（`golang`）・Gradle（`gradle`）・Rust（`rust`）・Ruby（`ruby`）イメージを使います。
-実行環境の一覧は、言語パッケージの更新に使うNode.js・Python・Go・Gradle・Rust・Rubyの系列ごとに、実行版、digestで固定した公式イメージ、サポート終了日をまとめたものです。
+作業用コンテナには、公式Node.js・Python・Go（`golang`）・Gradle（`gradle`）・Rust（`rust`）・Ruby（`ruby`）・Composer（`composer`）イメージを使います。
+実行環境の一覧は、言語パッケージの更新に使うNode.js・Python・Go・Gradle・Rust・Ruby・Composerの系列ごとに、実行版、digestで固定した公式イメージ、サポート終了日をまとめたものです。
 
 使用する内容は、実行環境の一覧に記載されたdigest（イメージの内容を識別する値）で固定します。
 
@@ -55,7 +55,7 @@ Kubernetes固有の作成前後の確認は[作業用Podの実行](#kubernetes-w
 一覧の取得は既定で有効です。
 
 1. 起動時と各スキャンサイクルの開始時に、`ghcr.io/kitsunetrail/kestrelynx-runtimes`のタグ`1`から一覧を取得する
-2. 大きさと件数の上限、イメージがDocker Hubの公式の`node`・`python`・`golang`・`gradle`・`rust`・`ruby`であること、digestと版の形、系列と版の整合、更新時刻を検査する
+2. 大きさと件数の上限、イメージがDocker Hubの公式の`node`・`python`・`golang`・`gradle`・`rust`・`ruby`・`composer`であること、digestと版の形、系列と版の整合、更新時刻を検査する
 3. 今使っている一覧より更新時刻が新しく、検査を通った一覧を、`remediation.storage_dir`の下の`runtimes/table-1.json`に保存する
 4. 保存に成功した一覧で全体を置き換え、同梱の一覧とは混ぜずに使う
 
@@ -138,6 +138,7 @@ Kubernetesでは削除せず、ノードのコンテナランタイムの管理�
 | Gradle | `gradle.lockfile`・`build.gradle`または`build.gradle.kts`・`settings.gradle`または`settings.gradle.kts`・`gradle.properties`など |
 | Rust | `Cargo.lock`・ルートとワークスペース内の各パッケージの`Cargo.toml`・ビルド対象のパスに置く空のファイル |
 | Ruby | `Gemfile.lock`から組み立てた2種類の`Gemfile`、仮のgemの仕様と取得元を置き換えたlockfile |
+| PHP | プロジェクトの要求と解決用のPHPの版から組み立てた`composer.json`、元の`composer.lock` |
 
 catalogやwrapperの設定を含む入力一覧と条件は[Gradleの依存ファイル](remediation-dependency-formats.md#gradle-inputs)を参照してください。
 
@@ -169,8 +170,8 @@ root filesystem（コンテナのルートファイルシステム）とプロ�
 
 | 制限対象 | Docker | Kubernetes |
 | --- | --- | --- |
-| root filesystem（Rust・Ruby以外） | 設定自体は読み取り専用にせず、所有者・権限と一時領域のマウントで非rootの書き込み先を制限する | 読み取り専用にする |
-| Rust・Rubyのroot filesystem | 読み取り専用にする | 読み取り専用にする |
+| root filesystem（Rust・Ruby・PHP以外） | 設定自体は読み取り専用にせず、所有者・権限と一時領域のマウントで非rootの書き込み先を制限する | 読み取り専用にする |
+| Rust・Ruby・PHPのroot filesystem | 読み取り専用にする | 読み取り専用にする |
 | プロセス数 | コンテナのPID上限で制限する | ノード側のPID上限で制限する |
 
 マネージャーごとに、更新時に実行する内容が異なります。
@@ -182,6 +183,7 @@ root filesystem（コンテナのルートファイルシステム）とプロ�
 | Gradle | プロジェクトのビルドスクリプトと許可したプラグインのコードを実行し、`dependencies --update-locks`でlockfileを更新する |
 | Rust | `cargo.update`は目標版を指定し、`cargo.unlock`は[依存元の更新](remediation-cargo-logic.md#cargo-dependents-update)と[案内の試行](remediation-cargo-logic.md#cargo-other-series-trials)で指定したcrateの固定を1回の`cargo update`で外す |
 | Ruby | [目標版を固定して更新し、固定を外して解き直す](remediation-bundler-logic.md#bundler-worker-settings) |
+| PHP | [対象と目標版をまとめて指定するComposerの更新](remediation-composer-logic.md#composer-worker-settings) |
 
 実行するビルドスクリプトは、[ビルドスクリプトの書き方](remediation-dependency-formats.md#gradle-build-forms)で示す範囲に限ります。
 
@@ -211,7 +213,7 @@ npm・pnpm・uv・Goでは[コンテナへの入力](#worker-inputs)にある依
 pipでは`requirements.txt`と依存解決のレポートを回収します。
 
 Gradleの回収対象は[Gradleの実行設定](remediation-gradle-logic.md#gradle-worker-settings)を参照してください。
-Rust・Rubyでは各操作の後と最後にすべての入力ファイルを回収します。
+Rust・Ruby・PHPでは各操作の後と最後にすべての入力ファイルを回収します。
 
 採用判定の前に、次の点を確認します。
 

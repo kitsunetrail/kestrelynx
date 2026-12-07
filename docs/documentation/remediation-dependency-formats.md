@@ -22,6 +22,7 @@ Find the section for the files your project uses.
 | Gradle plugins | Plugin declarations in build and settings scripts | [Plugin allowlist](#gradle-plugins) |
 | Rust | `Cargo.toml` and `Cargo.lock` | [Rust dependency files](#cargo-inputs) |
 | Ruby | `Gemfile` and `Gemfile.lock` | [Ruby dependency files](#bundler-inputs) |
+| PHP | `composer.json` and `composer.lock` | [PHP dependency files](#composer-inputs) |
 | Node.js | `.nvmrc`, `.node-version`, and `package.json` | [Node.js version declarations](#node-declarations) |
 | Python | `.python-version` and `requires-python` | [Python version declarations](#python-declarations) |
 | Package manager versions | `packageManager` and `tool.uv.required-version` | [Tool version declarations](#tool-declarations) |
@@ -504,6 +505,23 @@ The table lists conditions that require manual handling of Ruby dependency files
 This text check covers files in the same directory whose names start with `Gemfile` (except `Gemfile.lock`) and files reached from them by following string literals in `eval_gemfile` calls.
 
 For handling of `GIT` and `PATH` sections and the supported `cooldown` syntax, see [Ruby worker settings](remediation-bundler-logic.md#bundler-worker-settings).
+
+## PHP dependency files {#composer-inputs}
+
+| Regular file required in the mapped directory | Purpose |
+| --- | --- |
+| `composer.json` | Read the project’s requirements and settings for dependency resolution |
+| `composer.lock` | Match running versions and update dependencies |
+
+| Input requiring manual handling | Where to check |
+| --- | --- |
+| The manifest and lockfile disagree | `content-hash` in `composer.lock` and `config.platform.php` in `composer.json` against `platform-overrides.php` in the lockfile |
+| Updating the lockfile alone cannot replace the dependency code | Check whether `composer/installed.json` or the target directory is committed under `config.vendor-dir` (default `vendor`) |
+| The installation location cannot be determined | The target’s package type and `extra.installer-paths` |
+| Inputs needed for resolution cannot be reproduced | Files loaded by `wikimedia/composer-merge-plugin`, non-PHP platform settings such as entries in `config.platform`, and custom `config.policy` settings |
+| Unsupported lockfile or source settings | A Composer 1 lockfile, nonempty `aliases`, Packagist disabled, or `config.lock` set to `false` |
+
+For reason codes by input, see [PHP candidate selection](remediation-composer-logic.md#composer-package-selection).
 
 ## Node.js version declarations {#node-declarations}
 

@@ -77,6 +77,11 @@ When the trial yields a result, the notification shows it on the line below the 
 If scans of lockfiles containing only the target gem find a qualifying version only in a newer series, KestreLynx reports `gem_fix_in_other_series`.
 The notification shows the [reason for manual handling and a command naming the gem in the lockfile](remediation-fix-hints.md#fix-hints-bundler).
 
+### PHP
+
+If no target version can be selected in the running series, KestreLynx also [checks candidates outside the automatic update conditions](remediation-composer-logic.md#composer-target-versions) and records any fixed version it finds and the specific condition blocking it in the webhook’s `language_items[].packages[].detail`.
+“Needs a decision” in Slack shows the [standard reason text](remediation-fix-hints.md#composer-fix-hints) and the package name and running version.
+
 ## Releases and requirements checked for npm, pnpm, uv, and pip {#fix-hints-dependent-lookup}
 
 KestreLynx checks stable releases of the dependent at or above its current version. A stable release is a published version other than a prerelease such as a beta.

@@ -33,6 +33,7 @@ title: Webhookの修正計画の更新の記録のフィールド
 | `cargo` | object | [Rustの更新の記録](#language-cargo-update) | 省略 |
 | `cargo_dependents` | object | [Rustの依存元も更新した回の記録](#language-cargo-dependents) | 省略 |
 | `bundler` | object | [Rubyの更新の記録](#language-bundler-update) | 省略 |
+| `composer` | object | [PHPの更新の記録](#composer-update-fields) | 省略 |
 
 次のフィールドには補足があります。
 
@@ -111,6 +112,7 @@ title: Webhookの修正計画の更新の記録のフィールド
 | `cargo.unlock` | 複数指定できる`-p 名前@版`の固定を外す1回の`cargo update` |
 | `bundler.pin` | 目標版への固定を加えた依存の更新 |
 | `bundler.relock` | 固定を加えていない依存の要求での再解決 |
+| `composer.update` | 対象と目標版をまとめて指定する1回の依存更新 |
 
 同じ段階を再実行する場合があるため、`id`を配列内で一意なキーとして扱わないでください。
 各操作の範囲は[マネージャー別の更新処理](remediation-package-logic.md#manager-update-methods)を参照してください。
@@ -180,7 +182,7 @@ title: Webhookの修正計画の更新の記録のフィールド
     - 差分の検査途中で不採用になった場合は、切り詰める前の一覧が記録されることがあるため、受信側で100件を固定の最大長としない
 
 この差分は、npm・pnpm・uvでは更新前後のlockfile、pipでは更新前後のインストールレポートを対象とします。
-Go・Maven・Gradle・Rust・Rubyの変更は、それぞれの更新の記録を参照してください。
+Go・Maven・Gradle・Rust・Ruby・PHPの変更は、それぞれの更新の記録を参照してください。
 
 ### 依存先の版だけが変わった項目 {#language-update-followed}
 
@@ -247,9 +249,11 @@ Aを更新する前と後の版は次のとおりです。
 | フィールド名 | 型 | 意味 | 値がないとき |
 | --- | --- | --- | --- |
 | `id` | string | 選定した実行環境の識別子 | — |
-| `version` | string | 実行環境に含まれるNode.js・Python・Go・Gradle・Rust・Rubyの版 | — |
+| `version` | string | 実行環境に含まれるNode.js・Python・Go・Gradle・Rust・Ruby・Composerの版 | — |
 | `pip` | string | Pythonイメージに含まれるpipの版 | 省略 |
 | `rubygems` | string | 作業用のRubyイメージに含まれるRubyGemsの版 | 省略 |
+| `php` | string | 作業用イメージでComposerを実行したPHPの版 | 省略 |
+| `composer_plugin_api` | string | 作業用のComposerのプラグインAPIの版 | 省略 |
 | `image` | string | リポジトリ名とイメージインデックスのdigestで固定した作業用イメージの参照 | 省略 |
 | `platform` | string | 作業用イメージの実行プラットフォーム | 省略 |
 | `digest` | string | 実行プラットフォームに対応するイメージマニフェストのdigest | 省略 |
@@ -270,6 +274,7 @@ Aを更新する前と後の版は次のとおりです。
 | `gradle<版>-jdk<JDKのメジャー版>` | `gradle9.8.2-jdk17`のようなGradleとJDKの組み合わせ |
 | `rust<メジャー版>.<マイナー版>` | `rust1.100`のようなRustの系列 |
 | `ruby<メジャー版>.<マイナー版>` | `ruby3.4`のようなRubyの系列 |
+| `composer2` | 公式イメージに含まれるComposer 2 |
 
 使用できる系列とGradle・JDKの組み合わせは[対応する実行環境](remediation-reference.md#supported-runtimes)を参照してください。
 
@@ -304,7 +309,7 @@ Aを更新する前と後の版は次のとおりです。
 - `image`・`digest`
     - `image`は`node@sha256:…`のような参照で、`digest`は`sha256:…`の形式を使う
 - `support`・`eol`
-    - Gradleの実行環境では省略する
+    - Gradle・Composerの実行環境では省略する
 - `engines_floor`
     - プロジェクトの宣言が許す最低Node.js版と、選定した実行環境のNode.js版が異なる場合に記録する
 
@@ -410,7 +415,7 @@ Aを更新する前と後の版は次のとおりです。
 - `spec_hash`
     - `sha512.<16進数>`のようにアルゴリズム名とハッシュ値を`.`でつないだ形式を使う
 
-pip・Go・Gradle・Rustは作業用イメージに含まれるツールを使うため、このオブジェクトを出力しません。
+pip・Go・Gradle・Rust・PHPは作業用イメージに含まれるツールを使うため、このオブジェクトを出力しません。
 Mavenの更新も、このオブジェクトを出力しません。
 
 選定方法は[ツール版の選定](remediation-node-python-logic.md#tool-version-selection)、照合方法は[ツールの取得と照合](remediation-node-python-logic.md#tool-verification)を参照してください。
@@ -743,3 +748,20 @@ lockfileからパッケージがなくなる更新は採用しないため、生
 | `others` | objectの配列 | 対象以外で版が変わったgem、追加（`from`を省略）・削除（`to`を省略）されたgem | 省略 |
 | `max_rubygems` | string | 新しく入った配布物が要求するRubyGemsの下限のうち最も高い版 | 省略 |
 | `max_rubygems_op` | string | その下限の比較演算子 | 省略 |
+
+## PHPの更新の記録 {#composer-update-fields}
+
+`language_items[].update.composer`は、[lockの内容の検査](remediation-composer-logic.md#composer-checks)を通った`composer.lock`の変更を表します。
+その後のTrivy検査が失敗してもこの記録は残るため、更新前後のスキャンを使った検査の合否は`language_items[].source_check.passed`で確認します。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `targets` | objectの配列 | 目標版を指定したパッケージの`name`・`from`・`to` | — |
+| `others` | objectの配列 | 連動して変更・追加・削除したパッケージの`name`・`from`・`to` | 省略 |
+| `plugin_api_from` | string | 変更前の`plugin-api-version` | 省略 |
+| `plugin_api_to` | string | 変更後の`plugin-api-version` | 省略 |
+| `new_extensions` | stringの配列 | 新しく要求されるPHPの拡張とライブラリの名前 | 省略 |
+| `composer_requirements` | objectの配列 | 更新・追加した版で新しく加わった、または以前と異なるComposerへの要求 | 省略 |
+
+`others[]`では、追加時は`from`、削除時は`to`を省略します。
+`composer_requirements[]`の各要素は、要求元の`package`と`version`、要求先の`name`と版の条件`constraint`を示します。

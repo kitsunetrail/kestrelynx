@@ -20,6 +20,7 @@ Choose a subsection for the target or processing stage you want to check.
 | [Maven and Gradle](#update-java-reasons) |
 | [Rust](#update-cargo-reasons) |
 | [Ruby](#update-bundler-reasons) |
+| [PHP](#composer-update-reasons) |
 | [Update execution](#update-execution-reasons) |
 | [Post-update validation](#update-validation-reasons) |
 | [Scan comparison](#update-scan-reasons) |
@@ -55,6 +56,9 @@ The following codes distinguish version-declaration and execution-environment re
 | `gradle_toolchain_unsupported` | The build requests an unsupported Java toolchain | [Gradle worker settings](remediation-gradle-logic.md#gradle-worker-settings) |
 | `cargo_runtime_unavailable` | No Rust image verified on the execution platform can be selected | [Rust runtime selection](remediation-cargo-logic.md#cargo-runtime-selection) |
 | `ruby_runtime_unavailable` | No work image with a RubyGems version is available for the project’s Ruby series | [Ruby and Bundler selection](remediation-bundler-logic.md#bundler-runtime-selection) |
+| `php_version_unknown` | A single PHP version for dependency resolution cannot be determined | [PHP version for dependency resolution](remediation-composer-logic.md#composer-php-version) |
+| `php_version_mismatch` | The project’s PHP version does not meet the requirements of the manifest or a locked package | [PHP version for dependency resolution](remediation-composer-logic.md#composer-php-version) |
+| `composer_runtime_unavailable` | No Composer image tested on the execution platform can be selected | [Composer work image](remediation-composer-logic.md#composer-runtime-selection) |
 | `runtime_eol` | The runtime selected for updates from project declarations or other inputs, or the running image's Python checked by pip, is past end of support | [Runtime selection](remediation-package-logic.md#runtime-and-tool-versions) |
 | `runtime_engines_mismatch` | An updated dependency does not support the minimum Node.js version declared by the project, or its support cannot be read | [Node.js compatibility](remediation-node-python-logic.md#node-compatibility) |
 | `requires_python_unsupported` | Required Python version conditions cannot be met, are missing, or cannot be parsed | [Python selection for uv](remediation-node-python-logic.md#uv-python-selection) |
@@ -191,6 +195,21 @@ The following codes explain why KestreLynx could not select a target gem version
 | `distribution_mismatch` | A newly introduced distribution is missing from the index, or the lockfile’s dependency requirements or a newly introduced distribution’s checksum do not match the index | [Ruby update validation](remediation-bundler-logic.md#bundler-update-validation) |
 | `gem_ruby_requirement_unmet` | The project’s Ruby or the work image’s RubyGems does not meet a newly introduced distribution’s requirements | [Ruby update validation](remediation-bundler-logic.md#bundler-update-validation) |
 | `release_too_new` | A version introduced by the update has not reached the age specified in `Gemfile` | [Release cooldown](remediation-bundler-logic.md#bundler-cooldown) |
+
+### PHP {#composer-update-reasons}
+
+| Code | Meaning | Details |
+| --- | --- | --- |
+| `composer_fix_outside_requirement` | The fix falls outside the project’s requirements or `extra.symfony.require` | [Target package versions](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_conflicts_with_package` | The fix conflicts with another package’s version or requirements | [Target package versions](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_php_unsatisfied` | The project’s PHP version does not meet the requirement, or KestreLynx cannot determine whether a newly required PHP feature such as `php-64bit` is available | [Target package versions](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_in_other_series` | No version in the running series qualifies and a newer series contains a fix | [Target package versions](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_not_found` | No fix was found among the versions checked | [Target package versions](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_search_incomplete` | The search is inconclusive, for example because it reached the candidate limit or could not reproduce the target findings at the running version | [Target package versions](remediation-composer-logic.md#composer-target-versions) |
+| `composer_release_unverifiable` | KestreLynx cannot confirm that dependency declarations match Packagist or verify a publication time needed for cooldown | [PHP update validation](remediation-composer-logic.md#composer-update-validation) |
+| `composer_plugin_added` | A new plugin has no explicit permission or denial by name in `config.allow-plugins` | [PHP update validation](remediation-composer-logic.md#composer-update-validation) |
+| `distribution_mismatch` | A newly introduced version’s lockfile entry differs from the entry published on Packagist | [PHP update validation](remediation-composer-logic.md#composer-update-validation) |
+| `release_too_new` | A newly introduced version has not reached the project’s cooldown age | [Release cooldown](remediation-composer-logic.md#composer-cooldown) |
 
 ### Update execution {#update-execution-reasons}
 

@@ -57,6 +57,7 @@ Slackには、`starlette`を上げられない原因と、`fastapi`の公開版�
 | `依存元の … が … を使っている`・`… で … を直接指定している` | Maven・Gradle | [依存元が原因の場合](#fix-hints-held-by) |
 | `脆弱性情報では、tokio 1.18.0 は 1 系の新しい版に上げても直らない（修正版は 2.0.1）` | Rust | [Rustの場合](#fix-hints-cargo) |
 | `今の系で、自動更新の条件を満たす修正版が見つからない` | Ruby | [Rubyの場合](#fix-hints-bundler) |
+| `修正版が composer.json の要求の外にある` | PHP | [PHPの場合](#composer-fix-hints) |
 | `原因は確かめられなかった` | すべて | [PRに入らなかったパッケージ](remediation-update-results.md#partial-pull-requests) |
 
 ## npm・pnpm・uv・pipの場合 {#fix-hints-dependents}
@@ -370,8 +371,8 @@ KestreLynxは、「別のメジャー版にしかない」と表示した修正�
 
 ## Rubyの場合 {#fix-hints-bundler}
 
-依存ファイル内の位置を記録できたgemの手動対応行には、`bundle update --conservative rexml`のようにgem名を指定するコマンドを表示します。
-同じ名前と版が`GIT`・`PATH`節にある場合は位置を記録しないため、コマンドは表示されません。
+稼働イメージで見つかったアプリのgemが`Gemfile.lock`に同じ名前で載っていれば、版が違っていても手動対応の行の下に`bundle update --conservative rexml`のようなコマンドを表示します。
+ただし、同じ名前と版が`GIT`または`PATH`の節にある場合は、コマンドを表示しません。
 
 次の表は、Rubyの更新を進められないときの通知例と、それぞれの表示で確認する点です。
 
@@ -381,6 +382,20 @@ KestreLynxは、「別のメジャー版にしかない」と表示した修正�
 | Ruby 本体に同梱の gem で、Gemfile.lock の更新では直らない | [Ruby本体側のgemの対処](remediation-bundler-logic.md#bundler-package-selection) |
 | gem の置き場所から、Gemfile.lock で管理する gem か分からない | イメージ内のgemspecの場所と導入元 |
 | 更新で入る版の公開から、Gemfile の cooldown の 14 日が経っていない | 指定した14日が経過する再試行日時 |
+
+## PHPの場合 {#composer-fix-hints}
+
+稼働イメージで見つかったパッケージが`composer.lock`に同じ名前で載っていれば、版が違っていても手動対応の行の下に`composer update <名前> --with-dependencies`を表示します。
+
+自動更新の条件から外れる修正版が[候補の版ごとの検査](remediation-composer-logic.md#composer-target-versions)で見つかると、Webhookの`language_items[].packages[].detail`にその版と更新を妨げた具体的な条件が載ります。
+Slackの「要判断」には、定型の理由と対象のパッケージ名・稼働版が出ます。
+
+| Slackの理由 | Webhookの`detail`で確認するもの |
+| --- | --- |
+| 修正版が composer.json の要求の外にある | 修正版と、それを許さないプロジェクトの要求 |
+| 修正版が、composer.lock のほかのパッケージの版と両立しない | 修正版と、それに対する依存元の要求など |
+| 修正版の PHP の要求を、プロジェクトの PHP の版が満たさない | 修正版が要求するPHPの範囲と解決に使うPHPの版、または有無を確かめられないPHPの機能 |
+| 今の系で、自動更新の条件を満たす修正版が見つからない | 稼働版の系と修正版の系 |
 
 ## 案内で確かめていないこと {#fix-hints-scope}
 

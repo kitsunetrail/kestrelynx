@@ -22,6 +22,8 @@ The fields of `language_items[].source_check` are as follows.
 | `commit_sha` | string | SHA of the commit from which the dependency files before the update were retrieved | — |
 | `before` | array of objects | List of [Checked files](#language-check-file-fields) before the update | `null` |
 | `after` | array of objects | List of [Checked files](#language-check-file-fields) after the update | `null` |
+| `source_before` | array of objects | Path and SHA-256 of the repository’s `composer.lock` used to build the PHP scan lockfile | omitted |
+| `source_after` | array of objects | Path and SHA-256 of the full `composer.lock` assembled for the PR | omitted |
 | `conditions` | object | Record of [Scan conditions](#language-check-condition-fields) | — |
 | `counts` | array of integers | Three counts in the order resolved, remaining, and newly detected | — |
 | `truncated` | boolean | Whether any vulnerability or re-resolution comparison result lists were truncated at the item limit | omitted when `false` |
@@ -38,10 +40,14 @@ The fields of `language_items[].source_check` are as follows.
 
 The following fields have additional notes.
 
+- `before` and `after`
+    - For PHP, each field records the path and SHA-256 of the lockfile passed to Trivy, which contains only package names and versions from the corresponding `composer.lock` and omits development versions such as branches.
+    - `source_before` records the SHA-256 of the full repository `composer.lock`, and `source_after` records the SHA-256 of the full `composer.lock` prepared for the PR.
 - `counts`
-    - Outside Rust and Ruby, each package name and vulnerability ID pair counts once, even if it occurs at multiple versions or locations.
+    - Outside Rust, Ruby, and PHP, each package name and vulnerability ID pair counts once, even if it occurs at multiple versions or locations.
     - For Rust, resolved, remaining, and introduced findings each count once per combination of crate name, version, and vulnerability ID.
     - For Ruby, resolved, remaining, and introduced findings each count once per combination of gem name, version, and vulnerability ID.
+    - For PHP, resolved, remaining, and introduced findings each count once per combination of package name, version, and vulnerability ID.
     - Python package names are matched after converting them to lowercase and replacing consecutive `-`, `_`, and `.` characters with a single `-`
     - Counts include vulnerabilities detected in dependency files for the relevant package manager, not just those in packages targeted for updating
     - Counts are reported before lists are truncated at the item limit
@@ -181,10 +187,11 @@ The following fields have additional notes.
 
 - `version`
     - `resolved[]` uses the version from detection before the update, while `remaining[]` and `introduced[]` use the version from detection after the update
-    - Outside Rust and Ruby, when the same package name and vulnerability ID are detected at multiple versions, the finding whose version comes first in lexicographical order is output as the representative.
+    - Outside Rust, Ruby, and PHP, when the same package name and vulnerability ID are detected at multiple versions, the finding whose version comes first in lexicographical order is output as the representative.
     - The representative version is not necessarily the oldest when compared as version numbers
     - For Rust, `resolved[]`, `remaining[]`, and `introduced[]` each report findings by version, and findings [assigned to a target as a problem](remediation-cargo-logic.md#cargo-dependents-update) when updating dependents are not listed again in `introduced[]`.
     - For Ruby, all three lists also report findings by version.
+    - For PHP, all three lists also report findings by version.
 - `fixed_ver`
     - The string reported by the scan is output as-is, so it is not necessarily a single version number
 - `kev`

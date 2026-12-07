@@ -22,6 +22,8 @@ title: Webhookの修正計画の更新前後の検査のフィールド
 | `commit_sha` | string | 更新前の依存ファイルを取得したコミットのSHA | — |
 | `before` | objectの配列 | [更新前に検査したファイル](#language-check-file-fields)の一覧 | `null` |
 | `after` | objectの配列 | [更新後に検査したファイル](#language-check-file-fields)の一覧 | `null` |
+| `source_before` | objectの配列 | PHPでスキャン用のlockfileを作る元になったリポジトリの`composer.lock`のパスとSHA-256 | 省略 |
+| `source_after` | objectの配列 | PHPでPR用に組み立てた`composer.lock`全体のパスとSHA-256 | 省略 |
 | `conditions` | object | [スキャン条件](#language-check-condition-fields)の記録 | — |
 | `counts` | integerの配列 | 解消・残存・新規検出の順に並ぶ3つの件数 | — |
 | `truncated` | boolean | 脆弱性や再解決の比較結果の一覧を件数上限で省略したか | `false`なら省略 |
@@ -38,10 +40,14 @@ title: Webhookの修正計画の更新前後の検査のフィールド
 
 次のフィールドには補足があります。
 
+- `before`・`after`
+    - PHPでは、ブランチなどの開発版を除き、更新前後の各`composer.lock`からパッケージの名前と版だけを写してTrivyに渡したlockfileのパスとSHA-256を記録する
+    - リポジトリの`composer.lock`全体のSHA-256は`source_before`に、PR用の`composer.lock`全体のSHA-256は`source_after`に記録する
 - `counts`
-    - Rust・Ruby以外はパッケージ名と脆弱性IDの組を1件として数え、版や使用箇所が複数あっても同じ組は1件
+    - Rust・Ruby・PHP以外はパッケージ名と脆弱性IDの組を1件として数え、版や使用箇所が複数あっても同じ組は1件
     - Rustの解消・残存・新規はcrateの名前・版・脆弱性IDの組を1件として数える
     - Rubyの解消・残存・新規はgemの名前・版・脆弱性IDの組を1件として数える
+    - PHPの解消・残存・新規はパッケージの名前・版・脆弱性IDの組を1件として数える
     - Pythonのパッケージ名は、小文字化し、連続する`-`・`_`・`.`を1つの`-`にそろえて照合
     - 更新対象のパッケージだけでなく、対象のパッケージマネージャーについて依存ファイルから検出した脆弱性を集計
     - 一覧を件数上限で省略する前の件数を出力
@@ -181,10 +187,11 @@ title: Webhookの修正計画の更新前後の検査のフィールド
 
 - `version`
     - `resolved[]`は更新前、`remaining[]`と`introduced[]`は更新後の所見の版
-    - Rust・Ruby以外で同じパッケージ名と脆弱性IDが複数の版で検出された場合は、版の文字列順で先頭になる所見を代表として出力
+    - Rust・Ruby・PHP以外で同じパッケージ名と脆弱性IDが複数の版で検出された場合は、版の文字列順で先頭になる所見を代表として出力
     - 代表の版は、バージョン番号として比較した最古の版とは限らない
     - Rustは`resolved[]`・`remaining[]`・`introduced[]`とも版ごとに出力し、依存元の更新で[対象の問題として判定した所見](remediation-cargo-logic.md#cargo-dependents-update)は`introduced[]`に重ねて載せない
     - Rubyでも3つの一覧に版ごとの所見を出力する
+    - PHPでも3つの一覧に版ごとの所見を出力する
 - `fixed_ver`
     - スキャンが報告した文字列を出力するため、単一の版番号とは限らない
 - `kev`

@@ -20,6 +20,7 @@ KEVは、悪用が確認された脆弱性を収録するCISAのKnown Exploited 
 | [Maven・Gradle](#update-java-reasons) |
 | [Rust](#update-cargo-reasons) |
 | [Ruby](#update-bundler-reasons) |
+| [PHP](#composer-update-reasons) |
 | [更新の実行](#update-execution-reasons) |
 | [更新後の検査](#update-validation-reasons) |
 | [スキャンの比較](#update-scan-reasons) |
@@ -55,6 +56,9 @@ KEVは、悪用が確認された脆弱性を収録するCISAのKnown Exploited 
 | `gradle_toolchain_unsupported` | サポートしていないJavaのtoolchainを指定している | [Gradleの実行設定](remediation-gradle-logic.md#gradle-worker-settings) |
 | `cargo_runtime_unavailable` | 実行するプラットフォームで動作を確認したRustのイメージを選べない | [作業用のRust](remediation-cargo-logic.md#cargo-runtime-selection) |
 | `ruby_runtime_unavailable` | プロジェクトのRubyと同じ系列の作業用イメージとRubyGemsの版を選べない | [作業用のRubyとBundler](remediation-bundler-logic.md#bundler-runtime-selection) |
+| `php_version_unknown` | 依存の解決に使うPHPの版を1つに決められない | [解決に使うPHPの版](remediation-composer-logic.md#composer-php-version) |
+| `php_version_mismatch` | プロジェクトのPHPの版が宣言またはlock内のパッケージの要求に合わない | [解決に使うPHPの版](remediation-composer-logic.md#composer-php-version) |
+| `composer_runtime_unavailable` | 実行するプラットフォームで動作を確認したComposerのイメージを選べない | [作業用のComposer](remediation-composer-logic.md#composer-runtime-selection) |
 | `runtime_eol` | プロジェクトの宣言などから更新用に選ぶランタイム、またはpipで検証する稼働イメージのPythonがサポート終了している | [実行環境の選定](remediation-package-logic.md#runtime-and-tool-versions) |
 | `runtime_engines_mismatch` | 更新した依存が、プロジェクトの宣言する最小Node.js版をサポートしていないか、サポート状況を読み取れない | [Node.jsの互換条件](remediation-node-python-logic.md#node-compatibility) |
 | `requires_python_unsupported` | 必要なPython版の条件を満たせない、または条件がない・解釈できない | [uv用Pythonの選定](remediation-node-python-logic.md#uv-python-selection) |
@@ -191,6 +195,21 @@ Rubyの更新では、目標版を選べない理由や、更新結果を採用�
 | `distribution_mismatch` | 新しく入った配布物が索引にないか、lockfileの依存の要求または新しく入った配布物のチェックサムが索引と一致しない | [更新結果の検査](remediation-bundler-logic.md#bundler-update-validation) |
 | `gem_ruby_requirement_unmet` | プロジェクトのRubyまたは作業用のRubyGemsが新しく入る配布物の要求を満たさない | [更新結果の検査](remediation-bundler-logic.md#bundler-update-validation) |
 | `release_too_new` | 更新で入る版の公開から`Gemfile`で指定した日数が経っていない | [公開後の待機](remediation-bundler-logic.md#bundler-cooldown) |
+
+### PHP {#composer-update-reasons}
+
+| 理由コード | 条件 | 関連する説明 |
+| --- | --- | --- |
+| `composer_fix_outside_requirement` | 修正版がプロジェクトの要求や`extra.symfony.require`の範囲外にある | [パッケージの目標版](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_conflicts_with_package` | 修正版とほかのパッケージの版や要求が両立しない | [パッケージの目標版](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_php_unsatisfied` | プロジェクトのPHPの版が要求に合わないか、`php-64bit`など新しく要求されるPHPの機能があるかを確かめられない | [パッケージの目標版](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_in_other_series` | 同じ系に条件を満たす版がなく、新しい系に修正版がある | [パッケージの目標版](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_not_found` | 調べた範囲で修正版が見つからない | [パッケージの目標版](remediation-composer-logic.md#composer-target-versions) |
+| `composer_fix_search_incomplete` | 検査する版の数が上限に達した、または稼働版の対象の所見を再現できないなどの理由で目標版を決められない | [パッケージの目標版](remediation-composer-logic.md#composer-target-versions) |
+| `composer_release_unverifiable` | Packagistの依存の宣言との一致やcooldownに必要な公開日時を確かめられない | [更新結果の検査](remediation-composer-logic.md#composer-update-validation) |
+| `composer_plugin_added` | 新しく入るプラグインについて`config.allow-plugins`に名前を指定した許可・不許可がない | [更新結果の検査](remediation-composer-logic.md#composer-update-validation) |
+| `distribution_mismatch` | 新しく入る版のエントリがPackagistの公開内容と一致しない | [更新結果の検査](remediation-composer-logic.md#composer-update-validation) |
+| `release_too_new` | 入る版の公開からプロジェクトのcooldownの期間が経っていない | [公開後の待機](remediation-composer-logic.md#composer-cooldown) |
 
 ### 更新の実行 {#update-execution-reasons}
 

@@ -7,7 +7,7 @@ title: Remediation processing flow
 This page explains how KestreLynx creates remediation plans, checks update results, manages remediation PRs, and sends notifications.
 [Checked scope](#checked-scope) summarizes what KestreLynx checks and what users need to verify.
 
-On Kubernetes, [work Pods](remediation-worker-logic.md#kubernetes-work-pods) are used when remediation PRs are enabled to update npm, pnpm, pip, uv, Go, Gradle, Rust, or Ruby language packages.
+On Kubernetes, [work Pods](remediation-worker-logic.md#kubernetes-work-pods) are used when remediation PRs are enabled to update npm, pnpm, pip, uv, Go, Gradle, Rust, Ruby, or PHP language packages.
 
 The following pages explain the rules for each target.
 
@@ -24,6 +24,7 @@ The following pages explain the rules for each target.
 | Gradle updates and checks | [Gradle](remediation-gradle-logic.md) |
 | Rust updates and checks | [Rust](remediation-cargo-logic.md) |
 | Ruby updates and checks | [Ruby](remediation-bundler-logic.md) |
+| PHP updates and checks | [PHP](remediation-composer-logic.md) |
 | Environments for running package managers | [Work container execution](remediation-worker-logic.md#worker-execution) |
 | Managing PRs and their records | [PR management](remediation-pr-logic.md#pr-management) |
 

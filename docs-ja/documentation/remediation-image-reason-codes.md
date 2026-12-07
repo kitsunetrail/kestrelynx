@@ -294,6 +294,12 @@ valuesのイメージ指定を編集できるかと、変更の影響を受け�
 | `unsupported_requirements` | requirementsの書き方をサポートしていない | — |
 | `unparsable_source` | 依存ファイルを解析できない | — |
 | `unsupported_source_settings` | サポートしていないパッケージ取得元の設定がある | — |
+| `composer_lock_out_of_date` | `content-hash`または指定したPHPの版が`composer.json`と合わない | [PHPの依存ファイル](remediation-dependency-formats.md#composer-inputs) |
+| `composer_lock_unverifiable` | `content-hash`を再現できずlockと宣言の一致を確かめられない | [PHPの依存ファイル](remediation-dependency-formats.md#composer-inputs) |
+| `composer_vendor_in_repository` | 依存のコードがコミットされ、lockだけでは更新できない | [PHPの依存ファイル](remediation-dependency-formats.md#composer-inputs) |
+| `composer_plugin_changes_dependencies` | `extra.merge-plugin`の`require`に指定があるか、`include`の指定に一致するファイルがあるか、指定を読めないか、調べる量の上限の中で`include`に一致するファイルの有無を決められない | [PHPの依存ファイル](remediation-dependency-formats.md#composer-inputs) |
+| `composer_platform_unsupported` | `config.platform`か`platform-overrides`にPHPの版以外の指定がある | [PHPの依存ファイル](remediation-dependency-formats.md#composer-inputs) |
+| `composer_policy_unsupported` | `config.policy.abandoned.block`が`true`など、依存の更新時に引き継げない設定がある | [公開後の待機](remediation-composer-logic.md#composer-cooldown) |
 
 ### パッケージ {#source-package-reasons}
 
@@ -307,6 +313,8 @@ valuesのイメージ指定を編集できるかと、変更の影響を受け�
 | `non_registry_source` | パッケージが別名でインストールされているか、既定のレジストリからの取得と確かめられない | — |
 | `ruby_bundled_gem` | Ruby本体に同梱され、`Gemfile.lock`を更新しても残る | [Rubyの候補選定](remediation-bundler-logic.md#bundler-package-selection) |
 | `gem_location_unknown` | gemspecの場所からアプリ側のgemか判定できない | [Rubyの候補選定](remediation-bundler-logic.md#bundler-package-selection) |
+| `composer_install_location_unknown` | 対象の型が`library`・`metapackage`・`composer-plugin`・`project`以外か、対象が`extra.installer-paths`に当たる | [PHPの候補選定](remediation-composer-logic.md#composer-package-selection) |
+| `composer_package_not_from_packagist` | lockにある版や取得先がPackagistの同名の版と一致しない | [PHPの候補選定](remediation-composer-logic.md#composer-package-selection) |
 | `sdist_only` | パッケージにソース配布物しかない | — |
 | `forced_by_override` | パッケージの版がoverrideで固定されている | — |
 | `marker_not_evaluated` | 依存指定の環境マーカーを評価していない | — |

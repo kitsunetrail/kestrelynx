@@ -252,22 +252,49 @@ The body includes each of the following lists when it has matching gems.
 
 The “Verification” section includes the following details.
 
-- It lists the Ruby version and official work image, the Bundler version and archive SHA-256, and the exit codes of `bundler.pin` and `bundler.relock`.
-- Only Bundler ran with a `Gemfile` generated from `Gemfile.lock`, without installing gems or running project or gem code.
-- Only `Gemfile.lock` changed, and its `PLATFORMS`, `DEPENDENCIES`, `RUBY VERSION`, and `BUNDLED WITH` sections stayed the same.
-- Newly introduced gem versions and their dependencies match the rubygems.org index, and the project’s Ruby meets those versions’ requirements.
-- The lockfile satisfies all dependency requirements for its platforms, and no gem moved to a lower version.
-- If the `Gemfile` sets a cooldown of at least one day, each newly introduced version has been published for at least the specified number of days.
-- If any newly introduced version requires a RubyGems lower bound, the PR gives the highest lower bound the installation environment must meet.
-- It lists resolved, remaining, and introduced findings from scans of the entire lockfile before and after the update.
-- “Before merging, run a CI job that installs from Gemfile.lock as it is”
-    - Guidance to set `BUNDLE_FROZEN=true` before Bundler starts for the first time
-    - A check after `bundle install` that the same Bundler uses this PR’s `Gemfile.lock`
-    - A check that installation left `Gemfile.lock` unchanged
-    - Example commands for the installation and both checks in CI
+- It lists the Ruby version used in the work container, the Bundler version, and the exit codes of `bundler.pin` and `bundler.relock`.
+- It describes the checks KestreLynx performed during [Ruby update validation](remediation-bundler-logic.md#bundler-update-validation).
+- When applicable, it gives the cooldown in days set by the `Gemfile` and the highest RubyGems lower bound required by newly introduced versions.
+- It lists resolved, remaining, and introduced findings from scans of the entire `Gemfile.lock` before and after the update.
+- “Before merging, run a CI job that installs from Gemfile.lock as it is” includes example commands.
 
 KestreLynx does not verify installation with the project’s `Gemfile` or build, test, or run the application.
-For acceptance conditions, see [Ruby update validation](remediation-bundler-logic.md#bundler-update-validation).
+
+### PHP pull requests {#composer-pull-requests}
+
+PHP pull requests update only `composer.lock`.
+The title gives the lockfile path and either the name and versions of a single target or the first package’s name and the number of other targets.
+
+“Change” gives one line per package with its old and new versions and whether it is a direct or transitive dependency, or the name and version no longer used if the package was removed.
+If there are more than 50 targets, it shows only a count for those beyond the 50th.
+
+| Title | Lines in “Change” |
+| --- | --- |
+| `Update laminas/laminas-diactoros 2.8.0 to 2.18.1 in phpcool/composer.lock` | `laminas/laminas-diactoros`: `2.8.0` to `2.18.1` (direct dependency) |
+| `Update guzzlehttp/guzzle and 2 more packages in phpapp/composer.lock` | `guzzlehttp/guzzle`: `7.4.0` to `7.15.2` (direct dependency)<br>`guzzlehttp/psr7`: `2.1.0` to `2.13.0` (transitive dependency)<br>`laminas/laminas-diactoros`: `2.8.0` to `2.18.1` (direct dependency) |
+
+The body includes each list when it has matching entries.
+Each “Verification” list in the table below shows only a count for entries beyond the 20th.
+
+| List heading | PR body section | What it lists |
+| --- | --- | --- |
+| “Packages whose vulnerabilities this pull request is not shown to clear (the reason is in parentheses):” | Change | Names and reason codes for packages left for manual handling |
+| “Packages the update was asked to move” | Verification | Names and old and new versions of packages with specified target versions |
+| “Other packages whose version changed, or that were added or removed” | Verification | Old and new versions for other packages that changed version, and names and versions of packages added or removed |
+| “PHP extensions and libraries newly required” | Verification | Extension and library names previously required by neither `composer.json` nor any locked package |
+| “What the packages added or updated ask of Composer” | Verification | Package names and versions and their new or changed constraints on Composer or its APIs |
+| “The same version in other places” | Verification | Names and running versions of targets with findings reported for that name and version from different `installed.json` files in one image |
+
+The “Verification” section includes the following details.
+
+- It lists the runtime used in the work container, the Composer version, and the exit code of `composer.update`.
+- It gives the PHP version used for resolution and its source.
+- It describes the checks KestreLynx performed during [PHP update validation](remediation-composer-logic.md#composer-checks).
+- When applicable, it notes the `repositories` setting, the cooldown period, and changes to `plugin-api-version`.
+- It gives the before and after hashes of the files passed to Trivy and of the full `composer.lock`, along with resolved, remaining, and introduced findings from the scans.
+- “Before merging, run a CI job that checks composer.lock” includes example commands.
+
+KestreLynx has not checked whether the project image can install the dependencies, has the required PHP extensions and libraries, or can build, test, and run the application.
 
 ## Resolved, remaining, and introduced findings, and what KestreLynx has not verified {#verification-results}
 

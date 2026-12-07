@@ -108,6 +108,7 @@ title: Webhookの修正計画の言語パッケージのフィールド
 | `gradle` | Gradle |
 | `cargo` | RustのCargo |
 | `bundler` | RubyのBundler |
+| `composer` | PHPのComposer |
 
 次のフィールドには補足があります。
 
@@ -142,6 +143,7 @@ title: Webhookの修正計画の言語パッケージのフィールド
 | `#maven`・`#gradle` | Javaアーカイブに含まれるパッケージの所見 |
 | `#cargo` | Rustバイナリやイメージ内の`Cargo.lock`に含まれるパッケージの所見 |
 | `#bundler` | イメージ内にインストールされたgemの所見 |
+| `#composer` | イメージ内にインストールされたComposerパッケージの所見 |
 | `#node-pkg` | パッケージマネージャーを特定できなかったNode.jsのパッケージの所見 |
 | `#python-pkg` | パッケージマネージャーを特定できなかったPythonのパッケージの所見 |
 | `#go-stdlib` | Goの標準ライブラリの所見 |
@@ -149,7 +151,7 @@ title: Webhookの修正計画の言語パッケージのフィールド
 
 次の末尾には補足があります。
 
-- `#npm`・`#pnpm`・`#uv`・`#pip`・`#go`・`#maven`・`#gradle`・`#cargo`・`#bundler`
+- `#npm`・`#pnpm`・`#uv`・`#pip`・`#go`・`#maven`・`#gradle`・`#cargo`・`#bundler`・`#composer`
     - 末尾は`manager`と同じ値になる
 - `#node-pkg`・`#python-pkg`
     - マネージャーを特定する前に処理が止まった場合、または依存ファイルの組を特定できなかった場合に出力する
@@ -177,7 +179,7 @@ title: Webhookの修正計画の言語パッケージのフィールド
 | `commit_sha` | string | 取得元として記録したコミットのSHA | 省略 |
 | `files` | objectの配列 | [取得したファイル](#language-source-file-fields)の一覧 | 省略 |
 | `absent` | stringの配列 | 入力の確認時に探したものの、存在しなかったファイルのリポジトリ内パス | 省略 |
-| `trees` | objectの配列 | Rustワークスペース内のパッケージを`*`で集めたディレクトリ、またはRubyの依存ファイルや読み込み先を探したディレクトリのパス（`path`）と計画時のGitツリーのSHA（`sha`） | 省略 |
+| `trees` | objectの配列 | Rustワークスペース内のパッケージを`*`で集めたディレクトリ、Rubyの依存ファイルや読み込み先を探したディレクトリ、またはPHPで依存のコードやmerge-pluginの読み込み先を探したディレクトリのパス（`path`）と計画時のGitツリーのSHA（`sha`） | 省略 |
 | `origin` | string | 取得元の設定の由来 | `""` |
 | `confidence` | string | 稼働イメージと取得元の対応付けの根拠 | `""` |
 
@@ -314,7 +316,7 @@ Webhookを受け取るプログラムでは、種類・名前・版が同じ要�
 | `detail` | string | 処理や理由を補足する説明文 | 省略 |
 | `left_out` | boolean | 計画した更新から除外された場合に`true`になる | 省略 |
 | `through` | stringの配列 | あわせて更新した依存元（Rustでは対象への経路で動いた直接依存の`名前@更新前の版`） | 省略 |
-| `removed` | boolean | Rustの対象の系が依存から外れた場合に`true`になり、`adopted_version`を省略する | 省略 |
+| `removed` | boolean | Rustの対象の系またはPHPの対象パッケージが依存から外れた場合に`true`になり、`adopted_version`を省略する | 省略 |
 | `cargo_holds` | objectの配列 | [修正版への更新を止めた依存元の指定](#language-cargo-holds) | 省略 |
 | `maven_bom` | object | 目標版に届く[BOMの案内](#language-maven-bom) | 該当する案内がなければ省略 |
 | `fix_hint` | object | [修正版に上げられないときの案内](#language-fix-hint) | 該当する案内がなければ省略 |
@@ -339,6 +341,7 @@ Webhookを受け取るプログラムでは、種類・名前・版が同じ要�
 | `jar` | Javaアーカイブに含まれるパッケージ |
 | `cargo` | crates.ioのcrateなど、Rustの所見を名前と版でまとめたパッケージ |
 | `gemspec` | 稼働イメージのgemspecで検出されたRubyのgem |
+| `composer-vendor` | 稼働イメージの`installed.json`で検出されたPHPのパッケージ |
 
 `relation`の値は次のとおりです。
 
@@ -366,6 +369,7 @@ Pythonのパッケージは、名前の表記が違っても、この値と版�
 `origin_count`はイメージ、パッケージ、脆弱性、検出箇所、ワークロードを含む検出元の組み合わせを重複なく数えるため、同じ脆弱性IDでも複数件になる場合があります。
 
 Rubyの`selection_lower_bound`は、更新時に[候補のスキャンで選んだ目標版](remediation-bundler-logic.md#bundler-target-versions)です。
+PHPの`selection_lower_bound`は、更新時に[候補の検査で選んだ目標版](remediation-composer-logic.md#composer-target-versions)です。
 
 `selection_lower_bound`と`adopted_version`の読み分けは、次の`category`ごとの対応表で示します。
 `action`が`update`でも、更新や検査を実行したとは限りません。
@@ -377,7 +381,8 @@ Slackのパッケージ更新候補で、`→`の右に出る版とフィール�
 | `dependency_update_candidate` | 更新目標 | `packages[].selection_lower_bound` |
 | `pr_candidate` | 採用版 | `packages[].adopted_version` |
 
-PRがある場合の「更新」は、PRに記録された採用版を表示します。Rustで`removed`が`true`なら「使わなくなる」と表示します。
+PRがある場合の「更新」は、PRに記録された採用版を表示します。Rust・PHPで`removed`が`true`なら「使わなくなる」と表示します。
+PHPでは、ほかの対象の更新でパッケージが`composer.lock`から消え、更新前後の検査で対象の脆弱性がすべて解消したことを確認した場合に`removed`が`true`になります。
 
 `mkdirp`の更新で`minimist`を修正版に上げる例では、`minimist`の`through`は`["mkdirp"]`です。
 Rust以外で直接依存の版が変わらない場合は、途中で更新した依存元のうち、プロジェクトに最も近いものを載せます。
@@ -421,6 +426,7 @@ Rust以外で直接依存の版が変わらない場合は、途中で更新し�
     - Mavenでは`pom.xml`のパス、Gradleでは`gradle.lockfile`のパスを、リポジトリのルートを基準に表す
     - Rustではリポジトリのルートを基準とする`Cargo.lock`のパスを表す
     - Rubyではリポジトリのルートを基準とする`Gemfile.lock`のパスを表す
+    - PHPではリポジトリのルートを基準とする`composer.lock`のパスを表す
 - `version`
     - 更新前の依存ファイルの版を保持し、稼働イメージの版は`installed`、更新後に採用した版は`adopted_version`で確認する
     - 版を固定していない要求や、依存ファイルだけでは版を読み取れない記述では省略する
@@ -477,6 +483,8 @@ Rust以外で直接依存の版が変わらない場合は、途中で更新し�
     - Pythonでは正規化前の表記を保持するため、同じパッケージの検出元に異なる表記が入る場合がある
 - `pkg_path`
     - Rubyではgemspecのパスが入り、その場所でアプリ側のgem、Ruby本体に同梱のgem、置き場所を判定できないgemを区別する
+- `target`
+    - PHPでは稼働イメージで所見が出た`installed.json`のパスが入る
 
 `class`の値は次のとおりです。
 

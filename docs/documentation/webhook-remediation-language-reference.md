@@ -108,6 +108,7 @@ The values of `manager` are listed below.
 | `gradle` | Gradle |
 | `cargo` | Cargo for Rust |
 | `bundler` | Bundler for Ruby |
+| `composer` | Composer for PHP |
 
 The following fields have additional notes.
 
@@ -142,6 +143,7 @@ The `key` suffixes and the findings included in each item are listed below.
 | `#maven`, `#gradle` | Findings for packages included in Java archives |
 | `#cargo` | Findings for packages in Rust binaries or in an image’s `Cargo.lock` |
 | `#bundler` | Findings for gems installed in the image |
+| `#composer` | Findings for Composer packages installed in the image |
 | `#node-pkg` | Findings for Node.js packages whose package manager could not be identified |
 | `#python-pkg` | Findings for Python packages whose package manager could not be identified |
 | `#go-stdlib` | Findings for the Go standard library |
@@ -149,7 +151,7 @@ The `key` suffixes and the findings included in each item are listed below.
 
 The following suffixes have additional notes.
 
-- `#npm`, `#pnpm`, `#uv`, `#pip`, `#go`, `#maven`, `#gradle`, `#cargo`, `#bundler`
+- `#npm`, `#pnpm`, `#uv`, `#pip`, `#go`, `#maven`, `#gradle`, `#cargo`, `#bundler`, `#composer`
     - The suffix has the same value as `manager`
 - `#node-pkg`, `#python-pkg`
     - Output when processing stops before the manager is identified, or when the dependency file pair cannot be identified
@@ -177,7 +179,7 @@ The fields in `language_items[].source` are listed below.
 | `commit_sha` | string | Commit SHA recorded as the source | omitted |
 | `files` | array of objects | List of [Retrieved files](#language-source-file-fields) | omitted |
 | `absent` | array of strings | Repository paths of files that were looked for when checking inputs but did not exist | omitted |
-| `trees` | array of objects | Path (`path`) and Git tree SHA at planning time (`sha`) for each directory where `*` matched packages in the Rust workspace or where KestreLynx looked for Ruby dependency files or files they load | omitted |
+| `trees` | array of objects | Path (`path`) and Git tree SHA at planning time (`sha`) for each directory where `*` matched Rust workspace packages, where KestreLynx looked for Ruby dependency files or files they load, or where it looked for PHP dependency code or files loaded by the merge plugin | omitted |
 | `origin` | string | Origin of the source configuration | `""` |
 | `confidence` | string | Basis for mapping the running image to the source | `""` |
 
@@ -314,7 +316,7 @@ The fields in each element of `language_items[].packages[]` are listed below.
 | `detail` | string | Additional explanation of the action or reason | omitted |
 | `left_out` | boolean | `true` when excluded from the planned update | omitted |
 | `through` | array of strings | Dependents updated along with the target (for Rust, `name@original-version` of each direct dependency that changed on a path to the target) | omitted |
-| `removed` | boolean | `true` if the Rust target’s series was removed from the dependencies, in which case `adopted_version` is omitted | omitted |
+| `removed` | boolean | `true` if the Rust target’s series or the PHP target package was removed from the dependencies, in which case `adopted_version` is omitted | omitted |
 | `cargo_holds` | array of objects | [Requirements from dependent crates that blocked the update to a fixed version](#language-cargo-holds) | omitted |
 | `maven_bom` | object | [BOM guidance](#language-maven-bom) for reaching the target version | omitted when no applicable guidance is available |
 | `fix_hint` | object | [Hints when a package cannot reach its fix](#language-fix-hint) | omitted when no applicable hints are available |
@@ -339,6 +341,7 @@ The values of `ecosystem` are listed below.
 | `jar` | Packages included in Java archives |
 | `cargo` | Rust findings, including crates.io crates, grouped by package name and version |
 | `gemspec` | Ruby gem detected from a gemspec in the running image |
+| `composer-vendor` | PHP package detected in the running image’s `installed.json` |
 
 The values of `relation` are listed below.
 
@@ -366,6 +369,7 @@ The list count limits are listed below.
 `origin_count` counts unique combinations of finding origins, including image, package, vulnerability, detection location, and workload, so the same vulnerability ID can contribute multiple entries.
 
 For Ruby, `selection_lower_bound` is the [target version selected by scanning candidates](remediation-bundler-logic.md#bundler-target-versions) during the update.
+For PHP, `selection_lower_bound` is the [target version selected by scanning candidates](remediation-composer-logic.md#composer-target-versions) during the update.
 
 The following mapping table by `category` shows how to distinguish `selection_lower_bound` from `adopted_version`.
 An `action` of `update` does not necessarily mean that an update or checks ran.
@@ -377,7 +381,8 @@ For package update candidates in Slack, the version to the right of `→` maps t
 | `dependency_update_candidate` | Update target version | `packages[].selection_lower_bound` |
 | `pr_candidate` | Adopted version | `packages[].adopted_version` |
 
-When a PR exists, “Update” shows the adopted versions recorded in the PR. For Rust, it shows “is no longer used” if `removed` is `true`.
+When a PR exists, “Update” shows the adopted versions recorded in the PR. For Rust and PHP, it shows “is no longer used” if `removed` is `true`.
+For PHP, `removed` is `true` when another target’s update removes the package from `composer.lock` and the pre- and post-update checks confirm that all its target vulnerabilities were resolved.
 
 In the example where updating `mkdirp` brings `minimist` to a fixed version, `through` for `minimist` is `["mkdirp"]`.
 Outside Rust, if direct dependency versions stay unchanged, it lists the updated intermediate dependent package closest to the project.
@@ -421,6 +426,7 @@ The following fields have additional notes.
     - For Maven, a `pom.xml` path, and for Gradle, a `gradle.lockfile` path, relative to the repository root
     - For Rust, the path to `Cargo.lock` relative to the repository root
     - For Ruby, the path to `Gemfile.lock` relative to the repository root
+    - For PHP, the path to `composer.lock` relative to the repository root
 - `version`
     - Retains the version from the dependency files before the update; use `installed` for the running image version and `adopted_version` for the version adopted after the update
     - Omitted for unpinned requirements or declarations whose version cannot be read from the dependency files alone
@@ -477,6 +483,8 @@ The following fields have additional notes.
     - For Python, the field retains the spelling before normalization, so finding origins for the same package may contain different spellings
 - `pkg_path`
     - For Ruby, the field contains the gemspec path, which KestreLynx uses to distinguish application gems, gems bundled with Ruby, and gems whose location it cannot identify
+- `target`
+    - For PHP, the field contains the path to the `installed.json` that produced the finding in the running image
 
 The values of `class` are listed below.
 

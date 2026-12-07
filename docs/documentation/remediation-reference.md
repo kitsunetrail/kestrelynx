@@ -29,7 +29,7 @@ The table lists operating requirements and requirements for work containers.
 | --- | --- |
 | Container environment | Plans and PR creation supported in Docker and Kubernetes modes |
 | Source host | GitHub |
-| Work container architecture | Linux `amd64` and `arm64` (see the [Supported runtimes](#supported-runtimes) for Gradle and Rust restrictions) |
+| Work container architecture | Linux `amd64` and `arm64` (see the [Supported runtimes](#supported-runtimes) for Gradle, Rust, and PHP restrictions) |
 | Runtime for language updates | Versions in [Supported runtimes](#supported-runtimes) |
 | Sensor | Not required |
 
@@ -57,7 +57,7 @@ The table shows Kubernetes plan contents, files a PR can update, and whether a w
 | Dockerfile base image | Update candidates | Dockerfile `FROM` | No |
 | Re-pulling a floating tag | Re-pull guidance | No PR | No |
 | Maven dependencies | Update candidates | `pom.xml` | No |
-| npm, pnpm, pip, uv, Go, Gradle, Rust, and Ruby dependencies | Update candidates | Dependency files for each tool | Yes |
+| npm, pnpm, pip, uv, Go, Gradle, Rust, Ruby, and PHP dependencies | Update candidates | Dependency files for each tool | Yes |
 
 For updates that require a work Pod, see [Preparing work Pods](remediation-setup-work-pods.md#kubernetes-language-updates).
 
@@ -99,6 +99,7 @@ The table shows where each update target is obtained and when a source mapping b
 | Gradle dependencies | `gradle.lockfile` | Maven Central | Required for plans |
 | Rust dependencies | `Cargo.lock` | crates.io | Required for plans |
 | Ruby dependencies | `Gemfile.lock` | rubygems.org | Required for plans |
+| PHP dependencies | `composer.lock` | Packagist | Required for plans |
 
 Published image comparison results do not require a mapping, but PRs require a mapping to Compose, Kubernetes manifests, Kustomize, or Helm values.
 Base image plans require a Dockerfile or Compose mapping, and dependency plans require a dependency directory mapping.
@@ -126,13 +127,14 @@ The table links each file type to the section describing supported syntax and up
 | `gradle.lockfile`, build scripts, and related files | [Gradle dependency files](remediation-dependency-formats.md#gradle-inputs) |
 | `Cargo.toml` and `Cargo.lock` | [Rust dependency files](remediation-dependency-formats.md#cargo-inputs) |
 | `Gemfile`, `Gemfile.lock`, and `.ruby-version` | [Ruby dependency files](remediation-dependency-formats.md#bundler-inputs) |
+| `composer.json` and `composer.lock` | [PHP dependency files](remediation-dependency-formats.md#composer-inputs) |
 | `.nvmrc`, `.node-version`, and `package.json` | [Node.js version declarations](remediation-dependency-formats.md#node-declarations) |
 | `.python-version` and `pyproject.toml` | [Python version declarations](remediation-dependency-formats.md#python-declarations) |
 | `package.json` and `pyproject.toml` | [Tool version declarations](remediation-dependency-formats.md#tool-declarations) |
 
 ## Supported runtimes {#supported-runtimes}
 
-The runtime table records the execution version, official image pinned by digest, and end-of-support date for each Node.js, Python, Go, Gradle, Rust, and Ruby series used for language package updates.
+The runtime table records the execution version, official image pinned by digest, and end-of-support date for each Node.js, Python, Go, Gradle, Rust, Ruby, and Composer series used for language package updates.
 The table below shows the supported release lines, execution versions, and end-of-support dates in the runtime table as of this page's last update.
 
 The runtime table is supplied with KestreLynx and [replaced by newer published tables](remediation-worker-logic.md#runtime-table-updates).
@@ -156,6 +158,7 @@ The Node.js, Python, and Go runtimes used to update dependencies are selected fr
 | Ruby 3.3 | `3.3.14` | 2027-03-31 | `linux/amd64` and `linux/arm64` |
 | Ruby 3.4 | `3.4.13` | 2028-03-31 | `linux/amd64` and `linux/arm64` |
 | Ruby 4.0 | `4.0.10` | 2029-03-31 | `linux/amd64` and `linux/arm64` |
+| Composer 2 | `2.11.3` | No end date configured | `linux/amd64` |
 
 For the current values in the table, see [`internal/worker/runtimes.json`](https://github.com/kitsunetrail/kestrelynx/blob/main/internal/worker/runtimes.json) in the KestreLynx repository.
 Gradle uses only execution version and JDK combinations recorded in the table in use as having passed integration tests on the execution platform.
@@ -174,6 +177,7 @@ The table shows the default runtime for each purpose and when declarations deter
 | Gradle updates | Same Gradle version as the wrapper, with the JDK specified by the toolchain (21 if undeclared) |
 | Rust updates | See [Rust runtime selection](remediation-cargo-logic.md#cargo-runtime-selection) |
 | Ruby updates | [Ruby in the project’s series](remediation-bundler-logic.md#bundler-runtime-selection) |
+| PHP updates | [Composer work image](remediation-composer-logic.md#composer-runtime-selection) |
 
 Without a Node.js declaration, the current first candidate is Node.js 26, which entered LTS on 2026-10-28.
 If it does not meet the package manager's compatibility requirements, other supported release lines are checked from newest to oldest.

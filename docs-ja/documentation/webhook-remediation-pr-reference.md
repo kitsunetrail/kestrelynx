@@ -205,6 +205,7 @@ PRを識別するときは、`repo`と`number`を組み合わせます。
 | Gradle | `gradle.lockfile` |
 | Rust | `Cargo.lock` |
 | Ruby | `Gemfile.lock` |
+| PHP | `composer.lock` |
 
 言語パッケージのPRでは、`path`以外の依存ファイルも変更する場合があります。
 
@@ -236,7 +237,7 @@ PRを識別するときは、`repo`と`number`を組み合わせます。
 | `location` | string | 修正対象が属する編集位置または依存ファイル内の位置 | — |
 | `vuln_id` | string | 解消する脆弱性のID | — |
 | `package` | string | 修正対象のパッケージ名 | — |
-| `version` | string | Rustの所見の稼働版（同じcrateの同じ脆弱性でも版ごとに区別） | 省略 |
+| `version` | string | Rustの所見の稼働版（同じcrateの同じ脆弱性でも版ごとに区別） | Rust（Cargo）以外では省略 |
 | `ecosystem` | string | 修正対象の[パッケージの種類](webhook-reference.md#package-fields) | 省略 |
 
 次のフィールドには補足があります。
@@ -370,6 +371,7 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 | `gradle` | Gradle |
 | `cargo` | RustのCargo |
 | `bundler` | RubyのBundler |
+| `composer` | PHPのComposer |
 
 `root`がリポジトリのルートを指す場合は、`.`です。
 対応する依存ファイルの形式は、[対応する入力形式](remediation-reference.md#supported-inputs)を参照してください。
@@ -388,7 +390,7 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 | `to` | string | PRで採用した更新先の版 | `removed`なら`""` |
 | `major` | boolean | `from`から`to`への変更がメジャー版の変更に当たるかどうか | `false`なら省略 |
 | `through` | stringの配列 | 対象とあわせて更新した依存元 | 省略 |
-| `removed` | boolean | Rustの対象が依存から外れた場合は`true` | 省略 |
+| `removed` | boolean | Rust・PHPの対象が依存から外れた場合は`true` | 省略 |
 
 `relation`の値は次のとおりです。
 
@@ -484,7 +486,7 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 | `planned` | 要素が表すパッケージ |
 | --- | --- |
 | 省略 | 更新の対象にしたが、PRの更新には入らなかったパッケージ（全言語共通） |
-| `true` | 更新の対象に入れず、手動対応のままPRに記録したパッケージ（RustとRubyのみ） |
+| `true` | 更新の対象に入れず、手動対応のままPRに記録したパッケージ（Rust・Ruby・PHPのみ） |
 
 `planned`が`true`になるのは、各言語の次のパッケージです。
 
@@ -492,6 +494,7 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 | --- | --- |
 | Rust | `cargo_fix_in_other_series`で手動対応のまま残り、[ほかの系にしか修正版がないcrateの試行](remediation-cargo-logic.md#cargo-other-series-trials)の対象になるcrate |
 | Ruby | `Gemfile.lock`と照合できたが、[目標版](remediation-bundler-logic.md#bundler-target-versions)を選べず手動対応になったgem |
+| PHP | 名前と版が`composer.lock`に一致し、そのPRで修正を確認できず手動対応に残ったパッケージ |
 
 フィールドは次のとおりです。
 
@@ -530,7 +533,7 @@ Webhookを受け取るプログラムでは、見えているフィールドが�
 | 言語 | 補う内容 |
 | --- | --- |
 | Rust | 計画の手動対応と`fix_hint`を保ち、不足する`detail`だけを補う |
-| Ruby | `action`を`manual`にし、`reason`と`detail`をPRの記録から引き継ぐ |
+| Ruby・PHP | `action`を`manual`にし、`reason`と`detail`をPRの記録から引き継ぐ |
 
 部分的な更新の読み方は、[部分PR](remediation-update-results.md#partial-pull-requests)を参照してください。
 

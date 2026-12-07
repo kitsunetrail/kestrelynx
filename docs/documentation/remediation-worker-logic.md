@@ -4,7 +4,7 @@ title: Work container execution
 
 # Work container execution
 
-KestreLynx uses work containers for npm, pnpm, pip, uv, Go, Gradle, Rust, and Ruby updates, running them as work Pods on Kubernetes.
+KestreLynx uses work containers for npm, pnpm, pip, uv, Go, Gradle, Rust, Ruby, and PHP updates, running them as work Pods on Kubernetes.
 
 Maven updates do not use a work container.
 See [Maven package selection](remediation-maven-logic.md#maven-package-selection) for Maven processing.
@@ -27,8 +27,8 @@ See [Work Pod execution](#kubernetes-work-pods) for the Kubernetes checks before
 
 ### Pinning official images {#worker-images}
 
-Work containers use the official Node.js, Python, Go (`golang`), Gradle (`gradle`), Rust (`rust`), and Ruby (`ruby`) images.
-The runtime table records the execution version, official image pinned by digest, and end-of-support date for each Node.js, Python, Go, Gradle, Rust, and Ruby series used for language package updates.
+Work containers use the official Node.js, Python, Go (`golang`), Gradle (`gradle`), Rust (`rust`), Ruby (`ruby`), and Composer (`composer`) images.
+The runtime table records the execution version, official image pinned by digest, and end-of-support date for each Node.js, Python, Go, Gradle, Rust, Ruby, and Composer series used for language package updates.
 
 The image contents are pinned by digest (a value identifying image contents), as recorded in the runtime table.
 
@@ -55,7 +55,7 @@ When remediation planning and fetching the runtime table are enabled, KestreLynx
 Fetching the table is enabled by default.
 
 1. At startup and at the start of each scan cycle, fetch the table from tag `1` of `ghcr.io/kitsunetrail/kestrelynx-runtimes`
-2. Check size and count limits, that images are the official Docker Hub `node`, `python`, `golang`, `gradle`, `rust`, and `ruby` images, digest and version formats, consistency between series and versions, and the update time
+2. Check size and count limits, that images are the official Docker Hub `node`, `python`, `golang`, `gradle`, `rust`, `ruby`, and `composer` images, digest and version formats, consistency between series and versions, and the update time
 3. Save a table that passes the checks and has a newer update time than the table in use to `runtimes/table-1.json` under `remediation.storage_dir`
 4. Replace the entire table with the successfully saved table, without mixing it with the table supplied with KestreLynx
 
@@ -138,6 +138,7 @@ Representative dependency and configuration files passed to each manager are lis
 | Gradle | `gradle.lockfile`, `build.gradle` or `build.gradle.kts`, `settings.gradle` or `settings.gradle.kts`, and `gradle.properties`, among others |
 | Rust | `Cargo.lock`, the `Cargo.toml` files for the root and each package in the workspace, and empty files at the build target paths |
 | Ruby | Two `Gemfile` inputs built from `Gemfile.lock`, stand-in gem specifications, and a lockfile with the sources replaced |
+| PHP | `composer.json` built from the project’s requirements and the PHP version for resolution, and the original `composer.lock` |
 
 See [Gradle dependency files](remediation-dependency-formats.md#gradle-inputs) for the input list and conditions, including catalog and wrapper configuration.
 
@@ -169,8 +170,8 @@ Docker and Kubernetes restrict the root filesystem and process count differently
 
 | Restriction | Docker | Kubernetes |
 | --- | --- | --- |
-| Root filesystem except for Rust and Ruby | Restrict non-root writes through ownership, permissions, and temporary mounts without setting the root filesystem itself to read-only | Set it to read-only |
-| Root filesystem for Rust and Ruby | Set it to read-only | Set it to read-only |
+| Root filesystem except for Rust, Ruby, and PHP | Restrict non-root writes through ownership, permissions, and temporary mounts without setting the root filesystem itself to read-only | Set it to read-only |
+| Root filesystem for Rust, Ruby, and PHP | Set it to read-only | Set it to read-only |
 | Process count | Enforce the container PID limit | Enforce the node-side PID limit |
 
 The operations executed during an update differ by manager.
@@ -182,6 +183,7 @@ The operations executed during an update differ by manager.
 | Gradle | Execute the project's build scripts and permitted plugin code, updating the lockfile with `dependencies --update-locks` |
 | Rust | `cargo.update` specifies a target version, and `cargo.unlock` unlocks the specified crates in a single `cargo update` for [updates that include dependents](remediation-cargo-logic.md#cargo-dependents-update) and [trials for hints](remediation-cargo-logic.md#cargo-other-series-trials) |
 | Ruby | [Update with target versions pinned, then resolve again without the added pins](remediation-bundler-logic.md#bundler-worker-settings) |
+| PHP | [One Composer update specifying each target and its version](remediation-composer-logic.md#composer-worker-settings) |
 
 Executed build scripts must stay within the scope described in [Build script syntax](remediation-dependency-formats.md#gradle-build-forms).
 
@@ -211,7 +213,7 @@ For npm, pnpm, uv, and Go, it collects the dependency files listed in [Container
 For pip, it collects `requirements.txt` and the dependency resolution report.
 
 See [Gradle worker settings](remediation-gradle-logic.md#gradle-worker-settings) for the files collected from Gradle.
-For Rust and Ruby, KestreLynx collects all input files after each operation and again at the end.
+For Rust, Ruby, and PHP, KestreLynx collects all input files after each operation and again at the end.
 
 The following checks precede the acceptance decision.
 

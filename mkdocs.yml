@@ -96,6 +96,7 @@ nav:
                   - Gradle: documentation/remediation-gradle-logic.md
                   - Rust: documentation/remediation-cargo-logic.md
                   - Ruby: documentation/remediation-bundler-logic.md
+                  - PHP: documentation/remediation-composer-logic.md
                   - Hints when a package cannot reach its fix: documentation/remediation-fix-hints-logic.md
                   - Work containers: documentation/remediation-worker-logic.md
               - PR management and records: documentation/remediation-pr-logic.md

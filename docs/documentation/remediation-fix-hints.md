@@ -57,6 +57,7 @@ Use the wording in your “Needs a decision” line and the package manager you 
 | `the dependent … uses …` or `… declares … directly` | Maven and Gradle | [Dependent package blockers](#fix-hints-held-by) |
 | `per the vulnerability data, newer versions in the 1 series do not fix tokio 1.18.0 (fixed version: 2.0.1)` | Rust | [Rust](#fix-hints-cargo) |
 | `no fix in the series in use meets the conditions of the automatic update` | Ruby | [Ruby](#fix-hints-bundler) |
+| `the fix is outside what composer.json requires` | PHP | [PHP](#composer-fix-hints) |
 | `the cause could not be determined` | All | [Packages left out of a PR](remediation-update-results.md#partial-pull-requests) |
 
 ## npm, pnpm, uv, and pip {#fix-hints-dependents}
@@ -370,8 +371,8 @@ See [Trials for crates with fixes only in other series](remediation-cargo-logic.
 
 ## Ruby {#fix-hints-bundler}
 
-A manual-handling row shows a command such as `bundle update --conservative rexml` when KestreLynx recorded the gem’s location in the dependency file.
-If the matching name and version are in a `GIT` or `PATH` section, KestreLynx records no location and the row has no command.
+If `Gemfile.lock` lists an application gem from the running image under the same name, KestreLynx shows a command such as `bundle update --conservative rexml` below its manual-handling row, even if the versions differ.
+If a `GIT` or `PATH` section lists the same name and version as the running image, KestreLynx omits the command.
 
 The following examples pair messages about a blocked Ruby update with what to check for each one.
 
@@ -381,6 +382,20 @@ The following examples pair messages about a blocked Ruby update with what to ch
 | the gem is one Ruby itself bundles, which Gemfile.lock does not update | [Handling gems bundled with Ruby](remediation-bundler-logic.md#bundler-package-selection) |
 | where the gem is installed does not tell whether Gemfile.lock manages it | The gemspec path in the image and where the gem came from |
 | a version the update brings in was published less than 14 days ago, the cooldown the Gemfile sets | The retry time when the specified 14 days have elapsed |
+
+## PHP {#composer-fix-hints}
+
+If `composer.lock` lists a package from the running image under the same name, KestreLynx shows `composer update <name> --with-dependencies` below its manual-handling row, even if the versions differ.
+
+If [scanning candidate versions](remediation-composer-logic.md#composer-target-versions) finds a fix outside the automatic update conditions, `language_items[].packages[].detail` in the webhook gives the fixed version and the specific condition that blocked it.
+“Needs a decision” in Slack shows the standard reason text and the package name and running version.
+
+| Reason shown in Slack | What to check in the webhook `detail` |
+| --- | --- |
+| the fix is outside what composer.json requires | The fixed version and the project requirement that excludes it |
+| the fix cannot be installed together with the version of another package in composer.lock | The fixed version and any blocking requirement from a dependent |
+| the PHP version of the project does not meet what the fix requires of PHP | The required PHP range and the PHP version used for resolution, or a PHP feature whose availability is unknown |
+| no fix in the series in use meets the conditions of the automatic update | The running version’s series and the fixed version’s series |
 
 ## What the hints do not check {#fix-hints-scope}
 

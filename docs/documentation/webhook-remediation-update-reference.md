@@ -33,6 +33,7 @@ The fields in `language_items[].update` are listed below.
 | `cargo` | object | [Rust update records](#language-cargo-update). | omitted |
 | `cargo_dependents` | object | [Rust update records for runs that include dependents](#language-cargo-dependents). | omitted |
 | `bundler` | object | [Ruby update records](#language-bundler-update). | omitted |
+| `composer` | object | [PHP update records](#composer-update-fields). | omitted |
 
 The following fields have additional notes.
 
@@ -111,6 +112,7 @@ The values of `op` are listed below.
 | `cargo.unlock` | One `cargo update` that unlocks one or more crates specified with `-p name@version`. |
 | `bundler.pin` | Update dependencies with target versions pinned. |
 | `bundler.relock` | Resolve dependencies again using the requirements without the added pins. |
+| `composer.update` | One dependency update specifying all target packages and their target versions. |
 
 Do not treat `id` as a unique key within the array, because a stage may run again.
 See [Update methods by package manager](remediation-package-logic.md#manager-update-methods) for the scope of each operation.
@@ -180,7 +182,7 @@ The following fields have additional notes.
     - If an update is rejected during diff validation, lists may be recorded before truncation, so receivers must not assume a fixed maximum length of 100
 
 This diff compares lockfiles before and after the update for npm, pnpm, and uv, and installation reports before and after the update for pip.
-See the respective update records for Go, Maven, Gradle, Rust, and Ruby changes.
+See the respective update records for Go, Maven, Gradle, Rust, Ruby, and PHP changes.
 
 ### Entries with changes only to dependency versions {#language-update-followed}
 
@@ -247,9 +249,11 @@ The fields in `language_items[].update.runtime` are listed below.
 | Field | Type | Meaning | When there is no value |
 | --- | --- | --- | --- |
 | `id` | string | Identifier of the selected runtime. | — |
-| `version` | string | Node.js, Python, Go, Gradle, Rust, or Ruby version included in the runtime. | — |
+| `version` | string | Node.js, Python, Go, Gradle, Rust, Ruby, or Composer version included in the runtime. | — |
 | `pip` | string | pip version included in the Python image. | omitted |
 | `rubygems` | string | RubyGems version included in the Ruby work image. | omitted |
+| `php` | string | PHP version that ran Composer in the work image. | omitted |
+| `composer_plugin_api` | string | Plugin API version of Composer in the work image. | omitted |
 | `image` | string | Work image reference pinned by repository name and image index digest. | omitted |
 | `platform` | string | Execution platform of the work image. | omitted |
 | `digest` | string | Image manifest digest for the execution platform. | omitted |
@@ -270,6 +274,7 @@ The formats of `id` values are listed below.
 | `gradle<version>-jdk<JDK-major>` | Gradle and JDK combination, such as `gradle9.8.2-jdk17`. |
 | `rust<major>.<minor>` | Rust series, such as `rust1.100`. |
 | `ruby<major>.<minor>` | Ruby series, such as `ruby3.4`. |
+| `composer2` | Composer 2 in the official image. |
 
 See [Supported runtimes](remediation-reference.md#supported-runtimes) for available series and Gradle/JDK combinations.
 
@@ -304,7 +309,7 @@ The following fields have additional notes.
 - `image` and `digest`
     - `image` uses a reference such as `node@sha256:…`, and `digest` uses the `sha256:…` format
 - `support` and `eol`
-    - Omitted for Gradle runtimes
+    - Omitted for Gradle and Composer runtimes
 - `engines_floor`
     - Recorded when the lowest Node.js version allowed by the project's declarations differs from the Node.js version in the selected runtime
 
@@ -410,7 +415,7 @@ The following fields have additional notes.
 - `spec_hash`
     - Uses the algorithm name and hash value joined by `.`, such as `sha512.<hexadecimal>`
 
-pip, Go, Gradle, and Rust use tools included in the work image, so they do not emit this object.
+pip, Go, Gradle, Rust, and PHP use tools included in the work image, so they do not emit this object.
 Maven updates do not emit this object either.
 
 See [Tool version selection](remediation-node-python-logic.md#tool-version-selection) for the selection method and [Tool retrieval and verification](remediation-node-python-logic.md#tool-verification) for verification.
@@ -743,3 +748,20 @@ The record remains if the subsequent Trivy check fails. Look for `language_items
 | `others` | array of objects | Other gems that changed version, were added (`from` omitted), or were removed (`to` omitted). | omitted |
 | `max_rubygems` | string | Highest RubyGems lower bound required by newly introduced distributions. | omitted |
 | `max_rubygems_op` | string | Comparison operator for that lower bound. | omitted |
+
+## PHP update records {#composer-update-fields}
+
+`language_items[].update.composer` describes `composer.lock` changes that passed the [lockfile content checks](remediation-composer-logic.md#composer-checks).
+The record remains if the subsequent Trivy check fails. Look for `language_items[].source_check.passed` set to `true` to confirm that the before-and-after scan check passed.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `targets` | array of objects | `name`, `from`, and `to` for packages with specified target versions. | — |
+| `others` | array of objects | `name`, `from`, and `to` for other packages changed, added, or removed by the update. | omitted |
+| `plugin_api_from` | string | Previous `plugin-api-version`. | omitted |
+| `plugin_api_to` | string | Updated `plugin-api-version`. | omitted |
+| `new_extensions` | array of strings | Names of newly required PHP extensions and libraries. | omitted |
+| `composer_requirements` | array of objects | New or changed requirements on Composer from updated or added package versions. | omitted |
+
+In `others[]`, additions omit `from` and removals omit `to`.
+Each `composer_requirements[]` entry gives the requiring `package` and `version`, the required `name`, and its version `constraint`.

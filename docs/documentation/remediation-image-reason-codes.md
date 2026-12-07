@@ -294,6 +294,12 @@ These codes describe whether dependency declaration files, such as `package.json
 | `unsupported_requirements` | The requirements syntax is unsupported | — |
 | `unparsable_source` | A dependency file cannot be parsed | — |
 | `unsupported_source_settings` | An unsupported package source setting is present | — |
+| `composer_lock_out_of_date` | The `content-hash` or the specified PHP version does not match `composer.json` | [PHP dependency files](remediation-dependency-formats.md#composer-inputs) |
+| `composer_lock_unverifiable` | The `content-hash` cannot be reproduced to confirm that the lockfile matches the manifest | [PHP dependency files](remediation-dependency-formats.md#composer-inputs) |
+| `composer_vendor_in_repository` | Dependency code is committed and cannot be updated through the lockfile alone | [PHP dependency files](remediation-dependency-formats.md#composer-inputs) |
+| `composer_plugin_changes_dependencies` | In `extra.merge-plugin`, `require` has entries, an `include` pattern matches a file, or KestreLynx cannot read the settings or determine within the search limits whether any file matches an `include` pattern | [PHP dependency files](remediation-dependency-formats.md#composer-inputs) |
+| `composer_platform_unsupported` | `config.platform` or `platform-overrides` specifies more than the PHP version | [PHP dependency files](remediation-dependency-formats.md#composer-inputs) |
+| `composer_policy_unsupported` | The update cannot reproduce a setting such as `config.policy.abandoned.block` set to `true` | [Release cooldown](remediation-composer-logic.md#composer-cooldown) |
 
 ### Packages {#source-package-reasons}
 
@@ -307,6 +313,8 @@ These codes describe matching installed versions against dependency files and ch
 | `non_registry_source` | The package is installed under an alias, or it cannot be confirmed to come from the default registry | — |
 | `ruby_bundled_gem` | The gem is bundled with Ruby and remains after a `Gemfile.lock` update | [Ruby candidate selection](remediation-bundler-logic.md#bundler-package-selection) |
 | `gem_location_unknown` | The gemspec path does not identify the gem as an application gem | [Ruby candidate selection](remediation-bundler-logic.md#bundler-package-selection) |
+| `composer_install_location_unknown` | The target has a type other than `library`, `metapackage`, `composer-plugin`, or `project`, or it matches `extra.installer-paths` | [PHP candidate selection](remediation-composer-logic.md#composer-package-selection) |
+| `composer_package_not_from_packagist` | The locked version or source does not match Packagist’s release for that package | [PHP candidate selection](remediation-composer-logic.md#composer-package-selection) |
 | `sdist_only` | The package has only a source distribution | — |
 | `forced_by_override` | An override pins the package version | — |
 | `marker_not_evaluated` | The dependency's environment marker has not been evaluated | — |

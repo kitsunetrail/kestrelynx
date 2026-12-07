@@ -28,7 +28,7 @@ The following table lists the rules for marking each package type as in use.
 | --- | --- |
 | OS package | A running process executed a file from the package or loaded it as a library, as seen by sampling or by eBPF execution and library-load events from short-lived processes. |
 | Language package compiled into a binary, such as Go or Rust | The executable identified by Trivy's Target is running as a process. |
-| Language package loaded by a runtime, such as Python, Node.js, Java, or Ruby | All packages in the ecosystem are considered in use when a corresponding runtime process, such as `python`, `node`, `java`, or `ruby`, is running in the container. |
+| Language package loaded by a runtime, such as Python, Node.js, Java, Ruby, or PHP | All packages in the ecosystem are considered in use when a corresponding runtime process, such as `python`, `node`, `java`, `ruby`, `php`, or `php-fpm`, is running in the container. |
 | Node.js, Python, and Java runtimes | The runtime executable is running as a process. |
 
 Treating all packages in an ecosystem as in use because its runtime process is running is KestreLynx's conservative classification rule, rather than confirmation that each dependency is actually used.

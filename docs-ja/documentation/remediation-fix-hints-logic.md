@@ -77,6 +77,11 @@ pomはMavenの依存や設定を記述するファイルで、プロジェクト
 対象のgemだけを載せたlockfileの検査で、今の系で条件を満たす版がなく、新しい系で見つかれば`gem_fix_in_other_series`にします。
 通知には[手動対応の理由と、依存ファイルに載るgemを指定するコマンド](remediation-fix-hints.md#fix-hints-bundler)を示します。
 
+### PHP
+
+同じ系で目標版を選べない場合は、[条件の外にある候補](remediation-composer-logic.md#composer-target-versions)も検査し、修正版が見つかればWebhookの`language_items[].packages[].detail`にその版と更新を妨げた具体的な条件を記録します。
+Slackの「要判断」には、[定型の理由](remediation-fix-hints.md#composer-fix-hints)と対象のパッケージ名・稼働版が出ます。
+
 ## npm・pnpm・uv・pipで確認する公開版と判定 {#fix-hints-dependent-lookup}
 
 依存元の正式版（ベータ版などのプレリリースでない公開版）のうち、現在使っている依存元の版以上のものを確認します。

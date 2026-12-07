@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-07T04:15:48Z",
+  "updated": "2026-12-07T14:11:18Z",
   "runtimes": [
     {
       "id": "node20",
@@ -34,7 +34,7 @@
       "support": "maintenance",
       "eol": "2027-04-30",
       "lts_from": "2024-10-29",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:9ae0ccefe9959b44ae8325ba2099ec77d670e8edfce3770d364d425fc1df7d87"
       }
@@ -43,14 +43,14 @@
       "id": "node24",
       "kind": "node",
       "series": "24",
-      "version": "24.22.3",
+      "version": "24.23.0",
       "image": "node",
       "tag": "24-trixie-slim",
-      "exact_tag": "24.22.3-trixie-slim",
-      "index_digest": "sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4",
+      "exact_tag": "24.23.0-trixie-slim",
+      "index_digest": "sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143",
       "platforms": {
-        "linux/amd64": "sha256:6709bf854652e2d21610e952df82ff9c0b98cc7315acdce75236bbb66bd8aa06",
-        "linux/arm64": "sha256:629460a37a6998cb0c884021fee010c4af081115a2af984c85a09cd9e3de572e"
+        "linux/amd64": "sha256:efb444a6c8b45a1ebdd70974912147dc2be917714174f52334e236aa23c0e3a6",
+        "linux/arm64": "sha256:e15e72fc8f40ddf1deb29db954332e0adb07315af71fcccbeb5d252381d1840a"
       },
       "covered_paths": [
         "/tmp",
@@ -62,23 +62,23 @@
       "support": "maintenance",
       "eol": "2028-04-30",
       "lts_from": "2025-10-28",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
-        "linux/amd64": "sha256:6709bf854652e2d21610e952df82ff9c0b98cc7315acdce75236bbb66bd8aa06"
+        "linux/amd64": "sha256:efb444a6c8b45a1ebdd70974912147dc2be917714174f52334e236aa23c0e3a6"
       }
     },
     {
       "id": "node26",
       "kind": "node",
       "series": "26",
-      "version": "26.13.1",
+      "version": "26.14.0",
       "image": "node",
       "tag": "26-trixie-slim",
-      "exact_tag": "26.13.1-trixie-slim",
-      "index_digest": "sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5",
+      "exact_tag": "26.14.0-trixie-slim",
+      "index_digest": "sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389",
       "platforms": {
-        "linux/amd64": "sha256:73c2e404ecdc6a8a8d7febe36ac62fab221fb61627659334a8855a2c198da7a0",
-        "linux/arm64": "sha256:519b9d98b6eaca701fd4692e984f96f20e6a441030a2ea612cb329a30c810b5f"
+        "linux/amd64": "sha256:978934d865338a577408d699044dc4a7adfad546af0114143d72c00589645247",
+        "linux/arm64": "sha256:dcdb23817e93bcf52a37ef9fbbf85b5e4e8035a2d0bc590218a1c490b39af1ff"
       },
       "covered_paths": [
         "/tmp",
@@ -90,9 +90,9 @@
       "support": "lts",
       "eol": "2029-04-30",
       "lts_from": "2026-10-28",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
-        "linux/amd64": "sha256:73c2e404ecdc6a8a8d7febe36ac62fab221fb61627659334a8855a2c198da7a0"
+        "linux/amd64": "sha256:978934d865338a577408d699044dc4a7adfad546af0114143d72c00589645247"
       }
     },
     {
@@ -134,7 +134,7 @@
       "healthcheck": false,
       "support": "security",
       "eol": "2027-10-31",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:807598ca5fc229ee3c3df79960185d05138befcd43ebc337d0a0ac3d19612285"
       }
@@ -162,7 +162,7 @@
       "healthcheck": false,
       "support": "security",
       "eol": "2028-10-31",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:4a68d3169325c47e1bafbb86425220f03fbdff6f079a419e8d39407183288217"
       }
@@ -190,7 +190,7 @@
       "healthcheck": false,
       "support": "security",
       "eol": "2029-10-31",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:e123d49d13f666b842ae2b925bf30703910481c67c89edc0a6b42e09d2b2168d"
       }
@@ -218,7 +218,7 @@
       "healthcheck": false,
       "support": "bugfix",
       "eol": "2030-10-31",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:080b4f1282edb604b21e61dfca35d1d215ed6cd1c17de27ccfc34e6fadc4ee49"
       }
@@ -246,7 +246,7 @@
       "healthcheck": false,
       "support": "bugfix",
       "eol": "2031-10-31",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:3c5426211a36454d7a58b31e306cfefaac2c63b016e9f1a067b652ec602a4d15"
       }
@@ -259,7 +259,7 @@
       "image": "golang",
       "tag": "1.26-trixie",
       "exact_tag": "1.26.11-trixie",
-      "index_digest": "sha256:f9e99477a80ccd7adfb69780510b22c7249ce9169885f18aa762cd886e75e018",
+      "index_digest": "sha256:9d04cecbc3a5e9781700b86e19d52cb120f13a4bd201f5efb35de29e4c25ba1d",
       "platforms": {
         "linux/amd64": "sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb108f9b8279b85f8c",
         "linux/arm64": "sha256:6ebf789e07a5d5d4cd7f8e3991a2b0d6298c74735d864ff3c037abbdd8c504c6"
@@ -274,7 +274,7 @@
       "healthcheck": false,
       "support": "supported",
       "eol": "2027-02-10",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb108f9b8279b85f8c"
       }
@@ -287,7 +287,7 @@
       "image": "golang",
       "tag": "1.27-trixie",
       "exact_tag": "1.27.4-trixie",
-      "index_digest": "sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee",
+      "index_digest": "sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28",
       "platforms": {
         "linux/amd64": "sha256:e65b9442d27a8cbb2fde9128832d75154664528d8ab6b5b6e951800d613cc12a",
         "linux/arm64": "sha256:5bd30d78fe7788dc760abe3e3437434781b3164e50fadc24611fa7fbc0cfb6ba"
@@ -302,7 +302,7 @@
       "healthcheck": false,
       "support": "supported",
       "eol": "2027-08-19",
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:e65b9442d27a8cbb2fde9128832d75154664528d8ab6b5b6e951800d613cc12a"
       }
@@ -311,14 +311,14 @@
       "id": "rust1.100",
       "kind": "rust",
       "series": "1.100",
-      "version": "1.100.0",
+      "version": "1.100.1",
       "image": "rust",
       "tag": "1.100-slim-trixie",
-      "exact_tag": "1.100.0-slim-trixie",
-      "index_digest": "sha256:3b199fd6db7d709274df56565b8f4003f9e30d7bfcff9d53148c86053b7855e2",
+      "exact_tag": "1.100.1-slim-trixie",
+      "index_digest": "sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578",
       "platforms": {
-        "linux/amd64": "sha256:6014030547c3168bb80e700b7aaf653fbb92e5ac1e2712c49a1c9ec1beea49d8",
-        "linux/arm64": "sha256:a4a93336fc1d0e50059899e760e2d214ce8efc1beec7b38f634c4217c94dc8ec"
+        "linux/amd64": "sha256:6a8589f7477584a6dc4e8a573a3469fd8ce973e6c8124089da5bf37820d1c780",
+        "linux/arm64": "sha256:4e4881bdd28ccff20817061dbc2a2d40c1086887ef3a28f9255020012b9a241c"
       },
       "covered_paths": [
         "/tmp",
@@ -329,9 +329,9 @@
       "healthcheck": false,
       "support": "supported",
       "eol": "2026-12-24",
-      "checked": "2026-11-26",
+      "checked": "2026-12-07",
       "tested": {
-        "linux/amd64": "sha256:6014030547c3168bb80e700b7aaf653fbb92e5ac1e2712c49a1c9ec1beea49d8"
+        "linux/amd64": "sha256:6a8589f7477584a6dc4e8a573a3469fd8ce973e6c8124089da5bf37820d1c780"
       }
     },
     {
@@ -367,7 +367,7 @@
       "healthcheck": false,
       "support": "supported",
       "eol": "2027-03-31",
-      "checked": "2026-12-05",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:bf267183e1982e6d6a0f6798cc2b8391c15a3b029573d1db2cb9835842c594b5"
       }
@@ -397,7 +397,7 @@
       "healthcheck": false,
       "support": "supported",
       "eol": "2028-03-31",
-      "checked": "2026-12-05",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:11278cafbf751f443b516c977f5bc6c88da86e32b386a57323a9cf3137f56b0b"
       }
@@ -427,7 +427,7 @@
       "healthcheck": false,
       "support": "supported",
       "eol": "2029-03-31",
-      "checked": "2026-12-05",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:ccc1edd476db7b9ac55a25140cbb31b9f8a2cd0499e83077244833dc82a20c36"
       }
@@ -486,7 +486,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -515,7 +515,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -544,7 +544,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -573,7 +573,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -602,7 +602,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -631,7 +631,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -660,7 +660,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -689,7 +689,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -718,7 +718,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -747,7 +747,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -776,7 +776,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -805,7 +805,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -834,7 +834,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -863,7 +863,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -892,7 +892,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -921,7 +921,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -950,7 +950,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -979,7 +979,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1008,7 +1008,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1037,7 +1037,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1066,7 +1066,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1095,7 +1095,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1124,7 +1124,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1153,7 +1153,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1182,7 +1182,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1211,7 +1211,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1240,7 +1240,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1269,7 +1269,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1298,7 +1298,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1327,7 +1327,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1356,7 +1356,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1385,7 +1385,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1414,7 +1414,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1443,7 +1443,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1472,7 +1472,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1501,7 +1501,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1530,7 +1530,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1559,7 +1559,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:e9e7c1b6eae0e2d5f21756477b5344cd02584fcca44c885c7197f46ab17a9fd7"
       }
@@ -1590,7 +1590,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1619,7 +1619,65 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
+      "tested": {}
+    },
+    {
+      "id": "gradle8.14.8-jdk17",
+      "kind": "gradle",
+      "series": "8",
+      "version": "8.14.8",
+      "jdk": "17",
+      "image": "gradle",
+      "tag": "8.14.8-jdk17",
+      "exact_tag": "8.14.8-jdk17",
+      "index_digest": "sha256:ee7ba1050ccf8701b69cb4b4d9f54ea6000a9e18a5107ba36fcf916e8f84e7b1",
+      "platforms": {
+        "linux/amd64": "sha256:cbf471f39091dda2fe45779f5f3fd97ec2652beb9f6343c32f10b849e931adaa",
+        "linux/arm64": "sha256:fa47b4377996b5c86e2f7f4c7ca6aa124f3e934208020acd90e599a22ff78700"
+      },
+      "covered_paths": [
+        "/home/gradle",
+        "/home/gradle/.gradle",
+        "/run/lock",
+        "/tmp",
+        "/var/lib/pebble/default",
+        "/var/tmp"
+      ],
+      "volumes": [
+        "/home/gradle/.gradle"
+      ],
+      "healthcheck": false,
+      "checked": "2026-12-07",
+      "tested": {}
+    },
+    {
+      "id": "gradle8.14.8-jdk21",
+      "kind": "gradle",
+      "series": "8",
+      "version": "8.14.8",
+      "jdk": "21",
+      "image": "gradle",
+      "tag": "8.14.8-jdk21",
+      "exact_tag": "8.14.8-jdk21",
+      "index_digest": "sha256:0e135e8bed414358490af1b62ebc251d9608e8824798e40118cbc47f0f3dc016",
+      "platforms": {
+        "linux/amd64": "sha256:2d617eb06335287710121df3f323ab3c4bf12101bfbceebed126734d1130bf91",
+        "linux/arm64": "sha256:373f7a6c085fdcf328bc4d30bd3a43831809ab6e9cced4294e4f12e5343e8313"
+      },
+      "covered_paths": [
+        "/home/gradle",
+        "/home/gradle/.gradle",
+        "/run/lock",
+        "/tmp",
+        "/var/lib/pebble/default",
+        "/var/tmp"
+      ],
+      "volumes": [
+        "/home/gradle/.gradle"
+      ],
+      "healthcheck": false,
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1648,7 +1706,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1677,7 +1735,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1706,7 +1764,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1735,7 +1793,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1764,7 +1822,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1793,7 +1851,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1822,7 +1880,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1851,7 +1909,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1880,7 +1938,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1909,7 +1967,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1938,7 +1996,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1967,7 +2025,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -1996,7 +2054,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2025,7 +2083,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2054,7 +2112,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2083,7 +2141,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2112,7 +2170,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2141,7 +2199,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2170,7 +2228,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2199,7 +2257,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2228,7 +2286,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2257,7 +2315,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2286,7 +2344,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2315,7 +2373,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2344,7 +2402,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2373,7 +2431,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2402,7 +2460,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2431,7 +2489,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2460,7 +2518,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2489,7 +2547,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2518,7 +2576,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2547,7 +2605,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2576,7 +2634,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2605,7 +2663,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2634,7 +2692,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2663,7 +2721,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2692,7 +2750,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2721,7 +2779,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2750,7 +2808,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2779,7 +2837,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2808,7 +2866,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2837,7 +2895,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2866,7 +2924,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2895,7 +2953,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2924,7 +2982,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2953,7 +3011,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -2982,7 +3040,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -3011,7 +3069,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:d661bd000e2c318ad873a3b47c6113fb3474e6ab41d23b8da71927cedd276c8b"
       }
@@ -3042,7 +3100,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:771201176072cfb7eb17d660c9e6fa6c1fbe996739f389da34a0fa9d97f857bb"
       }
@@ -3073,7 +3131,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -3102,7 +3160,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -3131,7 +3189,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -3160,7 +3218,7 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
       "tested": {}
     },
     {
@@ -3189,7 +3247,94 @@
         "/home/gradle/.gradle"
       ],
       "healthcheck": false,
-      "checked": "2026-11-30",
+      "checked": "2026-12-07",
+      "tested": {}
+    },
+    {
+      "id": "gradle9.9.3-jdk17",
+      "kind": "gradle",
+      "series": "9",
+      "version": "9.9.3",
+      "jdk": "17",
+      "image": "gradle",
+      "tag": "9.9.3-jdk17",
+      "exact_tag": "9.9.3-jdk17",
+      "index_digest": "sha256:aa1e3bfefad26736c02d5d359647a931558a7442077be97caa4b523b16d80adc",
+      "platforms": {
+        "linux/amd64": "sha256:ec924be7b055af1211b8aafb75a52d2983e55e3febb7d8f267e933cb94d208fb",
+        "linux/arm64": "sha256:907da1aa50baba8346eacb04978c986c422d08931b206a5f4911e49edf39faf3"
+      },
+      "covered_paths": [
+        "/home/gradle",
+        "/home/gradle/.gradle",
+        "/run/lock",
+        "/tmp",
+        "/var/lib/pebble/default",
+        "/var/tmp"
+      ],
+      "volumes": [
+        "/home/gradle/.gradle"
+      ],
+      "healthcheck": false,
+      "checked": "2026-12-07",
+      "tested": {}
+    },
+    {
+      "id": "gradle9.9.3-jdk21",
+      "kind": "gradle",
+      "series": "9",
+      "version": "9.9.3",
+      "jdk": "21",
+      "image": "gradle",
+      "tag": "9.9.3-jdk21",
+      "exact_tag": "9.9.3-jdk21",
+      "index_digest": "sha256:6ff88c00498d0330eb2b2c23087cbcff90b12a2c5ac07c80ad55c1fe4de0d36a",
+      "platforms": {
+        "linux/amd64": "sha256:6b55a30ba2eb4fccaf333b0d4c85f0f5a82e7b954aef08fac521a85a21a44780",
+        "linux/arm64": "sha256:7b177079c18f6f678e09a29772e20f0a573bff9f4262cddf2a7b743acc146b96"
+      },
+      "covered_paths": [
+        "/home/gradle",
+        "/home/gradle/.gradle",
+        "/run/lock",
+        "/tmp",
+        "/var/lib/pebble/default",
+        "/var/tmp"
+      ],
+      "volumes": [
+        "/home/gradle/.gradle"
+      ],
+      "healthcheck": false,
+      "checked": "2026-12-07",
+      "tested": {}
+    },
+    {
+      "id": "gradle9.9.3-jdk25",
+      "kind": "gradle",
+      "series": "9",
+      "version": "9.9.3",
+      "jdk": "25",
+      "image": "gradle",
+      "tag": "9.9.3-jdk25",
+      "exact_tag": "9.9.3-jdk25",
+      "index_digest": "sha256:eac075c62b05b8129307dace8bdfd5da4e7c9c87ef0fc896324ef1608bab8742",
+      "platforms": {
+        "linux/amd64": "sha256:259f1b1bb8f65fcbf946a07641bedf54bcc7ca79c952db86fb7318c1cdcb6fb1",
+        "linux/arm64": "sha256:08e64b898bb96ce1b93f2a243dab3eb14c0e7f39f65410038746712931c6c93b"
+      },
+      "covered_paths": [
+        "/home/gradle",
+        "/home/gradle/.gradle",
+        "/run/lock",
+        "/tmp",
+        "/var/lib/pebble/default",
+        "/var/tmp"
+      ],
+      "volumes": [
+        "/home/gradle/.gradle"
+      ],
+      "healthcheck": false,
+      "checked": "2026-12-07",
       "tested": {}
     }
   ]

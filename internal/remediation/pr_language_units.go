@@ -176,7 +176,7 @@ func buildLanguageUnit(it *LanguageItem, order int) *composeUnit {
 		coord := PackageCoord{Ecosystem: inventory.Ecosystem(p.Ecosystem), Class: inventory.ClassLang, Name: name}
 		for _, pos := range positions {
 			for _, c := range p.CVEs {
-				ld.fixTargets = append(ld.fixTargets, FixTarget{Location: pos, VulnID: c.VulnID, Package: coord, Version: cargoFrom(p)})
+				ld.fixTargets = append(ld.fixTargets, FixTarget{Location: pos, VulnID: c.VulnID, Package: coord, Version: fixTargetVersion(p)})
 			}
 		}
 		ld.view = ensureLanguageView(ld.view, it.Manager, root)
@@ -453,6 +453,17 @@ func cargoChainMoves(c *CargoLockChange, entries []LangKeyEntry) []LangChainMove
 		return nil
 	}
 	return sortedLangChain(out)
+}
+
+// fixTargetVersion is the version a fix target names. Only a Cargo crate is
+// told apart by its installed version there, since Cargo.lock can hold a crate
+// at several versions that are updated one by one; the fix targets of the
+// other managers name the package alone.
+func fixTargetVersion(p LanguagePackage) string {
+	if p.Ecosystem == typeCargo {
+		return p.Installed
+	}
+	return ""
 }
 
 // cargoFrom is the installed version of a Cargo crate or a Composer package,

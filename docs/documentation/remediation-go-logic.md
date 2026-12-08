@@ -1,5 +1,6 @@
 ---
 title: Go updates
+description: "For Go binaries, KestreLynx matches embedded modules to go.mod, checks releases for retractions, runs go get, and verifies go.sum hashes and scan results."
 ---
 
 # Go updates

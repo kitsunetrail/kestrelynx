@@ -1,3 +1,7 @@
+---
+description: "Diagnose missing KestreLynx plans, candidates, or PRs using Slack messages, webhook reason codes, and logs from the same cycle alongside plan.json and prs.json."
+---
+
 # When no candidate or pull request appears
 
 Use notification text and reason codes to identify why a candidate or PR does not appear.

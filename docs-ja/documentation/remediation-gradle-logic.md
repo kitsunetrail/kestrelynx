@@ -1,5 +1,6 @@
 ---
 title: Gradleの更新
+description: "Gradleでは、稼働イメージのjarの所見をKestreLynxがgradle.lockfileと照合して版の宣言を書き換えます。dependencies --update-locksで更新した後、Trivyで更新前後の所見を比較します。"
 ---
 
 # Gradleの更新

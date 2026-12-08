@@ -1,3 +1,7 @@
+---
+description: "For Go binaries in running images, KestreLynx uses Trivy gobinary findings to update go.mod and go.sum. We verified PR creation and updates in Kubernetes Pods."
+---
+
 # Go modules remediation pull request development
 
 - **Status:** Implemented (PR creation verified in a validation repository, and worker Pod operation verified in Kubernetes on a validation host).

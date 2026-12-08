@@ -1,5 +1,6 @@
 ---
 title: Reading Slack warnings
+description: "Interpret KestreLynx warnings in Slack when image scans fail, Node.js advisories are unavailable, or threat intelligence used to set priorities is out of date."
 ---
 
 # Reading Slack warnings

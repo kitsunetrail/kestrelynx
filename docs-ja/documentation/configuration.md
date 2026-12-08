@@ -1,3 +1,7 @@
+---
+description: "KestreLynxのYAML設定ファイル/etc/kestrelynx/config.ymlで、スキャン対象、イメージレジストリの認証、スケジュール、スキャン、優先順位付け、通知、修正計画と修正PRをどう設定するかを説明します。"
+---
+
 # 設定
 
 YAML設定ファイルについて説明します。コンテナイメージでは既定で`/etc/kestrelynx/config.yml`を使用します。未知のYAMLフィールドはエラーになります。

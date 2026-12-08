@@ -1,5 +1,6 @@
 ---
 title: Webhook base fields
+description: "Read the JSON scan results KestreLynx sends by HTTP POST. Locate image, workload, package, and vulnerability fields and see how the webhook handles responses."
 ---
 
 # Webhook base fields

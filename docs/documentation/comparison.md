@@ -1,3 +1,7 @@
+---
+description: "Compare KestreLynx, Dependabot, Renovate, Copacetic, and OSV-Scanner using nginx to see what each tool updates and what it checks before and after a fix."
+---
+
 # Comparison with other tools {#comparison}
 
 - This page compares updates for fixing vulnerabilities: what each tool can fix, how it updates, and what it checks before and after

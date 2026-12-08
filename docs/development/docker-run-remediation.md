@@ -1,3 +1,7 @@
+---
+description: "KestreLynx maps docker run container names to files for base image and lockfile updates. We tested Dockerfile PRs locally after rebuilding with the same tag."
+---
+
 # docker run remediation pull request development
 
 - **Status:** Implemented (local verification only).

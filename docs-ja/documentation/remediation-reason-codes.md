@@ -1,5 +1,6 @@
 ---
 title: 修正計画の結果の値と理由コード
+description: "KestreLynxの修正計画を含むWebhookのcategory、status、action、reasonの値を調べられます。計画項目全体の判定、個々のパッケージの扱い、PRの状態、処理を止めた理由を説明します。"
 ---
 
 # 修正計画の結果の値と理由コード

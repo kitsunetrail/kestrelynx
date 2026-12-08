@@ -1,3 +1,7 @@
+---
+description: "KestreLynxのdiffモードとfullモードでスキャン通知を送る条件と、所見がないときにnotify.notify_on_cleanが適用される条件を比較します。スキャン通知と修正計画を再送する条件も説明します。"
+---
+
 # 通知の送信条件
 
 ## スキャン通知の送信条件 {#notification-conditions}

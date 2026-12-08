@@ -1,5 +1,6 @@
 ---
 title: Slack package cards and change labels
+description: "Read installed and fixed versions and upgrade risk on KestreLynx Slack package cards. Use change labels in diff reports to track image and package changes."
 ---
 
 # Slack package cards and change labels

@@ -1,5 +1,6 @@
 ---
 title: Webhookの修正計画の全体と共通のオブジェクト
+description: "修正計画が有効なときにKestreLynxのWebhookがfullとdiffの両方で送るremediationの構造を説明します。計画作成時の上限、項目数の集計、各項目に共通するイメージ情報とスキャンの記録を扱います。"
 ---
 
 # Webhookの修正計画の全体と共通のオブジェクト

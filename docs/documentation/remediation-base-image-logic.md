@@ -1,5 +1,6 @@
 ---
 title: Selecting base image update candidates
+description: "Follow Dockerfile FROM inheritance to see how KestreLynx finds the base image, selects pinned tags for PRs, and matches layers to assess floating-tag rebuilds."
 ---
 
 # Selecting base image update candidates

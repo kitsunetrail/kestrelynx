@@ -1,5 +1,6 @@
 ---
 title: Dockerでの修正計画と修正PRの有効化
+description: "Composeのサービスとdocker runで起動したコンテナを、ホスト側のconfig.ymlでGitHub上の更新対象ファイルに対応付けます。KestreLynxの修正計画の起動を確認してから修正PRを有効にします。"
 ---
 
 # Dockerでの修正計画と修正PRの有効化

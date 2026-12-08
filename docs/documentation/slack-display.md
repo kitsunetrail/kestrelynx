@@ -1,5 +1,6 @@
 ---
 title: Slack report structure and counts
+description: "Read KestreLynx reports in Slack channels and Bot threads. Compare diff and full section order and interpret image counts and current unresolved counts."
 ---
 
 # Slack report structure and counts

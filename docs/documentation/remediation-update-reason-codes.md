@@ -1,5 +1,6 @@
 ---
 title: Update and PR processing reason codes
+description: "Look up KestreLynx reason codes for dependency updates, PR processing, and storage. See when a Node.js version declaration leads to node_spec_invalid."
 ---
 
 # Update and PR processing reason codes

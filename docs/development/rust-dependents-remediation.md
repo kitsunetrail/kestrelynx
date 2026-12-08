@@ -1,3 +1,7 @@
+---
+description: "KestreLynx tests updates to dependent crates. We verified Cargo.lock PRs for specific crate versions and notifications when Cargo.toml requirements must change."
+---
+
 # Rust remediation with updates to dependent crates
 
 - **Status:** Implemented (PRs and a notification verified with a validation repository, updates verified on Docker and K3s)

@@ -1,5 +1,6 @@
 ---
 title: Webhookの修正計画の更新前後の検査のフィールド
+description: "言語パッケージの更新前後で脆弱性を比較するために、KestreLynxのWebhookがsource_checkに記録する検査結果の読み方を説明します。採用した更新ファイルの情報はartifactsで確認できます。"
 ---
 
 # Webhookの修正計画の更新前後の検査のフィールド

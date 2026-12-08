@@ -1,3 +1,7 @@
+---
+description: "To assess continuous observation for KestreLynx, we measured procfs and bpftrace overhead locally and checked permissions and startup times in production."
+---
+
 # Runtime Evidence Observation Environment Validation
 
 - **Status:** Measurement complete

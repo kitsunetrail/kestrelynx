@@ -1,3 +1,7 @@
+---
+description: "KestreLynx checks NODE_VERSION and PYTHON_VERSION against upstream advisories. We verified Node.js notifications in production and Python alerts on a test host."
+---
+
 # Development of language runtime vulnerability notifications
 
 - **Status:** Implemented (notifications verified for Node.js in the production environment and Python on a validation host).

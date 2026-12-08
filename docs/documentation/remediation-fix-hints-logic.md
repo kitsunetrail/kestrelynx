@@ -1,5 +1,6 @@
 ---
 title: How hints work when a package cannot reach its fix
+description: "Learn when KestreLynx checks releases for fix hints, how it reads package versions from a pom for Maven and Gradle, and when lookup limits hide a release line."
 ---
 
 # How hints work when a package cannot reach its fix

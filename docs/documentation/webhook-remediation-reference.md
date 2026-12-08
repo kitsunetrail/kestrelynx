@@ -1,5 +1,6 @@
 ---
 title: Webhook remediation overview and shared objects
+description: "Read the remediation object in KestreLynx full and diff webhooks when plans are enabled. Find plan limits, item counts, shared image data, and scan records."
 ---
 
 # Webhook remediation overview and shared objects

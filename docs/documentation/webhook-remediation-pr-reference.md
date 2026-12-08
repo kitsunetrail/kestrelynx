@@ -1,5 +1,6 @@
 ---
 title: Webhook remediation PR processing fields
+description: "Read pr_items for PR processing results in the KestreLynx webhook. Check operations for undelivered PR events and problems for issues that stop PR writes."
 ---
 
 # Webhook remediation PR processing fields

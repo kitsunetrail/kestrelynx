@@ -1,5 +1,6 @@
 ---
 title: PHPの更新
+description: "PHPの依存パッケージについて、KestreLynxがinstalled.jsonの所見をcomposer.lockと照合し、Packagistの公開情報を確かめます。更新前後のスキャン結果を比較し、PRを提案する条件を説明します。"
 ---
 
 # PHPの更新

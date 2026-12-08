@@ -1,5 +1,6 @@
 ---
 title: Enabling remediation plans and pull requests on Kubernetes
+description: "On Kubernetes, update the kestrelynx-config Secret and check KestreLynx plan logs. Configure PRs for manifests, Dockerfiles, Kustomize, or Helm values."
 ---
 
 # Enabling remediation plans and pull requests on Kubernetes

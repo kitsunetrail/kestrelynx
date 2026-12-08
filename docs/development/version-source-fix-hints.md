@@ -1,3 +1,7 @@
+---
+description: "KestreLynx traces blocked fixes to Go version requirements, parent poms and BOMs. We verified PRs for alternatives to retracted Go fixes and Maven BOM records."
+---
+
 # Development of notifications and updates for packages blocked from reaching a fix by Go, parent poms, BOMs, and other constraints
 
 - **Status:** Implemented (Go PR creation and update-constraint records, and Maven BOM records verified with local Docker and a validation repository)

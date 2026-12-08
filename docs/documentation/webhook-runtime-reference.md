@@ -1,5 +1,6 @@
 ---
 title: Webhook runtime fields
+description: "Read runtime in the KestreLynx webhook for Sensor status and usage counts. Use findings[].runtime to check package group usage and container evidence."
 ---
 
 # Webhook runtime fields

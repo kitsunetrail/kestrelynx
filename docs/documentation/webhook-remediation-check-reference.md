@@ -1,5 +1,6 @@
 ---
 title: Webhook remediation update check fields
+description: "Use source_check in the KestreLynx webhook to compare vulnerabilities before and after a language package update. Read artifacts for the adopted updated files."
 ---
 
 # Webhook remediation update check fields

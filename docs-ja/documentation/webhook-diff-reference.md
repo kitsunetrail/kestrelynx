@@ -1,5 +1,6 @@
 ---
 title: Webhookの差分のフィールド
+description: "KestreLynxの汎用Webhookに含まれるdiffで、保存した履歴と最新のスキャンを比べた変化を確認します。パッケージの変化と解消を示すnewとresolved、イメージのdigestの変更を示すreplacedを説明します。"
 ---
 
 # Webhookの差分のフィールド

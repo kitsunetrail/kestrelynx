@@ -1,3 +1,7 @@
+---
+description: "稼働イメージのGoバイナリからTrivyが検出したgobinaryの所見をもとに、KestreLynxがgo.modとgo.sumを更新します。修正PRの作成とKubernetesの作業用Podでの更新を確認しました。"
+---
+
 # Go modules の修正 PR の開発
 
 - **状態:** 実装済み(検証用のリポジトリで PR の作成、検証用のホストの Kubernetes で作業用 Pod の動作を確認)

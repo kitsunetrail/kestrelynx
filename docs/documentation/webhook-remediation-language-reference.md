@@ -1,5 +1,6 @@
 ---
 title: Webhook remediation language package fields
+description: "Read language_items in the KestreLynx webhook by dependency directory and language. Find package results and hints when an update cannot reach a fixed version."
 ---
 
 # Webhook remediation language package fields

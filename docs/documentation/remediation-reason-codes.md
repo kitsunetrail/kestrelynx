@@ -1,5 +1,6 @@
 ---
 title: Remediation result values and reason codes
+description: "Look up category, status, action, and reason in KestreLynx remediation webhooks to interpret plan items, package decisions, PR states, and reasons for stopping."
 ---
 
 # Remediation result values and reason codes

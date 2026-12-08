@@ -1,5 +1,6 @@
 ---
 title: Remediation support scope
+description: "Check update targets, input files and runtime versions for language updates supported by KestreLynx remediation plans and PRs in Docker and Kubernetes modes."
 ---
 
 # Remediation support scope

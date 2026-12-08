@@ -1,5 +1,6 @@
 ---
 title: Re-resolution through dependent packages
+description: "See how KestreLynx uses re-resolution in npm, pnpm, and uv. The mkdirp example shows how updating a dependent within the declared range can fix minimist."
 ---
 
 # Re-resolution through dependent packages

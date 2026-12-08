@@ -1,3 +1,7 @@
+---
+description: "See how KestreLynx uses findings in running images to propose updates to image tags, Dockerfile base images, and dependencies, and when it opens a GitHub PR."
+---
+
 # Remediation plans and pull requests
 
 !!! warning "Experimental feature"

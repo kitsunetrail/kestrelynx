@@ -1,5 +1,6 @@
 ---
 title: Conditions for Kubernetes tag update pull requests
+description: "For Kubernetes, KestreLynx matches Pod spec image references to running images and checks when manifests, Kustomize, or Helm values qualify for tag update PRs."
 ---
 
 # Conditions for Kubernetes tag update pull requests

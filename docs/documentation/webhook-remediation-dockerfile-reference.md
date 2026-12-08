@@ -1,5 +1,6 @@
 ---
 title: Webhook remediation base image fields
+description: "Read dockerfile_items in the KestreLynx webhook by Dockerfile FROM line. Check layer matching results for each running image and runtime rebuild estimates."
 ---
 
 # Webhook remediation base image fields

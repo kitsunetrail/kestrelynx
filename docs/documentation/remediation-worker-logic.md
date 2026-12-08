@@ -1,5 +1,6 @@
 ---
 title: Work container execution
+description: "Trace a KestreLynx package update in a work container or Kubernetes work Pod, from digest-pinned official images to runtime restrictions and result collection."
 ---
 
 # Work container execution

@@ -1,5 +1,6 @@
 ---
 title: Slack runtime usage display
+description: "Read runtime usage labels and evidence on KestreLynx Slack cards. See how channel and thread displays differ and where to find counts of Low packages in use."
 ---
 
 # Slack runtime usage display

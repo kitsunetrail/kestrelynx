@@ -1,5 +1,6 @@
 ---
 title: Gradle updates
+description: "For Gradle, KestreLynx matches jar findings to gradle.lockfile, edits version declarations, runs dependencies --update-locks, and compares Trivy findings."
 ---
 
 # Gradle updates

@@ -1,3 +1,7 @@
+---
+description: "KestreLynx turns running container scans into remediation plans and optional GitHub PRs. We verified Compose tag updates and language package updates."
+---
+
 # Remediation plan and pull request development
 
 - **Status:** Minimal release implementation complete.

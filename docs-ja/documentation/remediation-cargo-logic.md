@@ -1,5 +1,6 @@
 ---
 title: Rustの更新
+description: "Rustのcrateについて、KestreLynxが稼働版をCargo.lockと照合し、crates.ioで修正版の公開と取り下げの有無を確かめます。対象のcrateと、それを使う依存元もあわせて更新する場合の検査を説明します。"
 ---
 
 # Rustの更新

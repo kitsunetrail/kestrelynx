@@ -1,5 +1,6 @@
 ---
 title: Rubyの更新
+description: "Rubyのgemを対象に、KestreLynxがgemspecのパスでアプリ側のgemを特定し、名前と版をGemfile.lockと照合する方法を説明します。Bundlerで依存を解き直し、Trivyで所見を確認してPRを提案します。"
 ---
 
 # Rubyの更新

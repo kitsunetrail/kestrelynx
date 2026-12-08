@@ -1,3 +1,7 @@
+---
+description: "For jar findings from Trivy image scans, KestreLynx updates Gradle build definitions and regenerates gradle.lockfile. We verified Gradle builds on PR branches."
+---
+
 # Gradle remediation pull request development
 
 - **Status:** Implemented (PR creation verified in a validation repository, and Gradle builds verified on the PR branches)

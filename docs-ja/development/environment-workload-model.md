@@ -1,3 +1,7 @@
+---
+description: "KestreLynxはenvironment.nameでスキャン履歴を識別し、Composeのラベルでコンテナをサービスに対応付けます。環境の名前を変更しても、既知の脆弱性が再通知されないことを確認しました。"
+---
+
 # Environment / Workloadモデルの開発
 
 - **状態:** 実装済み(Environmentの識別・Workload/containerの共通モデル・stateへの記録・通知まで。単一stateファイル=単一環境という構造は維持したまま、複数環境の統合は今後の課題)

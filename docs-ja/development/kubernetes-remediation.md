@@ -1,3 +1,7 @@
+---
+description: "Kubernetesのマニフェスト、Kustomizeのimages、HelmのvaluesにあるイメージのタグをKestreLynxが更新する仕組みを説明します。修正PRの作成からGitOpsによる反映までを検証しました。"
+---
+
 # Kubernetes での修正 PR の開発
 
 - **状態:** 実装済み(検証用のホストで PR の作成から GitOps による反映まで確認)

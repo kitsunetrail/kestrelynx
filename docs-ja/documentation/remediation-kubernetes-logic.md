@@ -1,5 +1,6 @@
 ---
 title: Kubernetesのタグ更新PRの条件
+description: "KubernetesのPodのspecにあるイメージ名と稼働イメージ名をKestreLynxが照合する方法を説明します。マニフェスト、Kustomize、Helmのvaluesでタグ更新PRを作る条件を確認できます。"
 ---
 
 # Kubernetesのタグ更新PRの条件

@@ -1,3 +1,7 @@
+---
+description: "KestreLynx adds evidence of package use to KEV and EPSS prioritization. We validated periodic reads and eBPF observation and fixed gaps affecting Elasticsearch."
+---
+
 # Runtime Evidence Prioritization Development
 
 - **Status:** Implemented and operationally validated

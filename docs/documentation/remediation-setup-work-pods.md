@@ -1,5 +1,6 @@
 ---
 title: Preparing Kubernetes language-package updates
+description: "Prepare disposable work Pods for KestreLynx language package updates on Kubernetes. Check node log limits and NetworkPolicy, then configure the work namespace."
 ---
 
 # Preparing Kubernetes language-package updates

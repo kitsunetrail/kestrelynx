@@ -1,3 +1,7 @@
+---
+description: "ランタイム本体の脆弱性を通知するため、KestreLynxがNODE_VERSIONとPYTHON_VERSIONを開発元のセキュリティ情報と照合します。Node.jsの通知は本番運用環境で、Pythonの通知は検証用ホストで確認しました。"
+---
+
 # 言語ランタイム本体の脆弱性通知の開発
 
 - **状態:** 実装済み(Node.js は本番運用環境、Python は検証用のホストで通知を確認)

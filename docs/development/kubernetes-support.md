@@ -1,3 +1,7 @@
+---
+description: "On K3s, KestreLynx discovered seven running images, scanned them by digest with Trivy and sent notifications with findings prioritized using CISA KEV and EPSS."
+---
+
 # Developing Kubernetes Support
 
 - **Status:** Implemented (discovery through scanning and notifications verified on a real K3s cluster; output of resolved deployment owners in notifications and webhooks is future work).

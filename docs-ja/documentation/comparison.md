@@ -1,3 +1,7 @@
+---
+description: "nginxの脆弱性を例に、KestreLynx、Dependabot、Renovate、Copacetic、OSV-Scannerがどのファイルやイメージをどう更新し、更新前後に何を確かめるかを比較します。"
+---
+
 # 他のツールとの比較 {#comparison}
 
 - 脆弱性を直すための更新について、何を直せるか、どう更新するか、更新前後に何を確かめるかで比較する

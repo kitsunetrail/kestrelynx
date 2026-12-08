@@ -1,3 +1,7 @@
+---
+description: "Find KestreLynx guides to Docker Compose or Kubernetes setup, scans, notifications, and remediation PRs. Look up terms such as finding and fixed version."
+---
+
 # Documentation
 
 This section covers installing, configuring, and operating KestreLynx.

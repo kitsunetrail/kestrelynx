@@ -1,3 +1,7 @@
+---
+description: "KestreLynx uses /etc/kestrelynx/config.yml for scan targets, registry credentials, schedules, scans, prioritization, notifications, remediation plans and PRs."
+---
+
 # Configuration
 
 This page describes the YAML configuration file. The container image uses `/etc/kestrelynx/config.yml` by default. Unknown YAML fields produce an error.

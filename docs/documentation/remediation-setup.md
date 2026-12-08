@@ -1,5 +1,6 @@
 ---
 title: Enabling remediation plans and pull requests
+description: "Configure GitHub access, source mappings, and private image authentication as needed in KestreLynx. Check plan notifications before enabling remediation PRs."
 ---
 
 # Enabling remediation plans and pull requests

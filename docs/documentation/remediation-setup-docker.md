@@ -1,5 +1,6 @@
 ---
 title: Enabling remediation plans and pull requests on Docker
+description: "Map Compose services and docker run containers to GitHub files in the host's config.yml. Verify KestreLynx remediation plans before enabling pull requests."
 ---
 
 # Enabling remediation plans and pull requests on Docker

@@ -1,5 +1,6 @@
 ---
 title: Rust updates
+description: "For Rust crates, KestreLynx matches running versions to Cargo.lock, checks publication and yank status on crates.io, and validates updates involving dependents."
 ---
 
 # Rust updates

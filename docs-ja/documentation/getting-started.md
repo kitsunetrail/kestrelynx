@@ -1,3 +1,7 @@
+---
+description: "Docker、Docker Compose、KubernetesでKestreLynxを起動し、ログで起動を確認する手順を説明します。稼働中のコンテナが使うイメージのスキャン結果をSlack、メール、Webhookで受け取る設定を扱います。"
+---
+
 # セットアップ手順
 
 KestreLynxはDockerホストごとに1つのコンテナとして、またはKubernetesクラスタ内でレプリカ数1のDeploymentとして動作します。

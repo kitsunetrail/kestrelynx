@@ -1,3 +1,7 @@
+---
+description: "KestreLynx uses environment.name for scan history and Compose labels to map containers to services. Renaming an environment in tests triggered no repeat alerts."
+---
+
 # Developing the Environment and Workload Model
 
 - **Status:** Implemented (environment identification, the common workload/container model, recording into state, and notifications. A single state file still holds a single environment — consolidating multiple environments into one state file remains future work.)

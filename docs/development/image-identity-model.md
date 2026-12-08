@@ -1,3 +1,7 @@
+---
+description: "KestreLynx uses Docker ImageID as ContentID to scan the running image even if its tag moves. We verified that an existing state file loaded without conversion."
+---
+
 # Developing the Image Identity Model
 
 - **Status:** Implemented (image content identity; Docker, single host — container-to-service mapping and multi-host identification are future work)

@@ -1,3 +1,7 @@
+---
+description: "KubernetesのノードでKestreLynxのSensorが実行時の情報を観測できるかを調べました。K3sの実機でSensorの起動と他のPodの/procの読み取りを検証し、AppArmorの影響を確かめました。"
+---
+
 # KubernetesでのSensorの成立性の検証
 
 - **状態:** 設計・成立性の検証まで(実装未着手)

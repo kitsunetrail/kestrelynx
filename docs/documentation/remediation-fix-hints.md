@@ -1,5 +1,6 @@
 ---
 title: Hints when a package cannot reach its fix
+description: "Read the Needs a decision line in a KestreLynx Slack plan and use the fastapi release lines to see which requirements block or allow a fixed starlette version."
 ---
 
 # Hints when a package cannot reach its fix

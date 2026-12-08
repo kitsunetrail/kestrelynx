@@ -1,3 +1,7 @@
+---
+description: "When a dependent blocks a fix, KestreLynx reports whether newer releases allow it. Checks covered production notifications, npm PRs and Gradle dependency paths."
+---
+
 # Development of notifications and updates for packages blocked from reaching a fix by dependent requirements
 
 - **Status:** Implemented (notifications verified in the production environment, and npm PR creation and Gradle dependency-path displays verified in validation repositories)

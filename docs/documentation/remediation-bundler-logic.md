@@ -1,5 +1,6 @@
 ---
 title: Ruby updates
+description: "For Ruby, KestreLynx identifies application gems by gemspec path, matches them to Gemfile.lock, and checks Bundler updates with Trivy before proposing a PR."
 ---
 
 # Ruby updates

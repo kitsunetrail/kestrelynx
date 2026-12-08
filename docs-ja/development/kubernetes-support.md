@@ -1,3 +1,7 @@
+---
+description: "Kubernetesのイメージをスキャンして通知する仕組みをKestreLynxに実装しました。K3sで7つのイメージを発見し、digestを指定してTrivyでスキャンし、CISA KEVとEPSSで優先順位を付けた結果を通知しました。"
+---
+
 # Kubernetes対応の開発
 
 - **状態:** 実装済み(発見からスキャン・通知までK3s実環境で検証済み。デプロイ管理元解決の通知・webhookへの出力は今後)

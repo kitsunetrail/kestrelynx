@@ -1,5 +1,6 @@
 ---
 title: npm・pnpm・uv・pipの更新
+description: "npm・pnpm・uvでKestreLynxが直接依存の版指定を変更する条件と推移的依存を更新できる範囲を説明します。更新に使うNode.jsやPythonの選び方と、pipで固定版を更新して検証する方法も扱います。"
 ---
 
 # npm・pnpm・uv・pipの更新

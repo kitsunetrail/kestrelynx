@@ -1,3 +1,7 @@
+---
+description: "Set up the KestreLynx Sensor on a Docker host to observe package use. Learn what in_use, not_observed, and unavailable mean when interpreting the results."
+---
+
 # Runtime usage
 
 !!! warning "Experimental feature"

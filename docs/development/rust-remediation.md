@@ -1,3 +1,7 @@
+---
+description: "When Trivy finds a vulnerable Rust crate in a running image, KestreLynx updates only Cargo.lock. We verified cargo builds and tests on the PR branches."
+---
+
 # Rust remediation pull request development
 
 - **Status:** Implemented (PR creation verified in a validation repository, cargo builds and tests verified on the PR branches, and an update verified in a Kubernetes worker Pod)

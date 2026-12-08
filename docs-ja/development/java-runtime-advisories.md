@@ -1,3 +1,7 @@
+---
+description: "Trivyが検出しないJDK本体の脆弱性を通知するため、KestreLynxがJDKの版をOpenJDKのアドバイザリと照合します。Temurinのイメージと、JDKを同梱するElasticsearchで照合結果を確認しました。"
+---
+
 # Java 本体の脆弱性照合の開発
 
 - **状態:** 実装済み(本番運用環境と検証用のホストで確認)

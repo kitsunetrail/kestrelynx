@@ -1,5 +1,6 @@
 ---
 title: Webhookの基本のフィールド
+description: "KestreLynxの汎用WebhookがHTTPのPOSTで送信するスキャン結果のJSONについて、イメージ、ワークロード、パッケージ、脆弱性のフィールドを説明します。送信先からのHTTP応答の扱いも示します。"
 ---
 
 # Webhookの基本のフィールド

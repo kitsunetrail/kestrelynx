@@ -1,3 +1,7 @@
+---
+description: "KestreLynx groups Trivy findings by package, uses exploitation intelligence to set priority, and reports scan changes through Slack, email, and webhooks."
+---
+
 # How it works
 
 ## Feature overview {#overview}

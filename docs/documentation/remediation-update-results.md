@@ -1,5 +1,6 @@
 ---
 title: Reading update results and re-pull and rebuild guidance
+description: "Distinguish update targets from adopted versions in KestreLynx Slack plans. Find packages left out of a partial PR and interpret re-pull and rebuild guidance."
 ---
 
 # Reading update results and re-pull and rebuild guidance

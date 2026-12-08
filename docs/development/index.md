@@ -1,3 +1,7 @@
+---
+description: "KestreLynx development logs are organized by month and record the problems we tackle, approaches we try, lessons from implementation and technical decisions."
+---
+
 # Development Logs
 
 This section covers the problems being addressed, approaches tried, lessons learned during implementation, and technical decisions.

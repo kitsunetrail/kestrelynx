@@ -1,5 +1,6 @@
 ---
 title: Webhookの修正計画のPR処理のフィールド
+description: "PR処理の結果を項目ごとに示す、KestreLynxのWebhookのpr_itemsを説明します。未配信のPR操作イベントをoperationsで、PRの書き込みを停止する問題をproblemsで確認できます。"
 ---
 
 # Webhookの修正計画のPR処理のフィールド

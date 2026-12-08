@@ -1,5 +1,6 @@
 ---
 title: Webhook diff fields
+description: "Compare saved history with the latest scan in the KestreLynx webhook diff. Use new and resolved for package changes and replaced for image digest changes."
 ---
 
 # Webhook diff fields

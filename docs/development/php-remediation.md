@@ -1,3 +1,7 @@
+---
+description: "KestreLynx selects PHP package versions with Packagist and Trivy, then updates only composer.lock. We verified installation and scanned the rebuilt images."
+---
+
 # PHP remediation pull request development
 
 - **Status:** Implemented (verified PR creation in a validation repository, installation using `composer.lock` on the PR branches, scans of the rebuilt images, and updates in Kubernetes worker Pods)

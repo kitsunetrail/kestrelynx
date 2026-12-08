@@ -1,3 +1,7 @@
+---
+description: "KestreLynx updates image tags in Kubernetes manifests, Kustomize images and Helm values. We verified the workflow from PR creation through GitOps deployment."
+---
+
 # Kubernetes remediation pull request development
 
 - **Status:** Implemented (verified from PR creation through GitOps deployment on a validation host).

@@ -1,3 +1,7 @@
+---
+description: "docker runのコンテナ名を修正先のファイルに対応付け、KestreLynxがベースイメージやlockfileを更新します。同じタグでイメージを再ビルドした場合にDockerfileの修正PRが作られるかを手元で検証しました。"
+---
+
 # docker run での修正 PR の開発
 
 - **状態:** 実装済み(手元での検証まで)

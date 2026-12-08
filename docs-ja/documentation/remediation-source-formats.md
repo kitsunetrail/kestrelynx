@@ -1,5 +1,6 @@
 ---
 title: イメージを指定するファイルの対応形式
+description: "Compose、Kubernetesマニフェスト、Kustomize、Helmのvalues、Dockerfileに書かれたイメージの指定のうち、KestreLynxが自動更新できる形式と手動対応が必要な形式を説明します。"
 ---
 
 # イメージを指定するファイルの対応形式

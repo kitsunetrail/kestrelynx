@@ -1,5 +1,6 @@
 ---
 title: Webhook remediation published image fields
+description: "See how KestreLynx groups published images by name and content in webhook items. Read declared and pull for Kubernetes image declarations and re-pull guidance."
 ---
 
 # Webhook remediation published image fields

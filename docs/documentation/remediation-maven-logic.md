@@ -1,5 +1,6 @@
 ---
 title: Maven updates
+description: "For Maven, KestreLynx matches jar findings to dependencies and edits pom.xml without running Maven. Trivy compares findings before and after the version change."
 ---
 
 # Maven updates

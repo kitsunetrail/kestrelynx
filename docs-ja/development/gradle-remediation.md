@@ -1,3 +1,7 @@
+---
+description: "Trivyが稼働イメージのjarで検出した脆弱性を直すため、KestreLynxはGradleのビルド定義を更新し、gradle.lockfileを作り直します。修正PRのブランチでGradleによるビルドを確認しました。"
+---
+
 # Gradle の修正 PR の開発
 
 - **状態:** 実装済み(検証用のリポジトリで PR の作成、PR のブランチで Gradle によるビルドを確認)

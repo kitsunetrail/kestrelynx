@@ -1,5 +1,6 @@
 ---
 title: 更新とPR処理の理由コード
+description: "依存更新、PR処理、保存処理でKestreLynxが使う理由コードの意味を、処理ごとに説明します。実行環境の理由では、Node.jsの版の宣言を解釈できないことを表すnode_spec_invalidなどを扱います。"
 ---
 
 # 更新とPR処理の理由コード

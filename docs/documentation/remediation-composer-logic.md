@@ -1,5 +1,6 @@
 ---
 title: PHP updates
+description: "For PHP dependencies, KestreLynx matches installed.json findings to composer.lock, checks releases against Packagist, and compares scans before proposing a PR."
 ---
 
 # PHP updates

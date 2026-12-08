@@ -1,3 +1,7 @@
+---
+description: "KestreLynx rewrites pom.xml for Trivy jar findings without running Maven. We verified Maven builds and dependency resolution on remediation PR branches."
+---
+
 # Maven remediation pull request development
 
 - **Status:** Implemented (PR creation verified in a validation repository, and Maven builds and dependency resolution verified on the PR branches).

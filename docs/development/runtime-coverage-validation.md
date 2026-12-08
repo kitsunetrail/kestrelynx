@@ -1,3 +1,7 @@
+---
+description: "KestreLynx experiments compared sampling and eBPF against independent records of package use in Python, Node.js and Java. No method produced false positives."
+---
+
 # Runtime Evidence Coverage Validation
 
 - **Status:** Measurements completed in the local environment; privileges, overhead, and validation in production are covered in [runtime evidence observation environment validation](runtime-environment-validation.md).

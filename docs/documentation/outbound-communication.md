@@ -1,3 +1,7 @@
+---
+description: "Trace outbound connections from KestreLynx and Trivy, check where GitHub tokens and registry credentials go, and see how work containers use the network."
+---
+
 # Outbound communication
 
 This page explains KestreLynx's destinations, information sent outside your environment, credential destinations, and work container networking.

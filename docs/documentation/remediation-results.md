@@ -1,5 +1,6 @@
 ---
 title: Reading remediation plan notifications
+description: "Use Slack plan counts, PR states, and the Needs a decision line in KestreLynx to see which updates each PR includes and which packages still need attention."
 ---
 
 # Reading remediation plan notifications

@@ -1,3 +1,7 @@
+---
+description: "For Node.js and Python runtime fixes, KestreLynx suggests tag updates or rebuilds. We checked floating tags in production and pinned tags on a validation host."
+---
+
 # Development of remediation plans for language runtimes
 
 - **Status:** Implemented (verified in the production environment and on a validation host)

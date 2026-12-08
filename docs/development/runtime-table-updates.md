@@ -1,3 +1,7 @@
+---
+description: "To update work images independently, KestreLynx fetches its runtime table from GHCR. We verified table retrieval and removal of unused work images."
+---
+
 # Development to separate the runtime table from the KestreLynx image
 
 - **Status:** Implemented (table publication and fetching, dependency updates, unused work image removal, and startup in deployed environments verified)

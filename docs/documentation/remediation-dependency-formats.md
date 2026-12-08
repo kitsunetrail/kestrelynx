@@ -1,5 +1,6 @@
 ---
 title: Supported dependency files and version declarations
+description: "Check which dependency files and version declarations support KestreLynx updates, from npm and uv lockfiles to Gradle build scripts and plugin declarations."
 ---
 
 # Supported dependency files and version declarations

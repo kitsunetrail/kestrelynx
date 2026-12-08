@@ -1,3 +1,7 @@
+---
+description: "In local KestreLynx experiments, eBPF execution and file-open events linked Trivy findings to short-lived curl and git processes and to Node.js packages in use."
+---
+
 # Runtime Evidence Observation with eBPF: Feasibility Research
 
 - **Status:** Measurements completed in the local environment; privileges, overhead, and validation in production are covered in [runtime evidence observation environment validation](runtime-environment-validation.md)

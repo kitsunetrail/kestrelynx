@@ -1,3 +1,7 @@
+---
+description: "Compare diff and full modes in KestreLynx, check when notify.notify_on_clean applies, and see when scan notifications and remediation plans are sent again."
+---
+
 # Notification conditions
 
 ## Scan notification conditions {#notification-conditions}

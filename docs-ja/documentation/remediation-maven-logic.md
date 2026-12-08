@@ -1,5 +1,6 @@
 ---
 title: Mavenの更新
+description: "Mavenの更新では、KestreLynxが稼働イメージのjarの所見をプロジェクトの依存と照合し、Mavenを実行せずにpom.xmlの版を書き換えます。Trivyで更新前後の所見を比較する方法も説明します。"
 ---
 
 # Mavenの更新

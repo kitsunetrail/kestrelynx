@@ -1,3 +1,7 @@
+---
+description: "See how KestreLynx verifies image digests after Trivy scans on Docker or Kubernetes and assigns triage priorities using exploitation intelligence and severity."
+---
+
 # Scan and priority decisions
 
 ## Processing flow {#scan-cycle}

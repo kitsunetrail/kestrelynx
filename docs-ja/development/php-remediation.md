@@ -1,3 +1,7 @@
+---
+description: "PHPのパッケージの脆弱性を直すため、KestreLynxはPackagistとTrivyで目標版を選び、composer.lockだけを更新します。更新後のインストールを確認し、作り直したイメージをスキャンしました。"
+---
+
 # PHP の修正 PR の開発
 
 - **状態:** 実装済み（検証用のリポジトリで PR の作成、PR のブランチで `composer.lock` を使ったインストール、作り直したイメージのスキャン、Kubernetes の作業用 Pod での更新を確認）

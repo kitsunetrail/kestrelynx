@@ -1,3 +1,7 @@
+---
+description: "To scope Kubernetes support for KestreLynx, we compared Trivy Operator and Kubescape on KEV and EPSS prioritization, change notifications and image digests."
+---
+
 # The Kubernetes Vulnerability Scanning Landscape
 
 - **Status:** Research notes ahead of work on Kubernetes support

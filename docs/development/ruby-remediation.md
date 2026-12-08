@@ -1,3 +1,7 @@
+---
+description: "KestreLynx runs Bundler with a Gemfile generated from Gemfile.lock to update vulnerable gems. We verified installation with the updated lockfile on PR branches."
+---
+
 # Ruby remediation pull request development
 
 - **Status:** Implemented (verified PR creation in a validation repository, installation using `Gemfile.lock` unchanged on the PR branches, and updates in Kubernetes worker Pods)

@@ -1,3 +1,7 @@
+---
+description: "See how KestreLynx compares scans by image and package name to detect added CVEs and priority escalations, and when it transfers history to a new image name."
+---
+
 # Change and history decisions
 
 ## Comparison baseline {#comparison-baseline}

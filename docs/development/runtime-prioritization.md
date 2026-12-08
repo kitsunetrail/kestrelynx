@@ -1,3 +1,7 @@
+---
+description: "To assess runtime evidence for KestreLynx prioritization, we sampled procfs and the Docker API to link running executables and loaded OS libraries to packages."
+---
+
 # Runtime Evidence Prioritization: Feasibility Research
 
 - **Status:** Verification complete

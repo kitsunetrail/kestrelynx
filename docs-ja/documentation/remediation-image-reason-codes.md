@@ -1,5 +1,6 @@
 ---
 title: イメージとソースの理由コード
+description: "イメージ候補を比較できるか、修正計画に採用できるかを示すKestreLynxの理由コードを確認できます。Dockerfile、Compose、Kubernetesマニフェスト、Helmのvaluesの取得や編集に関するコードも説明します。"
 ---
 
 # イメージとソースの理由コード

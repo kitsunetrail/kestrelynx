@@ -1,5 +1,6 @@
 ---
 title: Kubernetesの言語パッケージ更新の準備
+description: "KubernetesでKestreLynxが言語パッケージの更新に使う、使い捨ての作業用Podを準備します。ノードのログ保存設定とNetworkPolicyの導入条件を確認し、作業用namespaceを設定します。"
 ---
 
 # Kubernetesの言語パッケージ更新の準備

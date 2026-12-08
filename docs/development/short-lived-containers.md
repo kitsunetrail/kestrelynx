@@ -1,3 +1,7 @@
+---
+description: "Docker batch jobs can end before a KestreLynx scan. We examined missed runs and how execution history could identify the last version run under each image name."
+---
+
 # Short-lived container scanning development
 
 - **Status:** Design (implementation not started).

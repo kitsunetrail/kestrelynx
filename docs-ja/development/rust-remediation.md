@@ -1,3 +1,7 @@
+---
+description: "Trivyが稼働イメージで見つけたRustのcrateの脆弱性を直すため、KestreLynxはCargo.lockだけを更新します。修正PRのブランチでcargoによるビルドとテストが通ることを確認しました。"
+---
+
 # Rust の修正 PR の開発
 
 - **状態:** 実装済み(検証用のリポジトリで PR の作成、PR のブランチで cargo によるビルドとテスト、Kubernetes の作業用 Pod での更新を確認)

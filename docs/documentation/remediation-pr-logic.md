@@ -1,5 +1,6 @@
 ---
 title: Fix pull request management and records
+description: "See how KestreLynx matches PR records to GitHub to prevent duplicates, handles closed PRs, replaces older ones, and recovers records after a failure."
 ---
 
 # Fix pull request management and records

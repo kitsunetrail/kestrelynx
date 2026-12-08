@@ -1,3 +1,7 @@
+---
+description: "For pinned tags, KestreLynx checks newer minor and major versions when a patch cannot resolve a finding. Local tests verified the candidates in plans and cards."
+---
+
 # Newer series check development
 
 - **Status:** Implemented (local verification only).

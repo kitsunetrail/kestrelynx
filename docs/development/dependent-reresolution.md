@@ -1,3 +1,7 @@
+---
+description: "To fix multer, KestreLynx re-resolves dependents within package.json ranges and checks for new findings at each position. We verified PRs in production."
+---
+
 # Development of re-resolution through dependent packages
 
 - **Status:** Implemented (PR creation verified in the production environment).

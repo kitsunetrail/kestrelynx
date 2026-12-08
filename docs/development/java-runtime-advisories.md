@@ -1,3 +1,7 @@
+---
+description: "KestreLynx matches JDK versions against OpenJDK advisories to report vulnerabilities missed by Trivy. We verified matching for Temurin images and Elasticsearch."
+---
+
 # Development of Java runtime vulnerability matching
 
 - **Status:** Implemented (verified in the production environment and on a validation host).

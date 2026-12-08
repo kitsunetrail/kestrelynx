@@ -1,5 +1,6 @@
 ---
 title: Webhookの修正計画の配布イメージのフィールド
+description: "配布イメージの修正計画をKestreLynxがWebhookのitemsでイメージ名と内容ごとにまとめる仕組みを説明します。Kubernetesのイメージの宣言はdeclaredで、再取得の案内はpullで確認できます。"
 ---
 
 # Webhookの修正計画の配布イメージのフィールド

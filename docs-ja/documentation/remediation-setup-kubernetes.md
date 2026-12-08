@@ -1,5 +1,6 @@
 ---
 title: Kubernetesでの修正計画と修正PRの有効化
+description: "KubernetesでSecretのkestrelynx-configを更新し、ログでKestreLynxの修正計画を確認します。マニフェスト、Dockerfile、Kustomize、Helmのvaluesの修正PRを設定します。"
 ---
 
 # Kubernetesでの修正計画と修正PRの有効化

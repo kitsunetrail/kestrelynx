@@ -1,5 +1,6 @@
 ---
 title: Fix pull request contents
+description: "Read the What, Change, and Verification sections of a KestreLynx fix PR using a Compose example, and identify resolved, remaining, and introduced findings."
 ---
 
 # Fix pull request contents

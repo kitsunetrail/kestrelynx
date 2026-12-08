@@ -1,3 +1,7 @@
+---
+description: "Set up KestreLynx with Docker, Docker Compose, or Kubernetes, check the startup logs, and send scan results for running images to Slack, email, or a webhook."
+---
+
 # Setup instructions
 
 KestreLynx runs as one container per Docker host or as a single-replica Deployment inside a Kubernetes cluster.

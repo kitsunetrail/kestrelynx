@@ -1,5 +1,6 @@
 ---
 title: Supported formats for files that specify images
+description: "See which image declarations KestreLynx can update in Compose, Kubernetes manifests, Kustomize, Helm values, and Dockerfiles, and which require manual changes."
 ---
 
 # Supported formats for files that specify images

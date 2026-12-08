@@ -1,3 +1,7 @@
+---
+description: "KestreLynxのKubernetes対応に向けて、Trivy OperatorやKubescapeの機能を調査しました。KEVとEPSSによる優先度判定、脆弱性の差分通知、digestによるイメージの識別を比較します。"
+---
+
 # Kubernetes向け脆弱性スキャンツールの調査
 
 - **状態:** Kubernetes対応に着手する前の調査記録

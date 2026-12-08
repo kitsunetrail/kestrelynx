@@ -1,3 +1,7 @@
+---
+description: "DockerホストやKubernetesクラスタで稼働中のイメージをKestreLynxがTrivyでスキャンし、digestの一致を確認する流れを説明します。トリアージで悪用情報と深刻度から所見の優先度を判定する規則も示します。"
+---
+
 # スキャンと優先度の判定
 
 ## 処理の流れ {#scan-cycle}

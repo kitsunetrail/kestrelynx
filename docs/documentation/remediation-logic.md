@@ -1,5 +1,6 @@
 ---
 title: Remediation processing flow
+description: "Follow KestreLynx from scans of running images and GitHub source checks to image comparisons in a plan. Enabling PRs adds language package updates and checks."
 ---
 
 # Remediation processing flow

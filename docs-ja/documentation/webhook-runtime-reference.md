@@ -1,5 +1,6 @@
 ---
 title: Webhookの稼働時のフィールド
+description: "KestreLynxの汎用Webhookでは、トップレベルのruntimeでSensorの状態と使用状況の件数を確認できます。findings[].runtimeでパッケージグループごとの使用状況とコンテナの証拠を読み取る方法を説明します。"
 ---
 
 # Webhookの稼働時のフィールド

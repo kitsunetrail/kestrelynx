@@ -1,3 +1,7 @@
+---
+description: "DockerホストにKestreLynxのSensorを導入し、パッケージの使用を観測する手順を説明します。観測結果を読み取るために、in_use、not_observed、unavailableの判定の意味を示します。"
+---
+
 # 稼働時の使用状況
 
 !!! warning "実験的な機能"

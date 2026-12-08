@@ -1,5 +1,6 @@
 ---
 title: Webhook remediation update record fields
+description: "Read language_items[].update in the KestreLynx webhook to trace executed operations, the dependency diff, runtime, tools, and re-resolution through dependents."
 ---
 
 # Webhook remediation update record fields

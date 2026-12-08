@@ -1,5 +1,6 @@
 ---
 title: Selecting published image update candidates
+description: "For published images, KestreLynx selects newer patches for pinned tags and checks the registry content of floating tags to decide when to recommend a new pull."
 ---
 
 # Selecting published image update candidates

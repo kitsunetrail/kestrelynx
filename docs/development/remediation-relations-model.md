@@ -1,3 +1,7 @@
+---
+description: "The KestreLynx model uses FixTarget to link vulnerable packages to files that need changes and VerificationResult to describe whether a fix resolves a CVE."
+---
+
 # Designing the Remediation Relations Model
 
 - **Status:** Models defined

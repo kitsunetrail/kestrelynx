@@ -1,5 +1,6 @@
 ---
 title: npm, pnpm, uv, and pip updates
+description: "For npm, pnpm, and uv, KestreLynx checks direct and transitive dependency ranges and selects Node.js or Python. See how it validates pinned updates with pip."
 ---
 
 # npm, pnpm, uv, and pip updates

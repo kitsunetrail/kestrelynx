@@ -1,5 +1,6 @@
 ---
 title: Webhookの修正計画のベースイメージのフィールド
+description: "dockerfile_itemsに含まれるベースイメージの修正計画を、KestreLynxのWebhookでDockerfileのFROMの行ごとに読み取ります。稼働イメージのレイヤーの照合結果とランタイムの再ビルドの見込みも説明します。"
 ---
 
 # Webhookの修正計画のベースイメージのフィールド

@@ -1,5 +1,6 @@
 ---
 title: Image and source reason codes
+description: "Find KestreLynx reason codes for image candidate decisions and source retrieval or editing in Dockerfiles, Compose files, Kubernetes manifests, and Helm values."
 ---
 
 # Image and source reason codes

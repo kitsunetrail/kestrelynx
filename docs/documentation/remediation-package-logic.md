@@ -1,5 +1,6 @@
 ---
 title: Common rules for language package updates
+description: "Compare how KestreLynx selects language package targets using fixed-version lower bounds, checks updates by manager, and decides when to create a partial PR."
 ---
 
 # Common rules for language package updates

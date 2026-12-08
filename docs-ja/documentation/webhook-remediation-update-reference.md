@@ -1,5 +1,6 @@
 ---
 title: Webhookの修正計画の更新の記録のフィールド
+description: "language_items[].updateを使い、KestreLynxのWebhookで言語パッケージの更新処理をたどります。実行した操作、依存関係の差分、更新に使った実行環境とツール、依存元からの再解決の結果を説明します。"
 ---
 
 # Webhookの修正計画の更新の記録のフィールド

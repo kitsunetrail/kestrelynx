@@ -1,3 +1,7 @@
+---
+description: "gemの脆弱性を直すため、KestreLynxはGemfile.lockから組み立てたGemfileでBundlerを実行します。修正PRのブランチで、更新後のGemfile.lockをそのまま使ってインストールできることを確認しました。"
+---
+
 # Ruby の修正 PR の開発
 
 - **状態:** 実装済み（検証用のリポジトリで PR の作成、PR のブランチで `Gemfile.lock` をそのまま使うインストール、Kubernetes の作業用 Pod での更新を確認）

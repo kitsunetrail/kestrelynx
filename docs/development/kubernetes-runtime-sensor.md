@@ -1,3 +1,7 @@
+---
+description: "We tested whether the KestreLynx Sensor could observe Kubernetes nodes on K3s, checking startup, access to /proc in other Pods and the effects of AppArmor."
+---
+
 # Kubernetes Sensor Feasibility
 
 - **Status:** Design and feasibility validation only (implementation not started).

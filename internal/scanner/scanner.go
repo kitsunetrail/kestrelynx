@@ -8,6 +8,7 @@
 package scanner
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -217,6 +218,21 @@ type ImageScan struct {
 	// at most maxConfigEnv entries of at most maxConfigEnvLen bytes each;
 	// longer entries are dropped. nil when the report carried none.
 	ConfigEnv []string
+	// ConfigUser is Metadata.ImageConfig.config.User verbatim, at most
+	// maxConfigUserLen bytes; "" when the report carried none.
+	ConfigUser string
+	// ConfigShell is Metadata.ImageConfig.config.Shell verbatim, at most
+	// maxConfigShell entries of at most maxConfigShellLen bytes each; nil when
+	// the report carried none.
+	ConfigShell []string
+	// ConfigVolumes are the keys of Metadata.ImageConfig.config.Volumes in
+	// ascending order, at most maxConfigVolumes of at most maxConfigVolumeLen
+	// bytes each; nil when the report carried none.
+	ConfigVolumes []string
+	// ConfigOversize is true when the User, the Shell or the Volumes passed
+	// their bounds. Then ConfigUser, ConfigShell and ConfigVolumes are all
+	// empty, which does not mean the image sets none of them.
+	ConfigOversize bool
 	// RuntimeUnchecked lists, sorted and without duplicates, the package
 	// names of the language runtimes a RuntimeAdvisor detected in this image
 	// but could not check against advisories this cycle, so the absence of
@@ -299,6 +315,156 @@ const (
 	maxConfigEnv    = 1024
 	maxConfigEnvLen = 32 << 10
 )
+
+// Bounds on ImageScan.ConfigUser, ConfigShell and ConfigVolumes.
+const (
+	maxConfigUserLen   = 256
+	maxConfigShell     = 32
+	maxConfigShellLen  = 4096
+	maxConfigVolumes   = 256
+	maxConfigVolumeLen = 4096
+)
+
+// Bounds on the JSON text of those three values. A legitimate value at its
+// bound fits several times over, with every character written as an escape.
+// A longer one is not decoded at all.
+const (
+	maxConfigUserRaw    = 8 * maxConfigUserLen
+	maxConfigShellRaw   = 1 << 20
+	maxConfigVolumesRaw = 8 << 20
+)
+
+// The decoders below read the values of the image config that have bounds. They
+// look at the JSON as it is read and stop at the first bound that is passed, so
+// a huge array or object is never built. over is set when a bound is passed,
+// and then the value is not kept; a value of the wrong shape is an error, as it
+// is for any field of the report.
+
+func isNull(b []byte) bool { return string(bytes.TrimSpace(b)) == "null" }
+
+type configUser struct {
+	v    string
+	over bool
+}
+
+func (u *configUser) UnmarshalJSON(b []byte) error {
+	*u = configUser{}
+	if isNull(b) {
+		return nil
+	}
+	if len(b) > maxConfigUserRaw {
+		u.over = true
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	if len(s) > maxConfigUserLen {
+		u.over = true
+		return nil
+	}
+	u.v = s
+	return nil
+}
+
+type configShell struct {
+	v    []string
+	over bool
+}
+
+func (c *configShell) UnmarshalJSON(b []byte) error {
+	*c = configShell{}
+	if isNull(b) {
+		return nil
+	}
+	if len(b) > maxConfigShellRaw {
+		c.over = true
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if tok, err := dec.Token(); err != nil {
+		return err
+	} else if d, ok := tok.(json.Delim); !ok || d != '[' {
+		return fmt.Errorf("config Shell is not an array")
+	}
+	var out []string
+	for dec.More() {
+		if len(out) >= maxConfigShell {
+			c.over = true
+			return nil
+		}
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		switch t := tok.(type) {
+		case string:
+			if len(t) > maxConfigShellLen {
+				c.over = true
+				return nil
+			}
+			out = append(out, t)
+		case nil:
+			out = append(out, "")
+		default:
+			return fmt.Errorf("config Shell holds a value that is not a string")
+		}
+	}
+	c.v = out
+	return nil
+}
+
+type configVolumes struct {
+	v    []string // the keys, ascending
+	over bool
+}
+
+func (c *configVolumes) UnmarshalJSON(b []byte) error {
+	*c = configVolumes{}
+	if isNull(b) {
+		return nil
+	}
+	if len(b) > maxConfigVolumesRaw {
+		c.over = true
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if tok, err := dec.Token(); err != nil {
+		return err
+	} else if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return fmt.Errorf("config Volumes is not an object")
+	}
+	seen := map[string]struct{}{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := tok.(string)
+		if !ok {
+			return fmt.Errorf("config Volumes holds a key that is not a string")
+		}
+		if len(key) > maxConfigVolumeLen {
+			c.over = true
+			return nil
+		}
+		if _, dup := seen[key]; !dup && len(seen) >= maxConfigVolumes {
+			c.over = true
+			return nil
+		}
+		seen[key] = struct{}{}
+		var skip struct{}
+		if err := dec.Decode(&skip); err != nil {
+			return err
+		}
+	}
+	for k := range seen {
+		c.v = append(c.v, k)
+	}
+	sort.Strings(c.v)
+	return nil
+}
 
 // RuntimeAdvisor adds findings for a language runtime Trivy does not report
 // (a runtime unpacked from a tarball rather than installed through a package
@@ -397,8 +563,11 @@ type trivyReport struct {
 			Architecture string `json:"architecture"`
 			Variant      string `json:"variant"`
 			Config       struct {
-				Labels map[string]string `json:"Labels"`
-				Env    []string          `json:"Env"`
+				Labels  map[string]string `json:"Labels"`
+				Env     []string          `json:"Env"`
+				User    configUser        `json:"User"`
+				Shell   configShell       `json:"Shell"`
+				Volumes configVolumes     `json:"Volumes"`
 			} `json:"config"`
 		} `json:"ImageConfig"`
 	} `json:"Metadata"`
@@ -486,6 +655,14 @@ func ParseReport(data []byte) (ImageScan, error) {
 		} else {
 			scan.ConfigEnvTruncated = true
 		}
+	}
+	cfg := r.Metadata.ImageConfig.Config
+	if cfg.User.over || cfg.Shell.over || cfg.Volumes.over {
+		scan.ConfigOversize = true
+	} else {
+		scan.ConfigUser = cfg.User.v
+		scan.ConfigShell = cfg.Shell.v
+		scan.ConfigVolumes = cfg.Volumes.v
 	}
 	// A Metadata.ImageID that fails the boundary check is never normalized
 	// or guessed at: ScannedKey simply stays the zero value, same as an

@@ -1,0 +1,22 @@
+{
+  "apk": "3",
+  "in_use": [
+    "nginx",
+    "busybox",
+    "musl",
+    "pcre2",
+    "zlib",
+    "libssl3",
+    "libcrypto3",
+    "gettext-envsubst"
+  ],
+  "unavailable": [],
+  "vulnerable": [
+    "libcurl",
+    "libxml2",
+    "libpng",
+    "tiff",
+    "nghttp2-libs"
+  ],
+  "kept": []
+}

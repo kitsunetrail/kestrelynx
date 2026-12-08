@@ -1,0 +1,12 @@
+{
+  "apk": "3",
+  "in_use": [
+    "X"
+  ],
+  "unavailable": [],
+  "vulnerable": [
+    "V",
+    "W"
+  ],
+  "kept": []
+}

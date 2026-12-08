@@ -1,0 +1,14 @@
+{
+  "remove": [],
+  "keep": [],
+  "removed": [],
+  "targets": [],
+  "reason": "removal_nothing_removable",
+  "skipped": [
+    {
+      "package": "Q",
+      "reason": "removal_needed_by_kept",
+      "by": []
+    }
+  ]
+}

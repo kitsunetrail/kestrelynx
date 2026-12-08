@@ -8,16 +8,18 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"path"
 	"strings"
+	"unicode/utf8"
 )
 
 // SummaryVersion is the format version of LayerSummary. A cached summary of
 // another version is not used.
-const SummaryVersion = 1
+const SummaryVersion = 3
 
 // Entry types in a layer summary.
 const (
@@ -39,15 +41,60 @@ type Entry struct {
 	// the target of a hardlink.
 	Link string `json:"l,omitempty"`
 	// HasContent is true when Content holds the file's content: a regular
-	// file named "release" of at most MaxReleaseBytes, or a hardlink to one.
+	// file named "release" of at most MaxReleaseBytes, or a hardlink to one;
+	// or a regular file at one of the apk paths (ApkDBPath, ApkUsrDBPath,
+	// ApkWorldPath) within its limit and valid UTF-8, so the content survives
+	// a JSON round trip byte for byte.
 	HasContent bool   `json:"hc,omitempty"`
 	Content    string `json:"c,omitempty"`
-	// Big marks a file named "release" larger than MaxReleaseBytes: it
-	// replaces any release below it, and it is not a JDK release.
+	// Big marks a file named "release" larger than MaxReleaseBytes, or a file
+	// at an apk path larger than its limit: its content is not kept. A big
+	// release replaces any release below it, and it is not a JDK release.
 	Big bool `json:"b,omitempty"`
 	// Unreadable marks a hardlink named "release" whose content cannot be
-	// read from this layer.
+	// read from this layer, and a file at an apk path whose content cannot be
+	// kept (a hardlink, or content that is not valid UTF-8).
 	Unreadable bool `json:"u,omitempty"`
+}
+
+// entryFields has the fields of an Entry as JSON, without its methods.
+type entryFields Entry
+
+// entryJSON is the stored form of an Entry. A path or a link that is not valid
+// UTF-8 is kept as bytes in PathRaw or LinkRaw, with the string empty, because
+// JSON text would turn the bad bytes into U+FFFD and make another name of it.
+type entryJSON struct {
+	entryFields
+	PathRaw []byte `json:"pb,omitempty"`
+	LinkRaw []byte `json:"lb,omitempty"`
+}
+
+// MarshalJSON stores an Entry, names that are not valid UTF-8 as bytes.
+func (e Entry) MarshalJSON() ([]byte, error) {
+	w := entryJSON{entryFields: entryFields(e)}
+	if !utf8.ValidString(e.Path) {
+		w.entryFields.Path, w.PathRaw = "", []byte(e.Path)
+	}
+	if !utf8.ValidString(e.Link) {
+		w.entryFields.Link, w.LinkRaw = "", []byte(e.Link)
+	}
+	return json.Marshal(w)
+}
+
+// UnmarshalJSON is the inverse of MarshalJSON.
+func (e *Entry) UnmarshalJSON(b []byte) error {
+	var w entryJSON
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*e = Entry(w.entryFields)
+	if w.PathRaw != nil {
+		e.Path = string(w.PathRaw)
+	}
+	if w.LinkRaw != nil {
+		e.Link = string(w.LinkRaw)
+	}
+	return nil
 }
 
 // LayerSummary is what is kept of one layer, entries in tar order.
@@ -68,6 +115,36 @@ var (
 	// ErrLayerTooLarge: the decompressed layer passes the size limit.
 	ErrLayerTooLarge = errors.New("imagefs: decompressed layer over the limit")
 )
+
+// Paths whose content a layer summary keeps besides the release files: the
+// installed-package database of apk (also under usr/, where lib may be a link)
+// and the list of packages apk was asked to install.
+const (
+	ApkDBPath    = "lib/apk/db/installed"
+	ApkUsrDBPath = "usr/lib/apk/db/installed"
+	ApkWorldPath = "etc/apk/world"
+)
+
+// The largest apk package database and world file whose content is kept. They
+// are fixed, not part of Limits, so that a summary of one format version has
+// the same content whatever limits it was made under and a cached summary can
+// be shared between readers.
+const (
+	ApkDBMaxBytes    = 8 << 20
+	ApkWorldMaxBytes = 64 << 10
+)
+
+// apkLimit returns the largest content kept for p, and whether p is one of
+// the apk paths.
+func apkLimit(p string) (int64, bool) {
+	switch p {
+	case ApkDBPath, ApkUsrDBPath:
+		return ApkDBMaxBytes, true
+	case ApkWorldPath:
+		return ApkWorldMaxBytes, true
+	}
+	return 0, false
+}
 
 const whiteoutPrefix = ".wh."
 const opaqueMarker = ".wh..wh..opq"
@@ -172,6 +249,11 @@ type releaseInfo struct {
 func summarizeTar(tr *tar.Reader, limits Limits) (LayerSummary, error) {
 	sum := LayerSummary{Version: SummaryVersion}
 	releases := map[string]releaseInfo{}
+	// lastApk is the index of the latest entry at each apk path of this layer.
+	// A later entry at the same path replaces it, so its content is dropped
+	// before the new one is read: a layer holds the content of each apk path
+	// once, however many times a tar repeats it.
+	lastApk := map[string]int{}
 	var size int64
 	for {
 		hdr, err := tr.Next()
@@ -199,6 +281,15 @@ func summarizeTar(tr *tar.Reader, limits Limits) (LayerSummary, error) {
 			e = Entry{Path: path.Join(dir, base[len(whiteoutPrefix):]), Type: TypeWhiteout}
 		default:
 			e = Entry{Path: p}
+			if _, ok := apkLimit(p); ok {
+				if i, seen := lastApk[p]; seen {
+					prev := &sum.Entries[i]
+					prev.HasContent, prev.Content, prev.Big = false, "", false
+					if prev.Type == TypeFile {
+						prev.Unreadable = true
+					}
+				}
+			}
 			switch hdr.Typeflag {
 			case tar.TypeReg, tar.TypeRegA:
 				e.Type = TypeFile
@@ -213,6 +304,23 @@ func summarizeTar(tr *tar.Reader, limits Limits) (LayerSummary, error) {
 						e.HasContent, e.Content = true, string(b)
 					}
 					releases[detach(p)] = releaseInfo{content: e.Content, has: e.HasContent}
+				} else if max, ok := apkLimit(p); ok {
+					if hdr.Size > max {
+						e.Big = true
+					} else {
+						b, err := io.ReadAll(io.LimitReader(tr, max+1))
+						if err != nil {
+							return LayerSummary{}, err
+						}
+						switch {
+						case int64(len(b)) > max:
+							e.Big = true
+						case utf8.Valid(b):
+							e.HasContent, e.Content = true, string(b)
+						default:
+							e.Unreadable = true
+						}
+					}
 				}
 			case tar.TypeDir:
 				e.Type = TypeDir
@@ -220,7 +328,12 @@ func summarizeTar(tr *tar.Reader, limits Limits) (LayerSummary, error) {
 				e.Type, e.Link = TypeSymlink, hdr.Linkname
 			case tar.TypeLink:
 				e.Type, e.Link = TypeHardlink, NormalizePath(hdr.Linkname)
-				if base == "release" {
+				if _, ok := apkLimit(p); ok {
+					// Unlike a release, the content is not carried over from the
+					// link's target: it may lie in another layer or under a name
+					// this summary does not follow.
+					e.Unreadable = true
+				} else if base == "release" {
 					if info, ok := releases[e.Link]; ok && info.has && path.Base(e.Link) == "release" {
 						e.HasContent, e.Content = true, info.content
 						releases[detach(p)] = info
@@ -235,7 +348,13 @@ func summarizeTar(tr *tar.Reader, limits Limits) (LayerSummary, error) {
 		if len(sum.Entries) >= limits.MaxEntries {
 			return LayerSummary{}, fmt.Errorf("%w: more than %d entries", ErrSummaryLimit, limits.MaxEntries)
 		}
-		size += int64(len(e.Path)+len(e.Link)+len(e.Content)) + entryOverhead
+		// The content of the apk files has its own bound; what MaxSummaryBytes
+		// limits is the rest of the summary.
+		content := len(e.Content)
+		if _, ok := apkLimit(e.Path); ok {
+			content = 0
+		}
+		size += int64(len(e.Path)+len(e.Link)+content) + entryOverhead
 		if size > limits.MaxSummaryBytes {
 			return LayerSummary{}, fmt.Errorf("%w: more than %d bytes", ErrSummaryLimit, limits.MaxSummaryBytes)
 		}
@@ -246,6 +365,11 @@ func summarizeTar(tr *tar.Reader, limits Limits) (LayerSummary, error) {
 		}
 		e.Path, e.Link = detach(e.Path), detach(e.Link)
 		sum.Entries = append(sum.Entries, e)
+		if e.Type != TypeWhiteout && e.Type != TypeOpaque {
+			if _, ok := apkLimit(e.Path); ok {
+				lastApk[e.Path] = len(sum.Entries) - 1
+			}
+		}
 	}
 }
 
@@ -255,3 +379,30 @@ var beforeDetach func(*Entry)
 
 // detach returns a copy of s that shares memory with nothing else.
 func detach(s string) string { return strings.Clone(s) }
+
+// apkContentBytes is the length of the apk file content a summary holds.
+func apkContentBytes(sum LayerSummary) int64 {
+	var n int64
+	for _, e := range sum.Entries {
+		if _, ok := apkLimit(e.Path); ok && e.Type != TypeWhiteout && e.Type != TypeOpaque {
+			n += int64(len(e.Content))
+		}
+	}
+	return n
+}
+
+// withoutApkContent returns the summary with the content of its apk files
+// replaced by the mark of content that cannot be read. The entries are
+// copied; the summary given is left as it is.
+func withoutApkContent(sum LayerSummary) LayerSummary {
+	entries := make([]Entry, len(sum.Entries))
+	copy(entries, sum.Entries)
+	for i := range entries {
+		e := &entries[i]
+		if _, ok := apkLimit(e.Path); ok && e.Type == TypeFile && (e.HasContent || e.Content != "") {
+			e.HasContent, e.Content, e.Unreadable = false, "", true
+		}
+	}
+	sum.Entries = entries
+	return sum
+}

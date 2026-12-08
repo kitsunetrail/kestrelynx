@@ -1,0 +1,25 @@
+{
+  "remove": [
+    "apk-tools",
+    "wolfi-base"
+  ],
+  "keep": [],
+  "removed": [
+    {
+      "Name": "apk-tools",
+      "Version": "2.14.13-r1"
+    },
+    {
+      "Name": "wolfi-base",
+      "Version": "1-r8"
+    }
+  ],
+  "targets": [
+    {
+      "Name": "apk-tools",
+      "Version": "2.14.13-r1"
+    }
+  ],
+  "reason": "",
+  "skipped": []
+}

@@ -222,6 +222,10 @@ type Outcome struct {
 	Stats    Stats
 
 	record bool // set by the read: write a record for this Permanent outcome
+
+	// files and fs are the result of ReadFiles.
+	files map[string]FileResult
+	fs    *FS
 }
 
 // Reader reads images. Zero Limits and a nil Budget or Cache are allowed: the
@@ -265,18 +269,23 @@ func permanent(reason Reason, err error, record bool) Outcome {
 // Limits.ImageTimeout, derived from ctx; ctx ending first gives a Deferred
 // outcome with ReasonCancelled.
 func (r *Reader) Read(ctx context.Context, t Target) Outcome {
+	return r.read(ctx, t, nil)
+}
+
+// read is Read, or ReadFiles when fr is set.
+func (r *Reader) read(ctx context.Context, t Target, fr *fileRead) Outcome {
 	limits := r.Limits.withDefaults()
 	if err := t.validate(); err != nil {
 		return permanent(ReasonInvalidTarget, err, false)
 	}
 	key := t.key()
-	if rec, ok := r.Cache.GetFailure(key, limits, r.Version); ok {
+	if rec, ok := r.Cache.GetFailure(key, limits, r.Version); ok && (fr == nil || !jdkOnly(rec.Reason)) {
 		return Outcome{Kind: Permanent, Reason: rec.Reason, Detail: rec.Detail, Recorded: true}
 	}
 	ictx, cancel := context.WithTimeout(ctx, limits.ImageTimeout)
 	defer cancel()
 
-	st := &runState{r: r, t: t, limits: limits, ctx: ictx, parent: ctx}
+	st := &runState{r: r, t: t, limits: limits, ctx: ictx, parent: ctx, fr: fr}
 	var out Outcome
 	if t.Route == RouteDocker {
 		out = st.readDocker()
@@ -345,6 +354,10 @@ func (r *Reader) Read(ctx context.Context, t Target) Outcome {
 	return out
 }
 
+// jdkOnly reports whether a "cannot complete" reason comes from the search for
+// JDKs, which a read of files does not do.
+func jdkOnly(r Reason) bool { return r == ReasonReleaseUnreadable || r == ReasonTooManyJDKs }
+
 // runState is one Read.
 type runState struct {
 	r      *Reader
@@ -354,15 +367,28 @@ type runState struct {
 	parent context.Context
 	stats  Stats
 
+	// fr is set when the read is for files (ReadFiles); the result of the whole
+	// image is then neither used from the cache nor stored in it.
+	fr *fileRead
+
 	// sums are the layer summaries this read holds, by diffID, and held their
 	// size: a summary is decoded once however many layers carry it, and the
 	// total is bounded.
 	sums map[string]LayerSummary
 	held int64
+	// apkHeld is the apk file content of the summaries held, counted apart from
+	// held so that a lot of it cannot make the read of the JDKs fail.
+	apkHeld int64
 
 	// stacked, when set, sees the layers handed to the overlay (for tests).
 	stacked func([]LayerRef)
 }
+
+// maxApkHeldBytes bounds the apk file content the summaries of one read hold.
+// Over it, the content of further layers is left out of what is held (the
+// files in it cannot be read) and the JDKs are found as before. It is a
+// variable so that a test can lower it.
+var maxApkHeldBytes int64 = 64 << 20
 
 // maxHeldSummaryBytes bounds the summaries one read holds at once. It is a
 // variable so that a test can lower it.
@@ -390,8 +416,7 @@ func (s *runState) cachedSummary(diffID string) (sum LayerSummary, ok bool, err 
 	if !ok {
 		return LayerSummary{}, false, nil
 	}
-	s.keep(diffID, sum, size)
-	return sum, true, nil
+	return s.keep(diffID, sum, size), true, nil
 }
 
 // holdSummary records a summary made in this read, within the bound.
@@ -407,21 +432,36 @@ func (s *runState) holdSummary(diffID string, sum LayerSummary) error {
 	return nil
 }
 
-func (s *runState) keep(diffID string, sum LayerSummary, size int64) {
+// keep holds a summary and returns what is held: the summary, without the
+// content of its apk files when that would pass maxApkHeldBytes.
+func (s *runState) keep(diffID string, sum LayerSummary, size int64) LayerSummary {
+	if n := apkContentBytes(sum); n > 0 {
+		if s.apkHeld+n > maxApkHeldBytes {
+			sum = withoutApkContent(sum)
+		} else {
+			s.apkHeld += n
+		}
+	}
 	if s.sums == nil {
 		s.sums = map[string]LayerSummary{}
 	}
 	s.sums[diffID] = sum
 	s.held += size
+	return sum
 }
 
 // summaryCost is what holding a decoded summary costs: a base, a fixed amount
-// per entry and the bytes of its strings. A cached summary stores the same
-// number, so a layer weighs the same whether it was just read or restored.
+// per entry and the bytes of its strings, the content of the apk files left
+// out (see maxApkHeldBytes). A cached summary stores the same number, so a
+// layer weighs the same whether it was just read or restored.
 func summaryCost(sum LayerSummary) int64 {
 	n := int64(64)
 	for _, e := range sum.Entries {
-		n += 96 + int64(len(e.Path)+len(e.Link)+len(e.Content))
+		content := len(e.Content)
+		if _, ok := apkLimit(e.Path); ok {
+			content = 0
+		}
+		n += 96 + int64(len(e.Path)+len(e.Link)+content)
 	}
 	return n
 }
@@ -463,6 +503,9 @@ func (s *runState) finish(configDigest string, refs []LayerRef) Outcome {
 	if err != nil {
 		return s.stackError(err)
 	}
+	if s.fr != nil {
+		return Outcome{Kind: Complete, ConfigDigest: configDigest, files: view.filesOf(s.fr.paths), fs: &FS{v: view}}
+	}
 	jdks, err := view.FindJDKsContext(s.ctx)
 	if err != nil {
 		if errors.Is(err, ErrReleaseUnreadable) {
@@ -495,6 +538,9 @@ func (s *runState) stackError(err error) Outcome {
 
 // cachedImage builds the Complete outcome of a cached image result.
 func (s *runState) cachedImage(configDigest string) (Outcome, bool) {
+	if s.fr != nil {
+		return Outcome{}, false
+	}
 	res, ok := s.r.Cache.GetImage(configDigest, s.t.DiffIDs)
 	if !ok || res.JavaHomeInput != s.t.JavaHome {
 		return Outcome{}, false

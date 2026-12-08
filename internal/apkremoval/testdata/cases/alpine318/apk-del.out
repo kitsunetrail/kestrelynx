@@ -1,0 +1,6 @@
+(1/5) Purging apk-tools (2.14.4-r0)
+(2/5) Purging ssl_client (1.36.1-r7)
+(3/5) Purging zlib (1.2.13-r1)
+(4/5) Purging libssl3 (3.1.8-r0)
+(5/5) Purging libcrypto3 (3.1.8-r0)
+OK: 2 MiB in 10 packages

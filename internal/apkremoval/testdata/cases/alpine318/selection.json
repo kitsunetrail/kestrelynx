@@ -1,0 +1,42 @@
+{
+  "remove": [
+    "apk-tools"
+  ],
+  "keep": [
+    "ca-certificates-bundle"
+  ],
+  "removed": [
+    {
+      "Name": "apk-tools",
+      "Version": "2.14.4-r0"
+    },
+    {
+      "Name": "libcrypto3",
+      "Version": "3.1.8-r0"
+    },
+    {
+      "Name": "libssl3",
+      "Version": "3.1.8-r0"
+    },
+    {
+      "Name": "ssl_client",
+      "Version": "1.36.1-r7"
+    },
+    {
+      "Name": "zlib",
+      "Version": "1.2.13-r1"
+    }
+  ],
+  "targets": [
+    {
+      "Name": "libcrypto3",
+      "Version": "3.1.8-r0"
+    },
+    {
+      "Name": "libssl3",
+      "Version": "3.1.8-r0"
+    }
+  ],
+  "reason": "",
+  "skipped": []
+}

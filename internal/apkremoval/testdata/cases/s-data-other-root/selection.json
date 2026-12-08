@@ -1,0 +1,24 @@
+{
+  "remove": [
+    "A"
+  ],
+  "keep": [],
+  "removed": [
+    {
+      "Name": "A",
+      "Version": "1-r0"
+    },
+    {
+      "Name": "V",
+      "Version": "1-r0"
+    }
+  ],
+  "targets": [
+    {
+      "Name": "V",
+      "Version": "1-r0"
+    }
+  ],
+  "reason": "",
+  "skipped": []
+}

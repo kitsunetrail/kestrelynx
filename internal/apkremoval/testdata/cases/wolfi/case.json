@@ -1,0 +1,13 @@
+{
+  "apk": "2",
+  "in_use": [
+    "busybox",
+    "glibc-2.44",
+    "ld-linux-2.44"
+  ],
+  "unavailable": [],
+  "vulnerable": [
+    "apk-tools"
+  ],
+  "kept": []
+}

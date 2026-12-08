@@ -1,0 +1,13 @@
+{
+  "apk": "2",
+  "in_use": [
+    "busybox",
+    "musl"
+  ],
+  "unavailable": [],
+  "vulnerable": [
+    "libssl3",
+    "libcrypto3"
+  ],
+  "kept": []
+}

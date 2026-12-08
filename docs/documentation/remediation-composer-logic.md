@@ -26,6 +26,8 @@ It matches those findings against the repository’s `composer.lock` when the sc
 | `require`, `conflict`, `replace`, and `provide` on Packagist | Require manual handling with `composer_release_unverifiable` if these declarations differ even when the URLs and references match |
 | Findings for the same name and version reported from different `installed.json` files in one image | A PR is possible, with a note in the notification and PR body that it is unclear which copy the update fixes |
 
+Even when a finding matches the lockfile, the following project inputs require manual handling with the corresponding reason code.
+
 | Input requiring manual handling | Reason code |
 | --- | --- |
 | The repository’s vendor directory contains `composer/installed.json` or the target package’s directory | `composer_vendor_in_repository` |
@@ -68,6 +70,8 @@ When KestreLynx finds a fix outside the automatic update conditions, `language_i
 1. Read `config.platform.php` from `composer.json`.
 2. If it is absent, read `platform-overrides.php` from `composer.lock`.
 3. If both are absent, use the `PHP_VERSION` environment variable from running images with findings matched to the lockfile.
+
+If these sources do not establish a PHP version or the version conflicts with a setting or requirement, KestreLynx leaves the update for manual handling with the corresponding reason code.
 
 | Version check | Reason code |
 | --- | --- |
@@ -130,6 +134,8 @@ It does not read the user’s environment variables or global settings.
 
 ### Lockfile assembly for the PR {#composer-lock-assembly}
 
+KestreLynx assembles the PR’s `composer.lock` from the original lockfile and the work container’s result, using the source shown for each part.
+
 | Part of `composer.lock` | Contents in the PR |
 | --- | --- |
 | Packages updated or added | Entries returned by the work container that match the published Packagist entries for those names and versions |
@@ -139,6 +145,8 @@ It does not read the user’s environment variables or global settings.
 | Other non-package fields, including `content-hash` and `platform-overrides` | Original lockfile contents |
 
 ### Acceptance conditions {#composer-checks}
+
+The assembled lockfile must pass the following checks before KestreLynx uses it in a PR.
 
 | Check | Acceptance condition |
 | --- | --- |

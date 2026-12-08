@@ -8,6 +8,21 @@
 
 <div class="kl-log__item" markdown>
 
+2026年12月6日
+{ .kl-log__date }
+
+[PHP の修正 PR の開発](php-remediation.md)
+{ .kl-log__title }
+
+稼働イメージの Composer のパッケージの所見から、KestreLynx が書いた `composer.json` で Composer を動かし、元の lock を土台に組み立て直して確かめた `composer.lock` だけを更新する
+
+**状態** 実装済み、検証用のリポジトリで PR の作成を確認
+{ .kl-log__status }
+
+</div>
+
+<div class="kl-log__item" markdown>
+
 2026年12月4日
 { .kl-log__date }
 

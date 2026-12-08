@@ -26,6 +26,8 @@ KestreLynxは、稼働イメージで見つかったPHPの依存パッケージ�
 | Packagistが示す`require`・`conflict`・`replace`・`provide` | 取得先と参照先が一致しても、これらの宣言が異なる場合は`composer_release_unverifiable`で手動対応にする |
 | 同じイメージの異なる`installed.json`から報告された同じ名前と版の所見 | PRは作成できるが、どの写しが直るか分からないことを通知とPR本文に示す |
 
+所見とlockを照合できても、プロジェクトの入力が次の条件に当たる場合は、対応する理由コードを付けて手動対応にします。
+
 | 手動対応になる入力 | 理由コード |
 | --- | --- |
 | リポジトリの依存の配置先に`composer/installed.json`や対象パッケージのディレクトリがある | `composer_vendor_in_repository` |
@@ -68,6 +70,8 @@ KestreLynxは、稼働イメージで見つかったPHPの依存パッケージ�
 1. `composer.json`の`config.platform.php`を読む
 2. 指定がなければ`composer.lock`の`platform-overrides.php`を読む
 3. どちらにも指定がなければ、lockと照合できた所見がある稼働イメージの環境変数`PHP_VERSION`を使う
+
+この順に調べてもPHPの版を特定できない場合や、指定や要求に合わない場合は、次の理由コードで手動対応にします。
 
 | 版の判定 | 理由コード |
 | --- | --- |
@@ -126,6 +130,8 @@ DockerでもKubernetesでもルートファイルシステムは読み取り専�
 
 ### PRに入れるlockの組み立て {#composer-lock-assembly}
 
+PRに入れる`composer.lock`は、元のlockと作業用コンテナが返した結果から、項目ごとに次の内容を使って組み立てます。
+
 | `composer.lock`の部分 | PRに入れる内容 |
 | --- | --- |
 | 版を変更・追加したパッケージ | 作業用コンテナが返した、その名前と版のPackagistの公開内容に一致するエントリ |
@@ -135,6 +141,8 @@ DockerでもKubernetesでもルートファイルシステムは読み取り専�
 | `content-hash`・`platform-overrides`などパッケージ以外の残りの部分 | 元のlockの内容 |
 
 ### 採用条件 {#composer-checks}
+
+組み立てたlockをPRに採用するには、次の検査を通る必要があります。
 
 | 検査対象 | 採用条件 |
 | --- | --- |

@@ -35,7 +35,7 @@ Even for gems with the same name and version, the location of the gemspec determ
 
 For the running version and each candidate version, scan a `Gemfile.lock` containing only that gem with Trivy. Once the scan reproduces all target vulnerabilities in the running version, check candidates in the same series from lowest to highest and select the first that clears all target vulnerabilities without introducing one absent from the running version.
 
-Choosing a version solely because it clears the target vulnerabilities can introduce a vulnerability absent from the running version, and the new finding in the post-update scan prevents KestreLynx from creating a PR. All six target findings in rexml 3.2.5 disappeared in 3.3.9, but Trivy detected CVE-2025-58767 in 3.3.9 and had not detected it in 3.2.5. The lowest version that cleared those six findings without introducing a new one was 3.4.2.
+A new finding in the post-update scan prevents PR creation even if the target findings disappear, so KestreLynx compares the candidate’s findings with those at the running version. See the [comparison of rexml candidates](#premise-results).
 
 `bundle lock --update` has no option for specifying a target version, so updating to the version selected with Trivy takes two steps.
 
@@ -50,7 +50,7 @@ Generate a work `Gemfile` from the dependency requirements recorded in `Gemfile.
 
 Replace gems from `GIT` and `PATH` sections with stand-in gems that preserve their names, versions, and dependency requirements. This gives Bundler the versions those gems require of other gems without fetching the original Git repositories or executing the project’s gemspecs.
 
-We tested with `Gemfile.lock` files from 11 publicly available Ruby applications. For each lockfile, we generated a `Gemfile` and ran `bundle lock` without requesting a version update. After restoring the original sections in place of the stand-ins, all 11 lockfiles matched their originals byte for byte.
+For the check that the work `Gemfile` preserves the original dependencies, see the [comparison with lockfiles from public applications](#premise-results).
 
 ### Worker containers
 
@@ -105,6 +105,8 @@ We use the following applications in the validation repository to check the PRs.
 | rubyapp | The app directly uses rack 3.1.8 and rexml 3.2.5, and its `PATH` gem localgem also requires rack |
 | rubycool | The app directly uses rexml 3.3.8 and sets `cooldown: 3` in its `Gemfile` |
 
+The following list gives each application’s runtime and the tools and hosts used for verification.
+
 - rubyapp uses Ruby 3.4.13 and Bundler 2.6.9 as recorded in `Gemfile.lock`
 - rubycool uses Ruby 4.0.10 as specified in `.ruby-version` and Bundler 4.0.24
 - Use local Docker for work container integration tests and start KestreLynx there to verify PRs
@@ -112,6 +114,13 @@ We use the following applications in the validation repository to check the PRs.
 - Neither the Docker test host nor the K3s test host has Ruby images
 - Use Trivy 0.77.0 for scans
 - Use official `ruby` images on amd64 for the work containers
+
+### Design assumptions {#premise-methods}
+
+We check the assumptions behind target selection and the generated `Gemfile` in two ways.
+
+- Scan lockfiles containing only rexml at the running version or a candidate version with Trivy and identify the lowest candidate that clears the target findings without introducing any absent from the running version
+- Generate a `Gemfile` from each public application’s `Gemfile.lock`, run `bundle lock` without requesting a version update, restore the original sections in place of the stand-ins, and compare the result byte for byte with the original lockfile
 
 ### Unit tests
 
@@ -134,9 +143,15 @@ We use the following applications in the validation repository to check the PRs.
 
 ### Test hosts
 
-- Deploy KestreLynx to the Docker and K3s test hosts and check startup, scans of existing targets, and notifications on both
+Deploy KestreLynx to the Docker and K3s test hosts and check startup, scans of existing targets, and notifications on both.
 
 ## Verification results
+
+### Design assumptions {#premise-results}
+
+All six target findings in rexml 3.2.5 disappeared in 3.3.9, but Trivy detected CVE-2025-58767 in 3.3.9 and had not detected it in 3.2.5. The lowest version that cleared those six findings without introducing a new one was 3.4.2.
+
+For 11 public Ruby applications, we ran `bundle lock` with the generated `Gemfile` without requesting a version update. After restoring the original sections in place of the stand-ins, all 11 `Gemfile.lock` files matched their originals byte for byte.
 
 ### Integration tests
 
@@ -162,7 +177,7 @@ On the next run, each application’s remediation plan matched its existing PR, 
 
 ### Test hosts
 
-- KestreLynx started on both the Docker and K3s test hosts, and scans of existing targets and notifications completed without errors
+KestreLynx started on both the Docker and K3s test hosts, and scans of existing targets and notifications completed without errors.
 
 ## Unverified areas and next steps
 

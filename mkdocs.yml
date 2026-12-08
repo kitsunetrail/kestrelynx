@@ -111,6 +111,7 @@ nav:
           - Runtime usage: documentation/runtime-usage.md
   - Development:
       - Overview: development/index.md
+      - PHP remediation pull request development: development/php-remediation.md
       - Ruby remediation pull request development: development/ruby-remediation.md
       - Rust remediation with updates to dependent crates: development/rust-dependents-remediation.md
       - Rust remediation pull request development: development/rust-remediation.md

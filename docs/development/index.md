@@ -9,6 +9,21 @@ For instructions on currently available features, see [Documentation](../documen
 
 <div class="kl-log__item" markdown>
 
+December 6, 2026
+{ .kl-log__date }
+
+[PHP remediation pull request development](php-remediation.md)
+{ .kl-log__title }
+
+For Composer package findings in running images, run Composer with a `composer.json` written by KestreLynx and update only `composer.lock` after rebuilding it from the original lockfile and checking the result
+
+**Status** Implemented (PR creation verified in a validation repository)
+{ .kl-log__status }
+
+</div>
+
+<div class="kl-log__item" markdown>
+
 December 4, 2026
 { .kl-log__date }
 

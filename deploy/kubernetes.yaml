@@ -88,6 +88,9 @@ spec:
     metadata:
       labels:
         app: kestrelynx
+        # With a Sensor in the cluster, this Pod is left out of what the
+        # Sensor's observations are used for.
+        io.kestrelynx.runtime.exclude: "true"
     spec:
       serviceAccountName: kestrelynx
       containers:
@@ -100,6 +103,9 @@ spec:
               readOnly: true
             - name: state
               mountPath: /var/lib/kestrelynx
+            - name: relay-client
+              mountPath: /etc/kestrelynx-relay
+              readOnly: true
       volumes:
         # config.yml comes from the Secret kestrelynx-config, which the setup
         # steps create from a config.yml file. An install made when the
@@ -119,3 +125,10 @@ spec:
         - name: state
           persistentVolumeClaim:
             claimName: kestrelynx-state
+        # What the relays of the Sensor are reached with (runtime.enabled):
+        # the CA of their certificate and the token they accept. Absent
+        # without a Sensor.
+        - name: relay-client
+          secret:
+            secretName: kestrelynx-relay-client
+            optional: true

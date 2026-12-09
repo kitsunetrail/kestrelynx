@@ -54,13 +54,15 @@ const (
 
 // DefaultRuntimeIDs are the runtimes update jobs run in, which the process
 // that starts the containers sets up a client for: every row of the runtime
-// table that pins an image, except the Gradle rows. Those are one for each pair
-// of a version of Gradle and a JDK, far more than a start should set up, and
-// the client of one is made when a job asks for it.
+// table that pins an image, except the Gradle rows and the rows no update
+// runs in. The Gradle rows are one for each pair of a version of Gradle and a
+// JDK, far more than a start should set up, and the client of one is made
+// when a job asks for it. The alpine rows run apk alone, for the removal of
+// packages, and their clients are set up by what runs those jobs.
 func DefaultRuntimeIDs() []string {
 	var ids []string
 	for _, r := range worker.Runtimes() {
-		if r.HasImage() && r.Kind != worker.KindGradle {
+		if r.HasImage() && r.Kind != worker.KindGradle && r.Kind != worker.KindApk {
 			ids = append(ids, r.ID)
 		}
 	}

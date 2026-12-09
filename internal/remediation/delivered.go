@@ -35,7 +35,7 @@ const deliveredVersion = 1
 // tag, status, reason, content, counts and per-target outcomes. A plan with
 // nothing in it has the empty fingerprint, the same as nothing delivered.
 func Fingerprint(p Plan) string {
-	if len(p.Items) == 0 && len(p.LanguageItems) == 0 && len(p.DockerfileItems) == 0 && len(p.PullRequests) == 0 && len(p.PRProblems) == 0 && len(p.PRItems) == 0 {
+	if len(p.Items) == 0 && len(p.LanguageItems) == 0 && len(p.DockerfileItems) == 0 && len(p.RemovalItems) == 0 && len(p.PullRequests) == 0 && len(p.PRProblems) == 0 && len(p.PRItems) == 0 {
 		return ""
 	}
 	type image struct {
@@ -121,6 +121,30 @@ func Fingerprint(p Plan) string {
 		UserModified bool         `json:"user_modified,omitempty"`
 		ReplacedBy   int          `json:"replaced_by,omitempty"`
 		Replaced     []int        `json:"replaced,omitempty"`
+		Recheck      bool         `json:"recheck,omitempty"`
+	}
+	// The removal parts are left out of the record when empty, so a plan
+	// without them fingerprints as it always did.
+	type rmCheck struct {
+		Number  int                 `json:"number"`
+		Outcome RemovalCheckOutcome `json:"outcome"`
+		Reason  Reason              `json:"reason,omitempty"`
+		InUse   []string            `json:"in_use,omitempty"`
+		Left    []string            `json:"left,omitempty"`
+		Missing []string            `json:"missing,omitempty"`
+		Images  []string            `json:"images,omitempty"`
+		Noted   bool                `json:"noted,omitempty"`
+	}
+	type rmItem struct {
+		Key       string    `json:"key"`
+		Category  Category  `json:"category"`
+		Reason    Reason    `json:"reason,omitempty"`
+		Workloads []string  `json:"workloads"`
+		Remove    []string  `json:"remove,omitempty"`
+		Keep      []string  `json:"keep,omitempty"`
+		Removed   []string  `json:"removed,omitempty"`
+		Findings  int       `json:"findings,omitempty"`
+		Checks    []rmCheck `json:"checks,omitempty"`
 	}
 	type prProblem struct {
 		Code   PRProblemCode `json:"code"`
@@ -145,7 +169,37 @@ func Fingerprint(p Plan) string {
 		PRProblems   []prProblem      `json:"pr_problems,omitempty"`
 		PREnabled    *bool            `json:"pull_requests_enabled,omitempty"`
 		PRItems      []prItem         `json:"pr_items,omitempty"`
+		Removal      []rmItem         `json:"removal,omitempty"`
 	}{Counts: map[Category]int{}, PREnabled: p.PullRequestsEnabled}
+	for _, ri := range p.RemovalItems {
+		it := rmItem{Key: ri.Key, Category: ri.Category, Reason: ri.Reason, Workloads: sortedCopy(ri.Workloads),
+			Remove: sortedCopy(ri.Remove), Keep: sortedCopy(ri.Keep)}
+		for _, pkg := range ri.Removed {
+			it.Removed = append(it.Removed, pkg.Name+" "+pkg.Version)
+		}
+		sort.Strings(it.Removed)
+		for _, f := range ri.Findings {
+			if !f.Remains {
+				it.Findings++
+			}
+		}
+		for _, ch := range ri.Checks {
+			c := rmCheck{Number: ch.Number, Outcome: ch.Outcome, Reason: ch.Reason, InUse: sortedCopy(ch.InUse), Missing: sortedCopy(ch.Missing), Noted: ch.Noted}
+			for _, pkg := range ch.Left {
+				c.Left = append(c.Left, pkg.Name)
+			}
+			c.Left = append(c.Left, ch.LeftFindings...)
+			sort.Strings(c.Left)
+			for _, mm := range ch.Mismatches {
+				c.Images = append(c.Images, mm.Entity)
+			}
+			sort.Strings(c.Images)
+			it.Checks = append(it.Checks, c)
+		}
+		sort.Slice(it.Checks, func(i, j int) bool { return it.Checks[i].Number < it.Checks[j].Number })
+		out.Removal = append(out.Removal, it)
+	}
+	sort.Slice(out.Removal, func(i, j int) bool { return out.Removal[i].Key < out.Removal[j].Key })
 	for _, pi := range p.PRItems {
 		keys := dedupeSorted(pi.UnitKeys)
 		if len(keys) == 0 {
@@ -165,7 +219,7 @@ func Fingerprint(p Plan) string {
 	})
 	for _, u := range p.PullRequests {
 		pu := prUnit{Key: u.Key, UpdateKey: u.UpdateKey, Status: u.Status, Reason: u.Reason, Number: u.Number, State: u.State,
-			UserModified: u.UserModified, ReplacedBy: u.ReplacedBy, Replaced: append([]int(nil), u.Replaced...)}
+			UserModified: u.UserModified, ReplacedBy: u.ReplacedBy, Replaced: append([]int(nil), u.Replaced...), Recheck: u.Recheck}
 		sort.Ints(pu.Replaced)
 		out.PullRequests = append(out.PullRequests, pu)
 	}

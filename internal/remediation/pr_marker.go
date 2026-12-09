@@ -60,6 +60,10 @@ type PRMarker struct {
 	// keys, sorted). It is part of the update key, so it is required in the
 	// marker of a Kubernetes update and invalid in any other.
 	Affected []string `json:"affected,omitempty"`
+	// Removal is what a removal of packages removes and what it was confirmed
+	// on. Its names make the update key; the reference, tag and digest are
+	// empty, Path is the Dockerfile and Locations hold the build stage.
+	Removal *RemovalRecord `json:"removal,omitempty"`
 }
 
 // supersedeMarker is the marker of a supersede comment.
@@ -164,8 +168,12 @@ func parsePRMarker(body string) (PRMarker, error) {
 
 func (m PRMarker) wellFormed() error {
 	switch {
-	case m.Kind != "" && m.Kind != prKindDockerfile && m.Kind != prKindLanguage && !kindHasAffected(m.Kind):
+	case m.Kind != "" && m.Kind != prKindDockerfile && m.Kind != prKindLanguage && m.Kind != prKindRemoval && !kindHasAffected(m.Kind):
 		return fmt.Errorf("unknown kind %q", m.Kind)
+	case (m.Kind == prKindRemoval) != (m.Removal != nil):
+		return errors.New("the removal record belongs to a removal of packages only")
+	case m.Kind == prKindRemoval && (m.CurrentRef != "" || m.CandidateTag != "" || m.CandidateDigest != ""):
+		return errors.New("a removal of packages names no reference, candidate tag or digest")
 	case kindHasAffected(m.Kind) != (len(m.Affected) > 0):
 		return errors.New("the set of affected workloads belongs to a Kubernetes update only, which needs one")
 	case (m.Kind == prKindLanguage) != (m.Lang != nil):
@@ -178,7 +186,7 @@ func (m PRMarker) wellFormed() error {
 		return errors.New("invalid path")
 	case len(m.Locations) == 0:
 		return errors.New("no locations")
-	case m.Kind != prKindLanguage && (m.CurrentRef == "" || m.CandidateTag == "" || m.CandidateDigest == ""):
+	case m.Kind != prKindLanguage && m.Kind != prKindRemoval && (m.CurrentRef == "" || m.CandidateTag == "" || m.CandidateDigest == ""):
 		return errors.New("no reference, candidate tag or digest")
 	case !isSHA(m.BaseSHA) || !isSHA(m.HeadSHA) || !isSHA(m.InputBlobSHA):
 		return errors.New("a commit or blob SHA is malformed")
@@ -199,6 +207,9 @@ func (m PRMarker) wellFormed() error {
 	}
 	if m.Lang != nil {
 		return m.Lang.wellFormed()
+	}
+	if m.Removal != nil {
+		return m.Removal.wellFormed()
 	}
 	return nil
 }
@@ -278,6 +289,8 @@ func (m PRMarker) verify(repoID int64) error {
 	var uk string
 	if m.Lang != nil {
 		uk = m.Lang.updateKey(tk)
+	} else if m.Removal != nil {
+		uk = m.Removal.updateKey(tk)
 	} else if kindHasAffected(m.Kind) {
 		uk = KubernetesUpdateKey(tk, m.CurrentRef, m.CandidateTag, m.CandidateDigest, m.Affected)
 	} else {

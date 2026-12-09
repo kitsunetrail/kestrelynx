@@ -84,6 +84,10 @@ type WorkConfig struct {
 	// cover, because they hold the programs it runs. The volume is deleted
 	// with the container, and the image must have no /work of its own.
 	ReadOnlyRoot bool
+	// NoNetwork creates the container with no network at all (NetworkMode
+	// "none"), for a job that needs none; the others get the default bridge.
+	// The applied configuration is checked against it.
+	NoNetwork bool
 	// Env is the complete environment of the container ("KEY=value"); the
 	// host process environment is never inherited.
 	Env []string

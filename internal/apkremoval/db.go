@@ -407,6 +407,41 @@ func ParseWorld(b []byte, db *DB) ([]WorldEntry, error) {
 	return out, nil
 }
 
+// WorldNames reads the entries of a world file without the database they
+// belong to, split as ParseWorld splits them. It returns the names the
+// entries require, each with whether its entry is a plain one (no tag, and
+// no version or an exact one), and whether an entry excludes a package. ok
+// is false when an entry is incomplete: the file then says nothing.
+func WorldNames(b []byte) (plain map[string]bool, conflict, ok bool) {
+	plain = map[string]bool{}
+	for _, raw := range strings.FieldsFunc(string(b), func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' }) {
+		name, excluded, tag, op, version := splitConstraint(raw)
+		if name == "" || (op != "" && version == "") || (tag && emptyTag(raw)) {
+			return nil, conflict || excluded, false
+		}
+		if excluded {
+			conflict = true
+			continue
+		}
+		isPlain := !tag && (op == "" || op == "=")
+		if was, seen := plain[name]; seen {
+			isPlain = isPlain && was
+		}
+		plain[name] = isPlain
+	}
+	return plain, conflict, true
+}
+
+// emptyTag reports whether the tag sign of a world entry is followed by no
+// tag.
+func emptyTag(entry string) bool {
+	_, rest, _ := strings.Cut(entry, "@")
+	if i := strings.IndexAny(rest, "<>=~"); i >= 0 {
+		rest = rest[:i]
+	}
+	return rest == ""
+}
+
 // ValidName reports whether a package name may be written into a command
 // line: letters, digits and "+._-" after a leading letter or digit, and no
 // ".apk" anywhere, which older apk releases take for a package file.

@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/kitsunetrail/kestrelynx/internal/apkremoval"
 	"github.com/kitsunetrail/kestrelynx/internal/github"
 	"github.com/kitsunetrail/kestrelynx/internal/inventory"
 	"github.com/kitsunetrail/kestrelynx/internal/regauth"
@@ -297,7 +298,30 @@ type RemediationConfig struct {
 	Limits   RemediationLimits
 	// Worker configures the containers language package updates run in.
 	Worker RemediationWorkerConfig
+	// PackageRemoval switches on pull requests that remove OS packages no
+	// container was seen to use.
+	PackageRemoval RemediationPackageRemoval
 }
+
+// RemediationPackageRemoval configures the removal of vulnerable OS packages
+// the Sensor never saw a container use. It needs pull requests and the
+// runtime evidence of the Sensor.
+type RemediationPackageRemoval struct {
+	Enabled bool
+	// ObservationDays is how long every container of an image must have
+	// been observed, from its start on, before a package counts as unused.
+	ObservationDays int
+	// Keep names packages that are never removed.
+	Keep []string
+}
+
+// Bounds of remediation.package_removal.
+const (
+	defaultRemovalObservationDays = 7
+	minRemovalObservationDays     = 1
+	maxRemovalObservationDays     = 90
+	maxRemovalKeep                = 256
+)
 
 // RemediationWorkerConfig configures where language package updates run. With
 // pull requests enabled they run in throwaway containers of the official
@@ -657,6 +681,11 @@ type rawConfig struct {
 		PullRequests struct {
 			Enabled *bool `yaml:"enabled"`
 		} `yaml:"pull_requests"`
+		PackageRemoval struct {
+			Enabled         *bool    `yaml:"enabled"`
+			ObservationDays *int     `yaml:"observation_days"`
+			Keep            []string `yaml:"keep"`
+		} `yaml:"package_removal"`
 		GitHub struct {
 			// A raw node, so the value is checked before the decoder can
 			// quote it in an error.
@@ -982,9 +1011,14 @@ func ParseIn(data []byte, env Environment) (Config, error) {
 		Remediation: RemediationConfig{
 			Enabled:      boolOr(raw.Remediation.Enabled, false),
 			PullRequests: RemediationPullRequestsConfig{Enabled: boolOr(raw.Remediation.PullRequests.Enabled, false)},
-			GitHub:       RemediationGitHubConfig{Token: githubToken, Tokens: githubTokens},
-			StorageDir:   raw.Remediation.StorageDir,
-			Worker:       wk,
+			PackageRemoval: RemediationPackageRemoval{
+				Enabled:         boolOr(raw.Remediation.PackageRemoval.Enabled, false),
+				ObservationDays: intOr(raw.Remediation.PackageRemoval.ObservationDays, defaultRemovalObservationDays),
+				Keep:            raw.Remediation.PackageRemoval.Keep,
+			},
+			GitHub:     RemediationGitHubConfig{Token: githubToken, Tokens: githubTokens},
+			StorageDir: raw.Remediation.StorageDir,
+			Worker:     wk,
 			Limits: RemediationLimits{
 				CandidateScansPerCycle:   intOr(raw.Remediation.Limits.CandidateScansPerCycle, defaultCandidateScansPerCycle),
 				BaselineRescansPerCycle:  intOr(raw.Remediation.Limits.BaselineRescansPerCycle, defaultBaselineRescansPerCycle),
@@ -1276,6 +1310,41 @@ func validate(c *Config) error {
 // validateRemediation checks the remediation section. Limits, storage and
 // mappings are checked whether or not the plan is enabled, so a mistake shows
 // at load time rather than the day the plan is switched on.
+// validatePackageRemoval checks remediation.package_removal. The values are
+// checked whether the part is enabled or not, so that a file that is wrong
+// does not start to fail the day it is switched on. Enabling it needs what
+// it works with: pull requests, and the Sensor's evidence, which Kubernetes
+// does not have.
+func validatePackageRemoval(c *Config) error {
+	p := c.Remediation.PackageRemoval
+	if p.ObservationDays < minRemovalObservationDays || p.ObservationDays > maxRemovalObservationDays {
+		return fmt.Errorf("config: remediation.package_removal.observation_days must be between %d and %d, got %d", minRemovalObservationDays, maxRemovalObservationDays, p.ObservationDays)
+	}
+	if len(p.Keep) > maxRemovalKeep {
+		return fmt.Errorf("config: remediation.package_removal.keep holds more than %d names", maxRemovalKeep)
+	}
+	seen := map[string]bool{}
+	for _, n := range p.Keep {
+		if !apkremoval.ValidName(n) {
+			return fmt.Errorf("config: remediation.package_removal.keep: %q is not a package name", n)
+		}
+		if seen[n] {
+			return fmt.Errorf("config: remediation.package_removal.keep names %q twice", n)
+		}
+		seen[n] = true
+	}
+	if !p.Enabled {
+		return nil
+	}
+	switch {
+	case !c.Remediation.PullRequests.Enabled:
+		return fmt.Errorf("config: remediation.package_removal.enabled requires remediation.pull_requests.enabled")
+	case !c.Runtime.Enabled:
+		return fmt.Errorf("config: remediation.package_removal.enabled requires runtime.enabled")
+	}
+	return nil
+}
+
 func validateRemediation(c *Config) error {
 	r := &c.Remediation
 	if r.PullRequests.Enabled && !r.Enabled {
@@ -1310,6 +1379,9 @@ func validateRemediation(c *Config) error {
 		return fmt.Errorf("config: remediation.limits.job_timeout must be between %s and %s, got %s", minJobTimeout, maxJobTimeout, r.Limits.JobTimeout)
 	}
 	if err := validateWorker(r.Worker, c.Kubernetes.Enabled); err != nil {
+		return err
+	}
+	if err := validatePackageRemoval(c); err != nil {
 		return err
 	}
 	return validateMappings(r.Mappings, c.Kubernetes.Enabled)

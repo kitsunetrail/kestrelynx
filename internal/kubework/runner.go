@@ -222,6 +222,10 @@ func (v podView) container(list []cStatus, name string) *cStatus {
 	return nil
 }
 
+// ReasonApkUnsupported is the reason of the refusal to run an apk job in a
+// work Pod.
+const ReasonApkUnsupported = "work_environment_unsupported"
+
 func unavailable(manual bool, reason, format string, args ...any) *workexec.Unavailable {
 	return &workexec.Unavailable{Manual: manual, Reason: reason, Detail: fmt.Sprintf(format, args...)}
 }
@@ -229,6 +233,11 @@ func unavailable(manual bool, reason, format string, args ...any) *workexec.Unav
 // RunJob runs one job in a work Pod and returns its result as the plain result
 // block the update stage decodes. The Pod is deleted whatever happens.
 func (r *Runner) RunJob(ctx context.Context, spec workexec.JobSpec) (res workexec.JobResult, err error) {
+	if rt, isRuntime := worker.RuntimeFromID(spec.Runtime); isRuntime && rt.Kind == worker.KindApk {
+		// The apk simulation needs a container with no network, which a work
+		// Pod of this layout is not.
+		return workexec.JobResult{}, unavailable(true, ReasonApkUnsupported, "the apk simulation is not supported in a Kubernetes work Pod")
+	}
 	image, ok := r.cfg.Images[spec.Runtime]
 	if !ok && r.cfg.ImageFor != nil {
 		image, ok = r.cfg.ImageFor(spec.Runtime)

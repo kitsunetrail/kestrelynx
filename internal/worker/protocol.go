@@ -10,7 +10,7 @@ package worker
 // ProtocolVersion is the version of the job and result formats. The program
 // that runs in the container is shipped with the main process that starts it,
 // built from the same source, and checks the version of every job and result.
-const ProtocolVersion = 6
+const ProtocolVersion = 7
 
 // Paths inside the work container. The program only reads /work.
 const (
@@ -74,6 +74,11 @@ const (
 	// job runs in. The composer.json it reads is one the main process wrote,
 	// never the project's.
 	ManagerComposer Manager = "composer"
+	// ManagerApk runs apk of the official alpine image in simulation mode on
+	// an apk database the main process wrote into an empty root: it prints what
+	// a removal or an addition would do and changes nothing. It returns the
+	// whole of what apk printed.
+	ManagerApk Manager = "apk"
 )
 
 // Op is one fixed operation. The program turns it into a command line itself;
@@ -119,6 +124,14 @@ const (
 	// OpComposerUpdate is one composer update of the packages of the step,
 	// each at an exact version. It rewrites composer.lock and nothing else.
 	OpComposerUpdate Op = "composer.update"
+	// OpApkSimulateAdd is one apk add --simulate of the names of the step, on
+	// the root made of the image's own installed and world files (RoleApkInstalled
+	// and RoleApkWorld).
+	OpApkSimulateAdd Op = "apk.simulate_add"
+	// OpApkSimulateDel is one apk del --simulate of the names of the step, on
+	// the root made of the image's installed file and the world file the main
+	// process wrote (RoleApkInstalled and RoleApkWorldDel).
+	OpApkSimulateDel Op = "apk.simulate_del"
 )
 
 // PipReportName is the file pip.dry_run writes its install report to, in the
@@ -163,6 +176,18 @@ const (
 	MaxBundlerPin = 64
 	// MaxComposerUpdate is the most packages one composer.update step names.
 	MaxComposerUpdate = 64
+	// MaxApkNames is the most package names one apk step names, and
+	// MaxApkNameBytes the longest name.
+	MaxApkNames     = 64
+	MaxApkNameBytes = 128
+	// MaxApkInstalledBytes and MaxApkWorldBytes bound the files of an apk job.
+	MaxApkInstalledBytes = 8 << 20
+	MaxApkWorldBytes     = 64 << 10
+	// MaxApkStdoutBytes and MaxApkStderrBytes bound what an apk step returns of
+	// what apk printed. The whole of it is returned, never a tail: a step that
+	// printed more fails with ReasonOutputOverLimit.
+	MaxApkStdoutBytes = 1 << 20
+	MaxApkStderrBytes = 64 << 10
 	// MaxInputPathBytes bounds a path in the archive of the input, which
 	// starts with the directory of the inputs.
 	MaxInputPathBytes  = 256
@@ -291,6 +316,21 @@ const (
 	RoleEmpty = "empty"
 )
 
+// Roles of the input files of an apk job. The job carries installed, and the
+// world files its steps need: world for apk.simulate_add and world_del for
+// apk.simulate_del.
+const (
+	// RoleApkInstalled is the installed file of the image's apk database
+	// (lib/apk/db/installed), as the image has it.
+	RoleApkInstalled = "installed"
+	// RoleApkWorld is the world file of the image (etc/apk/world), as the
+	// image has it.
+	RoleApkWorld = "world"
+	// RoleApkWorldDel is the world file the removal is simulated on: the one of
+	// the image with the names to keep added, written by the main process.
+	RoleApkWorldDel = "world_del"
+)
+
 // Roles of the input files of a Bundler job. Gemfile.lock at the root has
 // RoleLockfile.
 const (
@@ -389,6 +429,10 @@ const (
 	// ReasonReleaseAgeViolation: the manager refused a package version
 	// because it was published too recently (a string match on its error).
 	ReasonReleaseAgeViolation = "release_age_violation"
+	// ReasonOutputOverLimit: an apk step printed more to its standard output or
+	// error than MaxApkStdoutBytes or MaxApkStderrBytes, and nothing of it is
+	// returned.
+	ReasonOutputOverLimit = "output_over_limit"
 )
 
 // Limits on the list of unexpected paths a step reports.
@@ -408,6 +452,10 @@ type Result struct {
 	Steps      []StepResult `json:"steps"`
 	// Final lists the files in final/.
 	Final []OutputFile `json:"final,omitempty"`
+	// ToolVersion is the first line of what the tool of the image printed for
+	// --version, for a manager that runs a tool of the image whose version the
+	// job does not pin (apk).
+	ToolVersion string `json:"tool_version,omitempty"`
 }
 
 // StepResult records one step that was started.

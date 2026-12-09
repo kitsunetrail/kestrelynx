@@ -184,6 +184,9 @@ type PlanConfig struct {
 	// candidates in work containers and checks the result, so that they can
 	// become pull requests; nil leaves them as candidates that were not run.
 	Language *LanguageUpdateConfig
+	// Removal, when set, plans the removal of OS packages no container was
+	// seen to use; nil leaves that part off.
+	Removal *RemovalConfig
 
 	// composeNames is what warnComposeNames has already reported; it lives as
 	// long as the process.
@@ -338,7 +341,7 @@ func (r Runner) finishPlan(info *notify.PlanInfo, planFingerprint string) planOu
 // buildPlan runs the planner over this cycle's scans and stores the result.
 // Nothing here fails the cycle: a planner or store failure shows up in the
 // outcome only.
-func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Report, containers []inventory.Container, bindings []remediation.DeployBinding, scans []scanner.ImageScan, targets []scanner.ScanTarget) planOutcome {
+func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Report, containers []inventory.Container, bindings []remediation.DeployBinding, scans []scanner.ImageScan, targets []scanner.ScanTarget, view *analyze.RuntimeView) planOutcome {
 	log := r.log()
 	if !cyc.ok {
 		return r.planUnavailable(notify.PlanDatabasesNotPrepared)
@@ -376,6 +379,7 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 		Dockerfiles:  pc.Dockerfiles,
 		Composes:     pc.Composes,
 		Runtimes:     pc.Runtimes,
+		Removal:      removalPlanConfig(pc.Removal, view),
 		Now:          r.now,
 	})
 	if err != nil {
@@ -384,6 +388,7 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 	}
 
 	inputs := planInputsWith(report, containers, bindings, scans, targets, cyc.scanConds)
+	r.attachRemoval(inputs, containers, view)
 	plan := planner.Plan(ctx, inputs)
 	log.Info("fix plan built",
 		"items", len(plan.Items),
@@ -393,6 +398,8 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 		"dependency_update_candidates", plan.CountLanguage(remediation.CategoryDependencyUpdateCandidate),
 		"dockerfile_items", len(plan.DockerfileItems),
 		"dockerfile_update_candidates", plan.CountDockerfile(remediation.CategoryPRCandidate),
+		"removal_items", len(plan.RemovalItems),
+		"removal_candidates", plan.CountRemoval(remediation.CategoryPRCandidate),
 		"candidate_scans", plan.Usage.CandidateScans,
 		"baseline_rescans", plan.Usage.BaselineRescans,
 		"registry_requests", plan.Usage.RegistryRequests)

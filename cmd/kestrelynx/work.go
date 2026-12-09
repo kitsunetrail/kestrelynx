@@ -168,26 +168,25 @@ func programLoader(dir, goarch string) (func() ([]byte, error), error) {
 var errNoProgramHash = errors.New("this build carries no work program")
 
 // buildLanguageConfig assembles the dependency update stage. The work clients
-// exist only here, so with pull requests off nothing in the process can start a
-// work container. A problem that stops every update (the program is missing or
-// altered, the clients cannot be set up) is returned as the reason the cycle's
-// update candidates are deferred with; nothing is run in this process instead.
+// are made only for a stage that runs jobs, so with pull requests off nothing
+// in the process can start a work container. A problem that stops every update
+// (the program is missing or altered, the clients cannot be set up) is returned
+// as the reason the cycle's update candidates are deferred with; nothing is run
+// in this process instead.
 func buildLanguageConfig(cfg config.Config, log *slog.Logger) *runner.LanguageUpdateConfig {
+	return buildLanguageConfigOn(cfg, log, dockerJobsOnce(cfg, log))
+}
+
+// buildLanguageConfigOn is buildLanguageConfig over work containers another
+// stage of the process may run its jobs in too.
+func buildLanguageConfigOn(cfg config.Config, log *slog.Logger, setup func() (*dockerJobs, *workProblem)) *runner.LanguageUpdateConfig {
 	rc := cfg.Remediation
 	unavailable := func(reason remediation.Reason, detail string, err error) *runner.LanguageUpdateConfig {
 		log.Warn("language package updates are disabled", "reason", reason, "detail", detail, "err", err)
 		return &runner.LanguageUpdateConfig{Unavailable: &runner.LanguageUnavailable{Reason: reason, Detail: detail}}
 	}
-	goarch := runtime.GOARCH
-	program, err := programLoader(rc.Worker.ProgramDir, goarch)
-	switch {
-	case errors.Is(err, errNoProgramHash):
+	if _, err := programLoader(rc.Worker.ProgramDir, runtime.GOARCH); errors.Is(err, errNoProgramHash) {
 		return unavailable(remediation.ReasonWorkImageNotConfigured, "this build carries no work program and remediation.worker.program_dir is not set", nil)
-	case err != nil:
-		return unavailable(remediation.ReasonWorkImageUnavailable, "the work program is missing or is not the one this build was released with", err)
-	}
-	if _, err := program(); err != nil {
-		return unavailable(remediation.ReasonWorkImageUnavailable, "the work program is missing or is not the one this build was released with", err)
 	}
 	if toolSupplyFactory == nil {
 		return unavailable(remediation.ReasonWorkImageNotConfigured, "this build has no package manager provider", nil)
@@ -196,25 +195,11 @@ func buildLanguageConfig(cfg config.Config, log *slog.Logger) *runner.LanguageUp
 	if err != nil {
 		return unavailable(remediation.ReasonWorkImageUnavailable, "the package manager provider could not be set up", err)
 	}
-	id, err := docker.LoadOrCreateInstanceID(rc.StorageDir)
-	if err != nil {
-		return unavailable(remediation.ReasonWorkImageUnavailable, "the instance id of the work containers could not be read or created", err)
+	jobs, problem := setup()
+	if problem != nil {
+		return unavailable(problem.reason, problem.detail, problem.err)
 	}
-	platform := "linux/" + goarch
-	// A table the clients cannot be made from keeps the updates of a cycle
-	// from running (NewUpdater reports it) until a later table replaces it;
-	// it does not turn them off for the life of the process.
-	work := newDockerWork(cfg, platform, id, log)
-	_ = work.sync()
-	// Containers an earlier run left are removed once, before any client runs
-	// a job.
-	cctx, cancel := context.WithTimeout(context.Background(), workCleanupTimeout)
-	if n, err := work.cleanupStale(cctx); err != nil {
-		log.Warn("work containers left by an earlier run could not all be removed", "removed", n, "err", err)
-	} else if n > 0 {
-		log.Info("removed work containers left by an earlier run", "removed", n)
-	}
-	cancel()
+	work, platform, program := jobs.work, jobs.platform, jobs.program
 
 	l := rc.Limits
 	log.Info("language package updates enabled", "runtimes", remediation.DefaultRuntimeIDs(), "platform", platform, "registry", rc.Worker.Registry,
@@ -267,7 +252,12 @@ func onDemandRuntime(key, platform string) (worker.RuntimeSpec, error) {
 // an image the client pulls is recorded there: reserved before the pull, which
 // is refused when it cannot be recorded, and confirmed after it.
 func newDockerWorkClient(cfg config.Config, spec worker.RuntimeSpec, platform, instance string, pulls *docker.ImagePruner, log *slog.Logger) (*docker.WorkClient, error) {
-	expect := map[string]string{spec.VersionEnv(): spec.Version}
+	// The alpine image has no variable that holds its version; its pinned
+	// digest says what it is.
+	expect := map[string]string{}
+	if env := spec.VersionEnv(); env != "" {
+		expect[env] = spec.Version
+	}
 	if spec.Kind == worker.KindGradle {
 		expect["JAVA_HOME"] = worker.GradleJavaHome
 	}
@@ -276,9 +266,11 @@ func newDockerWorkClient(cfg config.Config, spec worker.RuntimeSpec, platform, i
 		ExpectEnv: expect, CoverPaths: dockerCoverPaths(spec),
 		// The Rust and Ruby images leave their toolchain and gem directories
 		// writable by everyone, which only a read-only root keeps the job from
-		// changing; the Composer image is run the same way.
+		// changing; the Composer and alpine images are run the same way.
 		ReadOnlyRoot: readOnlyRootFor(spec),
-		Entrypoint:   workEntrypoint, Env: workEnv, AllowedEnvKeys: workEnvKeys,
+		// An apk job reads two files and prints; its container has no network.
+		NoNetwork:  spec.Kind == worker.KindApk,
+		Entrypoint: workEntrypoint, Env: workEnv, AllowedEnvKeys: workEnvKeys,
 		InstanceID: instance, Limits: workTransferLimits(), Log: log,
 	}
 	if pulls != nil {
@@ -290,7 +282,8 @@ func newDockerWorkClient(cfg config.Config, spec worker.RuntimeSpec, platform, i
 // readOnlyRootFor says whether the container of a row runs with a read-only
 // root.
 func readOnlyRootFor(spec worker.RuntimeSpec) bool {
-	return spec.Kind == worker.KindRust || spec.Kind == worker.KindRuby || spec.Kind == worker.KindComposer
+	return spec.Kind == worker.KindRust || spec.Kind == worker.KindRuby || spec.Kind == worker.KindComposer ||
+		spec.Kind == worker.KindApk
 }
 
 // dockerCoverPaths are the covered paths of a row that the container does not

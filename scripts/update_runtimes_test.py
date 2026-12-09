@@ -1417,5 +1417,41 @@ class ComposerTest(unittest.TestCase):
         self.assertNotIn("composer", u.KINDS)
 
 
+class ApkRowTest(unittest.TestCase):
+    def read_with(self, outputs, row):
+        saved = u.docker_run
+        u.docker_run = lambda pinned, platform, *args, user=None: outputs[args[0]]
+        try:
+            return u.apk_versions(row, "alpine@sha256:x", "linux/amd64")
+        finally:
+            u.docker_run = saved
+
+    def test_the_versions_are_read_from_the_image(self):
+        out = {"cat": "3.23.8", u.APK_FILE: "apk-tools 3.0.9-r0, compiled for x86_64.\nmore"}
+        self.assertEqual(self.read_with(out, {"id": "apk3", "series": "3"}), ("3.23.8", "apk-tools 3.0.9-r0"))
+
+    def test_the_platforms_of_one_image_report_the_same(self):
+        row = {"id": "apk3", "series": "3"}
+        amd = self.read_with({"cat": "3.23.8", u.APK_FILE: "apk-tools 3.0.9-r0, compiled for x86_64."}, row)
+        arm = self.read_with({"cat": "3.23.8", u.APK_FILE: "apk-tools 3.0.9-r0, compiled for aarch64."}, row)
+        self.assertEqual(amd, arm)
+
+    def test_an_apk_of_another_series_is_a_failure(self):
+        out = {"cat": "3.22.8", u.APK_FILE: "apk-tools 2.14.13, compiled for x86_64."}
+        with self.assertRaises(u.Failure):
+            self.read_with(out, {"id": "apk3", "series": "3"})
+
+    def test_a_release_that_is_not_alpine_3_is_a_failure(self):
+        out = {"cat": "4.0.0", u.APK_FILE: "apk-tools 3.0.9-r0, compiled for x86_64."}
+        with self.assertRaises(u.Failure):
+            self.read_with(out, {"id": "apk3", "series": "3"})
+
+    def test_only_apk3_follows_alpine_latest_and_apk_is_not_a_language_kind(self):
+        row = {"id": "apk2", "image": "alpine", "tag": "3.22"}
+        u.follow_alpine_latest(row)
+        self.assertEqual(row["tag"], "3.22")
+        self.assertNotIn("apk", u.KINDS)
+
+
 if __name__ == "__main__":
     unittest.main()

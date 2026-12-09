@@ -96,6 +96,8 @@ func branchPrefixOf(kind string) string {
 		return kustomizeBranchPrefix
 	case prKindHelm:
 		return helmBranchPrefix
+	case prKindRemoval:
+		return removalBranchPrefix
 	}
 	return composeBranchPrefix
 }

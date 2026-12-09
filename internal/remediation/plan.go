@@ -244,6 +244,9 @@ type Plan struct {
 	// DockerfileItems are the base image edit locations of the Dockerfile
 	// part, in the order they were handled.
 	DockerfileItems []DockerfileItem `json:"dockerfile_items,omitempty"`
+	// RemovalItems are the build stages whose image holds vulnerable packages
+	// no container was seen to use; empty when their removal is not enabled.
+	RemovalItems []RemovalItem `json:"removal_items,omitempty"`
 	// PullRequests are the Compose update units of the pull request stage,
 	// in plan order; empty when pull requests are not enabled.
 	PullRequests []PRUnit `json:"pull_requests,omitempty"`

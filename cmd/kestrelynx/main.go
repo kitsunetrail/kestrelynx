@@ -147,8 +147,10 @@ func main() {
 	imageReader := buildImageReader(cfg, log)
 	if imageReader != nil {
 		r.BeforeCycle = append(r.BeforeCycle, func(context.Context) { imageReader.NewCycle() })
-		// The images whose read was put off go first in the next cycle.
-		r.ScanFirst = imageReader.Priority
+		if imageReader.java {
+			// The images whose read was put off go first in the next cycle.
+			r.ScanFirst = imageReader.Priority
+		}
 	}
 	r.Scanner = withImageFiles(r.Scanner.(scanner.Trivy), imageReader)
 	// One source of CVE record severities serves every scan of the cycle,
@@ -192,12 +194,35 @@ func main() {
 			r.Plan.Unscored = unscored
 		}
 		r.Plan.Runtimes = runtimeAdvisors
+		// The work containers of Docker serve every stage that runs jobs and
+		// are set up by the first that needs them.
+		workSetup := dockerJobsOnce(cfg, log)
 		if cfg.Remediation.PullRequests.Enabled && len(r.Plan.Dependencies) > 0 {
 			if cfg.Kubernetes.Enabled {
 				r.Plan.Language = withMavenUpdater(cfg, kubernetesLanguageConfig(cfg, log))
 			} else {
-				r.Plan.Language = withMavenUpdater(cfg, buildLanguageConfig(cfg, log))
+				r.Plan.Language = withMavenUpdater(cfg, buildLanguageConfigOn(cfg, log, workSetup))
 			}
+		}
+		if pr := cfg.Remediation.PackageRemoval; pr.Enabled && imageReader != nil {
+			// Config validation has made sure of pull requests and of the
+			// Sensor's evidence, and so of Docker as the runtime.
+			r.Plan.Removal = &runner.RemovalConfig{
+				ObservationDays: pr.ObservationDays, Keep: pr.Keep, Files: imageReader,
+				Simulator: newApkSimulator(workSetup),
+			}
+			if jobs, problem := workSetup(); problem != nil {
+				log.Warn("package removal: apk cannot be run, so no removal is proposed", "reason", problem.reason, "detail", problem.detail, "err", problem.err)
+			} else if r.Plan.Language == nil || r.Plan.Language.BeforeCycle == nil {
+				// The update stage, when it runs, brings the clients up to
+				// date with the runtime table at the start of a cycle.
+				r.BeforeCycle = append(r.BeforeCycle, jobs.work.beforeCycle)
+			}
+			if r.Plan.PullRequests != nil {
+				store := r.Plan.PullRequests.Store
+				r.Plan.Removal.Proposals = func() []remediation.RemovalProposal { return remediation.RemovalProposals(store) }
+			}
+			log.Info("package removal: enabled", "observation_days", pr.ObservationDays, "keep", len(pr.Keep))
 		}
 		l := cfg.Remediation.Limits
 		log.Info("fix plan enabled",

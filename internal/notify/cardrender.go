@@ -126,6 +126,9 @@ func (rd renderer) actionLine(c pkgCard) string {
 		return ""
 	}
 	msg := rd.msg
+	if line, ok := rd.removalLine(a); ok {
+		return kv(msg.LblAction, line)
+	}
 	wrap := func(head string, clauses ...string) string {
 		var kept []string
 		for _, cl := range clauses {

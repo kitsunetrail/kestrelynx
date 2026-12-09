@@ -1,7 +1,7 @@
 name: Runtime table
 
 # Moves the pins of internal/worker/runtimes.json (the official Node.js, Python,
-# Go, Gradle, Rust, Ruby and Composer images the update containers run in) to the images the series tags
+# Go, Gradle, Rust, Ruby, Composer and Alpine images the update containers run in) to the images the series tags
 # point at now, and opens a pull request when something changed. The pull
 # request is made only after the new images pass every check:
 #   - the tags are resolved to image index digests, and both platforms are run
@@ -40,6 +40,11 @@ name: Runtime table
 #     after two tests have run the image and passed: the Docker test of the
 #     update of a lock file, and the update test that runs the main process's
 #     checks over a lock file a real update wrote
+#   - the two apk rows are the official alpine image: apk3 follows the series
+#     the tag alpine:latest points at and apk2 stays on 3.22, the last series
+#     with apk-tools 2; each reads its Alpine version and its apk-tools version
+#     from the image, has no support dates and counts as tested only after the
+#     Docker test of the apk simulation has run both rows and passed
 # After the pull request is merged, runtimes-publish.yml publishes the table to
 # GHCR and running instances fetch it; the container image carries it from its
 # next build on.
@@ -146,6 +151,15 @@ jobs:
           KESTRELYNX_WORKER_IT: "1"
           KESTRELYNX_IT_TESTED_RUNTIMES: ${{ runner.temp }}/tested-composer-update.txt
         run: go test ./internal/remediation -run 'TestIntegrationComposerUpdate$' -count=1 -timeout 30m
+
+      # The alpine images are run by the apk simulation test, which adds the
+      # rows it ran and passed to the same file.
+      - name: Apk simulation test against the new images
+        if: steps.changed.outputs.changed == 'true'
+        env:
+          KESTRELYNX_DOCKER_IT: "1"
+          KESTRELYNX_IT_TESTED_RUNTIMES: ${{ runner.temp }}/tested-runtimes.txt
+        run: go test ./internal/docker -run 'TestIntegrationApkSimulate$' -count=1 -timeout 30m
 
       # The test writes the runtimes its cases ran in and passed; a row no case
       # ran in (a series just added, for instance) is checked by the steps above

@@ -275,15 +275,16 @@ func (r Runner) RunOnce(ctx context.Context) error {
 	report.Environment = r.Environment
 	report.GenericWebhookConfigured = r.GenericWebhookConfigured
 	report.NewRelease = newRelease
+	var view *analyze.RuntimeView
 	if r.Evidence != nil {
-		r.attachRuntime(ctx, &report, containers)
+		view = r.attachRuntime(ctx, &report, containers)
 		if r.MuteUnfixableNotInUse {
 			analyze.ApplyMuting(&report, r.now())
 		}
 	}
 	var plan planOutcome
 	if r.Plan != nil {
-		plan = r.buildPlan(ctx, cyc, report, containers, bindings, scans, targets)
+		plan = r.buildPlan(ctx, cyc, report, containers, bindings, scans, targets, view)
 	}
 	if r.Store == nil {
 		return r.sendFull(ctx, report, plan)
@@ -448,7 +449,7 @@ func (r Runner) triage(ctx context.Context, scans []scanner.ImageScan) analyze.T
 // treats as container_not_observed) and the scan/notify pipeline continues
 // exactly as it does for any other partial failure this Runner already
 // tolerates.
-func (r Runner) attachRuntime(ctx context.Context, report *analyze.Report, containers []inventory.Container) {
+func (r Runner) attachRuntime(ctx context.Context, report *analyze.Report, containers []inventory.Container) *analyze.RuntimeView {
 	log := r.log()
 
 	snap, err := r.Evidence.Load(ctx)
@@ -482,6 +483,7 @@ func (r Runner) attachRuntime(ctx context.Context, report *analyze.Report, conta
 	}
 
 	analyze.AttachRuntime(report, rt, snap, insp, r.now())
+	return &analyze.RuntimeView{Info: rt, Snapshot: snap, Inspect: insp}
 }
 
 // bootTime resolves r.BootTime, defaulting to hostBootTime.

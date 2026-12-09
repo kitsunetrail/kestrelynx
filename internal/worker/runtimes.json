@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated": "2026-12-07T14:11:18Z",
+  "updated": "2026-12-08T09:28:19Z",
   "runtimes": [
     {
       "id": "node20",
@@ -458,6 +458,54 @@
       "checked": "2026-12-07",
       "tested": {
         "linux/amd64": "sha256:00c34bf107ea859ce808b598ac1edad6ad3879136fc4425c8c8ab3cfb45b1b83"
+      }
+    },
+    {
+      "id": "apk3",
+      "kind": "apk",
+      "series": "3",
+      "version": "3.25.0",
+      "image": "alpine",
+      "tag": "3.25",
+      "exact_tag": "3.25.0",
+      "index_digest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
+      "platforms": {
+        "linux/amd64": "sha256:9a02d613f3a6d99870f9a9dd74a8cd2fe7cd1e61ff8d0b44381464e26b8b8d0d",
+        "linux/arm64": "sha256:ca854714302d4ae20c984954864dd1e314230ddbf2164d78300429d975f9c306"
+      },
+      "covered_paths": [
+        "/tmp",
+        "/var/tmp"
+      ],
+      "volumes_empty": true,
+      "healthcheck": false,
+      "checked": "2026-12-08",
+      "tested": {
+        "linux/amd64": "sha256:9a02d613f3a6d99870f9a9dd74a8cd2fe7cd1e61ff8d0b44381464e26b8b8d0d"
+      }
+    },
+    {
+      "id": "apk2",
+      "kind": "apk",
+      "series": "2",
+      "version": "3.22.8",
+      "image": "alpine",
+      "tag": "3.22",
+      "exact_tag": "3.22.8",
+      "index_digest": "sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f",
+      "platforms": {
+        "linux/amd64": "sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63",
+        "linux/arm64": "sha256:e233f2058b0628266762f745a2c17e623b418e0090f47d223909d1f9a7d4367e"
+      },
+      "covered_paths": [
+        "/tmp",
+        "/var/tmp"
+      ],
+      "volumes_empty": true,
+      "healthcheck": false,
+      "checked": "2026-12-08",
+      "tested": {
+        "linux/amd64": "sha256:9db2934886712d877c932e07249c75a59e6ca27adfbccc05261987a17bef2d63"
       }
     },
     {

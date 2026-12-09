@@ -55,6 +55,9 @@ type ImageInput struct {
 	// Management are the management chains of the workloads that run the
 	// image, where they are known.
 	Management []WorkloadChains
+	// Removal is what the removal of unused packages needs of the image; nil
+	// when that part is off or the image is none of its business.
+	Removal *RemovalImage
 }
 
 // Config holds what a Planner needs.
@@ -85,6 +88,8 @@ type Config struct {
 	// with them. The same advisors as the scanner's, so both see the same
 	// advisory data.
 	Runtimes []scanner.RuntimeAdvisor
+	// Removal turns on the removal of unused packages; nil leaves it off.
+	Removal *RemovalConfig
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 }
@@ -264,6 +269,7 @@ func (p *Planner) Plan(ctx context.Context, inputs []ImageInput) Plan {
 	}
 	r.languagePart(inputs)
 	r.dockerfilePart(inputs)
+	r.removalPart(inputs)
 	r.plan.Usage.RegistryRequests = p.cfg.Budget.Used() - startUsed
 	p.last = r
 	return r.plan

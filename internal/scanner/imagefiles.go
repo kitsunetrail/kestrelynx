@@ -91,6 +91,13 @@ func imageFileTarget(scan ImageScan, target ScanTarget) (imagefs.Target, bool) {
 	return it, true
 }
 
+// ImageFileTarget names what to read of a pinned scan's image, for a reader
+// of its layers other than the scanner's own. ok is false for a scan that was
+// not pinned.
+func ImageFileTarget(scan ImageScan, target ScanTarget) (imagefs.Target, bool) {
+	return imageFileTarget(scan, target)
+}
+
 // envValue is the value of the last entry of env named name, "" when there is
 // none.
 func envValue(env []string, name string) string {

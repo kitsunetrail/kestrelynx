@@ -179,7 +179,8 @@ func kubernetesProbeImages(imageFor func(key string) (string, bool)) []string {
 	var out []string
 	seen := map[worker.RuntimeKind]bool{}
 	for _, spec := range worker.Runtimes() {
-		if seen[spec.Kind] {
+		// The alpine rows run no job in a work Pod.
+		if seen[spec.Kind] || spec.Kind == worker.KindApk {
 			continue
 		}
 		if img, ok := imageFor(spec.ID); ok {

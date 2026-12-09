@@ -97,19 +97,19 @@ func TestOnDemandRuntimeTakesOnlyGradleRowsTestedOnThePlatform(t *testing.T) {
 	}
 }
 
-func TestReadOnlyRootForRustRubyAndComposerRows(t *testing.T) {
+func TestReadOnlyRootForRustRubyComposerAndApkRows(t *testing.T) {
 	seen := map[worker.RuntimeKind]bool{}
 	for _, r := range worker.Runtimes() {
 		if !r.HasImage() {
 			continue
 		}
-		want := r.Kind == worker.KindRust || r.Kind == worker.KindRuby || r.Kind == worker.KindComposer
+		want := r.Kind == worker.KindRust || r.Kind == worker.KindRuby || r.Kind == worker.KindComposer || r.Kind == worker.KindApk
 		if got := readOnlyRootFor(r); got != want {
 			t.Errorf("%s: read-only root = %v, want %v", r.ID, got, want)
 		}
 		seen[r.Kind] = true
 	}
-	if !seen[worker.KindRuby] || !seen[worker.KindRust] || !seen[worker.KindComposer] {
+	if !seen[worker.KindRuby] || !seen[worker.KindRust] || !seen[worker.KindComposer] || !seen[worker.KindApk] {
 		t.Errorf("kinds seen: %v", seen)
 	}
 }

@@ -118,6 +118,18 @@ const (
 	// actLangUnconfirmed: what the pull request of the dependency files
 	// holds for the package is not known.
 	actLangUnconfirmed
+	// actRemovalPR: an open pull request removes the package from the image,
+	// which no container was seen to use; it is in PR.
+	actRemovalPR
+	// actRemovalRecheck: a check of that pull request found something a
+	// person has to look at, and a comment on it says what.
+	actRemovalRecheck
+	// actRemovalMergedWait: the pull request was merged, and the image the
+	// card is about was not rebuilt since.
+	actRemovalMergedWait
+	// actRemovalMismatch: the pull request was merged, and an image built
+	// since still holds the package.
+	actRemovalMismatch
 )
 
 // prClauseKind is what a card's action line says about the pull request of
@@ -218,6 +230,11 @@ type cardAction struct {
 	// Command is the command of the Dockerfile that updates the OS packages,
 	// of actRebuildUpgrade.
 	Command string
+
+	// Left and Missing are what an image built since a merged removal still
+	// holds of what the pull request removes, and what it lacks of what the
+	// pull request keeps, of actRemovalMismatch.
+	Left, Missing []string
 }
 
 // actionKey identifies one fixed finding of a package version in one running
@@ -279,6 +296,9 @@ type cardActionIndex struct {
 	// pinned holds the packages each update of a Dockerfile item leaves at
 	// their version, filled when first asked for.
 	pinned map[pinnedKey]map[string]bool
+	// removals are the OS packages of running images a pull request of a
+	// removal purges, with what is to be said about that pull request.
+	removals map[removalKey]*cardAction
 }
 
 // newCardActionIndex indexes the plan of the cycle. It returns nil when there
@@ -330,6 +350,7 @@ func newCardActionIndex(info *PlanInfo) *cardActionIndex {
 		}
 	}
 	x.indexBases()
+	x.indexRemovals()
 	for i := range x.plan.Items {
 		it := &x.plan.Items[i]
 		if it.Current.Ref == "" || it.Current.Entity == "" || it.Current.Entity == remediation.Unconfirmed {
@@ -427,6 +448,13 @@ func (x *cardActionIndex) lookup(img analyze.ImageFindings, g analyze.PackageGro
 	if w == nil && a == nil {
 		// What the dependency files say of a package they cannot reach.
 		a = files
+	}
+	// A pull request that removes the package speaks where nothing names a
+	// way to fix the card's findings: an update that fixes them goes first.
+	if !namesFix(w, a) {
+		if rm := x.removal(entity, g); rm != nil {
+			return nil, rm
+		}
 	}
 	return w, a
 }

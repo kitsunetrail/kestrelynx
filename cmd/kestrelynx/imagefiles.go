@@ -43,6 +43,10 @@ func programVersion() string {
 // one: those of the running images first, then those of the fix plan.
 type cycleImageReader struct {
 	base imagefs.Reader
+	// java says the scanners read the Java runtimes of images through this
+	// reader. A reader built for the package records alone is not given to
+	// them.
+	java bool
 
 	// pending holds the images whose last read was put off. They are scanned
 	// first in the next cycle (see Priority).
@@ -75,6 +79,17 @@ func (c *cycleImageReader) Read(ctx context.Context, t imagefs.Target) imagefs.O
 		c.pending.set(pendingID(t), out.Kind == imagefs.Deferred)
 	}
 	return out
+}
+
+// ReadFiles reads files out of an image's layers with the cycle's budget
+// (runner.RemovalFileReader). A read that was put off is not remembered as
+// pending: the removal of packages asks again by itself in the next cycle.
+func (c *cycleImageReader) ReadFiles(ctx context.Context, t imagefs.Target, paths []string) imagefs.FilesOutcome {
+	c.mu.Lock()
+	r := c.base
+	r.Budget = c.budget
+	c.mu.Unlock()
+	return r.ReadFiles(ctx, t, paths)
 }
 
 // logRead logs a read that read layers or part of an export, with what it
@@ -156,7 +171,9 @@ func (c *cycleImageReader) Priority(img inventory.RunningImage) bool {
 // Engine only when Docker is the runtime.
 func buildImageReader(cfg config.Config, log *slog.Logger) *cycleImageReader {
 	j := cfg.Scan.JavaRuntime
-	if !j.Enabled || !j.ReadImages {
+	java := j.Enabled && j.ReadImages
+	removal := cfg.Remediation.Enabled && cfg.Remediation.PackageRemoval.Enabled
+	if !java && !removal {
 		return nil
 	}
 	cacheDir := filepath.Join(filepath.Dir(cfg.State.Path), "java", "image-cache")
@@ -173,7 +190,7 @@ func buildImageReader(cfg config.Config, log *slog.Logger) *cycleImageReader {
 	// store can fail to build.
 	auth, _ := cfg.RegistryCredentials()
 	limits := imagefs.Limits{RegistryBytesPerCycle: j.RegistryBytesPerCycle, DockerBytesPerCycle: j.DockerBytesPerCycle}
-	c := &cycleImageReader{base: imagefs.Reader{
+	c := &cycleImageReader{java: java, base: imagefs.Reader{
 		Registry: registry.New(registry.Options{Auth: auth}),
 		Cache:    cache,
 		Limits:   limits,
@@ -185,7 +202,7 @@ func buildImageReader(cfg config.Config, log *slog.Logger) *cycleImageReader {
 		dc.Log = log
 		c.base.Docker = dc
 	}
-	log.Info("Java runtime: image reading enabled", "registry_bytes_per_cycle", limits.RegistryBytesPerCycle, "docker_bytes_per_cycle", limits.DockerBytesPerCycle)
+	log.Info("image reading enabled", "java_runtime", java, "package_removal", removal, "registry_bytes_per_cycle", limits.RegistryBytesPerCycle, "docker_bytes_per_cycle", limits.DockerBytesPerCycle)
 	c.NewCycle()
 	return c
 }
@@ -193,7 +210,7 @@ func buildImageReader(cfg config.Config, log *slog.Logger) *cycleImageReader {
 // withImageFiles returns tr reading image layers through r; a nil r leaves tr
 // as it is.
 func withImageFiles(tr scanner.Trivy, r *cycleImageReader) scanner.Trivy {
-	if r != nil {
+	if r != nil && r.java {
 		tr.ImageFiles = r
 	}
 	return tr

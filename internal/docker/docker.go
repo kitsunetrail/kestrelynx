@@ -401,7 +401,37 @@ type InspectResult struct {
 	Ports     map[string][]PortBinding
 	StartedAt time.Time
 	Pid       int
+	// Start is what the container was started with, the image's settings and
+	// whatever the definition of the container put over them.
+	Start StartSettings
 }
+
+// StartSettings are the settings a container starts its processes with, as
+// Docker resolved them: the image's own, overridden by what the container's
+// definition names.
+type StartSettings struct {
+	Entrypoint []string
+	Cmd        []string
+	// Healthcheck is the test of the health check, its leading keyword
+	// (CMD, CMD-SHELL, NONE) included; empty without one.
+	Healthcheck []string
+	WorkingDir  string
+	// Env is the environment as "NAME=value" entries. It may hold secrets:
+	// it is kept to resolve the names the settings above mention and is
+	// never logged or sent anywhere.
+	Env []string
+	// Oversize is set when the settings were larger than is read; the fields
+	// above are then empty and say nothing.
+	Oversize bool
+}
+
+// Bounds of the start settings that are kept.
+const (
+	maxStartArgs     = 256
+	maxStartArgBytes = 8 << 10
+	maxStartEnv      = 1024
+	maxStartEnvBytes = 32 << 10
+)
 
 // inspectResponse is the wire shape of /containers/{id}/json, trimmed to the
 // fields InspectResult needs.
@@ -422,6 +452,47 @@ type inspectResponse struct {
 		StartedAt string `json:"StartedAt"`
 		Pid       int    `json:"Pid"`
 	} `json:"State"`
+	Config struct {
+		Entrypoint  []string `json:"Entrypoint"`
+		Cmd         []string `json:"Cmd"`
+		WorkingDir  string   `json:"WorkingDir"`
+		Env         []string `json:"Env"`
+		Healthcheck *struct {
+			Test []string `json:"Test"`
+		} `json:"Healthcheck"`
+	} `json:"Config"`
+}
+
+// startSettingsOf copies the start settings of an inspect response, or marks
+// them oversize when any part is larger than is kept.
+func startSettingsOf(raw inspectResponse) StartSettings {
+	var hc []string
+	if raw.Config.Healthcheck != nil {
+		hc = raw.Config.Healthcheck.Test
+	}
+	within := func(list []string, maxItems, maxBytes int) bool {
+		if len(list) > maxItems {
+			return false
+		}
+		for _, v := range list {
+			if len(v) > maxBytes {
+				return false
+			}
+		}
+		return true
+	}
+	if !within(raw.Config.Entrypoint, maxStartArgs, maxStartArgBytes) || !within(raw.Config.Cmd, maxStartArgs, maxStartArgBytes) ||
+		!within(hc, maxStartArgs, maxStartArgBytes) || !within(raw.Config.Env, maxStartEnv, maxStartEnvBytes) ||
+		len(raw.Config.WorkingDir) > maxStartArgBytes {
+		return StartSettings{Oversize: true}
+	}
+	return StartSettings{
+		Entrypoint:  append([]string(nil), raw.Config.Entrypoint...),
+		Cmd:         append([]string(nil), raw.Config.Cmd...),
+		Healthcheck: append([]string(nil), hc...),
+		WorkingDir:  raw.Config.WorkingDir,
+		Env:         append([]string(nil), raw.Config.Env...),
+	}
 }
 
 // Inspect returns one container's current identity and exposure by ID. id
@@ -444,6 +515,7 @@ func (c *Client) Inspect(ctx context.Context, id string) (InspectResult, error) 
 		NetworkMode: raw.HostConfig.NetworkMode,
 		Privileged:  raw.HostConfig.Privileged,
 		Pid:         raw.State.Pid,
+		Start:       startSettingsOf(raw),
 	}
 	if d, ok := inventory.ParseDigest(inventory.DigestConfig, raw.Image); ok {
 		result.Image = d

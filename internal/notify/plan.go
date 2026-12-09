@@ -199,6 +199,10 @@ type remediationPayload struct {
 	DockerfileSummary map[string]int          `json:"dockerfile_summary,omitempty"`
 	DockerfileItems   []dockerfileItemPayload `json:"dockerfile_items,omitempty"`
 
+	// RemovalItems are the package removal items, each with its category;
+	// left out without such an item.
+	RemovalItems []remediation.RemovalItem `json:"removal_items,omitempty"`
+
 	// PullRequestsEnabled says whether pull requests were enabled for the
 	// cycle; absent in a plan that does not record it. PRItems say, for each
 	// pr_candidate item and workload running its image, which pull request
@@ -411,6 +415,7 @@ func remediationPayloadOf(p *PlanInfo) *remediationPayload {
 			out.DockerfileItems = append(out.DockerfileItems, dockerfileItemPayloadOf(di, scans, plan.PullRequests))
 		}
 	}
+	out.RemovalItems = plan.RemovalItems
 	if len(plan.PullRequests) > 0 {
 		out.PullRequestSummary = map[string]int{}
 		for _, u := range plan.PullRequests {
@@ -480,6 +485,11 @@ type prUnitPayload struct {
 
 	ItemKey  string                  `json:"item_key,omitempty"`
 	Language *remediation.PRLanguage `json:"language,omitempty"`
+	// Removal is what a removal of packages ("package_removal") removes; Path
+	// is then the Dockerfile and ItemKey the removal item. Recheck says a
+	// check of the open pull request found something a person has to look at.
+	Removal *remediation.RemovalRecord `json:"removal,omitempty"`
+	Recheck bool                       `json:"recheck,omitempty"`
 }
 
 type fixTargetPayload struct {
@@ -505,7 +515,7 @@ func prUnitPayloadOf(u remediation.PRUnit) prUnitPayload {
 		Number: u.Number, URL: u.URL, State: string(u.State), UserModified: u.UserModified,
 		TargetKey: u.TargetKey, UpdateKey: u.UpdateKey, AttemptKey: u.AttemptKey,
 		FixTargetCount: len(u.FixTargets), ReplacedBy: u.ReplacedBy, Replaced: u.Replaced,
-		ItemKey: u.ItemKey, Language: u.Language,
+		ItemKey: u.ItemKey, Language: u.Language, Removal: u.Removal, Recheck: u.Recheck,
 	}
 	if out.Services == nil {
 		out.Services = []string{}

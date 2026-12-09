@@ -1,6 +1,9 @@
 package remediation
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func svcFile(build string) string {
 	return "services:\n  web:\n    image: example/web:1\n" + build + "  other:\n    image: nginx:1.25.3\n"
@@ -38,6 +41,14 @@ func TestDeriveComposeDockerfile(t *testing.T) {
 				t.Errorf("got %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// A key tagged as the string it is written as is read like any other key.
+func TestDeriveComposeDockerfileReadsAKeyTaggedAsAString(t *testing.T) {
+	got, prob := DeriveComposeDockerfile([]byte("services:\n  web:\n    !!str build: ./b\n"), "compose.yml", "web")
+	if prob != nil || got.Path != "b/Dockerfile" {
+		t.Fatalf("derived %+v, %+v", got, prob)
 	}
 }
 
@@ -87,6 +98,12 @@ func TestDeriveComposeDockerfileRefusals(t *testing.T) {
 		{"two documents", "services:\n  web:\n    build: .\n---\nservices: {}\n", "compose.yml", "web", ReasonComposeInvalid},
 		{"bad compose path", "services:\n  web:\n    build: .\n", "../compose.yml", "web", ReasonComposeInvalid},
 		{"empty service", "services:\n  web:\n    build: .\n", "compose.yml", "", ReasonComposeInvalid},
+		{"build key as an alias", "x-k: &k build\nservices:\n  web:\n    image: app\n    *k : ./b\n", "compose.yml", "web", ReasonComposeAnchorAlias},
+		{"services key as an alias", "x-k: &k services\n*k :\n  web:\n    build: .\n", "compose.yml", "web", ReasonComposeAnchorAlias},
+		{"service key as an alias", "x-k: &k web\nservices:\n  *k :\n    build: .\n", "compose.yml", "web", ReasonComposeAnchorAlias},
+		{"build key with a binary tag", "services:\n  web:\n    image: app\n    !!binary YnVpbGQ=: ./b\n", "compose.yml", "web", ReasonComposeAnchorAlias},
+		{"service key with a binary tag", "services:\n  !!binary d2Vi:\n    build: .\n", "compose.yml", "web", ReasonComposeAnchorAlias},
+		{"dockerfile key as an alias", "x-k: &k dockerfile\nservices:\n  web:\n    build:\n      context: .\n      *k : Dockerfile.b\n", "compose.yml", "web", ReasonComposeAnchorAlias},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,8 +114,14 @@ func TestDeriveComposeDockerfileRefusals(t *testing.T) {
 			if prob.Reason != tc.reason {
 				t.Errorf("reason = %q (%s), want %q", prob.Reason, prob.Detail, tc.reason)
 			}
-			if got != (DockerfileLocation{}) {
-				t.Errorf("location %+v returned with a problem", got)
+			// A problem comes without a location, but for a build stage that
+			// cannot be read: the Dockerfile is then known, and named.
+			want := DockerfileLocation{}
+			if strings.Contains(tc.name, "target") {
+				want.Path = "Dockerfile"
+			}
+			if got != want {
+				t.Errorf("location %+v returned with the problem, want %+v", got, want)
 			}
 		})
 	}

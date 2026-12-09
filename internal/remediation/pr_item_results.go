@@ -50,6 +50,11 @@ func NotProcessedPRItems(plan Plan, reason Reason) []PRItemResult {
 			out = append(out, PRItemResult{Kind: PRItemKindLanguage, ItemKey: it.Key, Status: PRItemNotProcessed, Reason: reason})
 		}
 	}
+	for _, it := range plan.RemovalItems {
+		if it.Category == CategoryPRCandidate {
+			out = append(out, PRItemResult{Kind: PRItemKindRemoval, ItemKey: it.Key, Status: PRItemNotProcessed, Reason: reason})
+		}
+	}
 	return out
 }
 
@@ -61,7 +66,7 @@ func buildPRItems(in PRStageInput, units []*composeUnit) []PRItemResult {
 	type pair struct{ item, workload string }
 	unitKeys := map[pair][]string{}
 	for _, u := range units {
-		if u.df != nil || u.lang != nil {
+		if u.df != nil || u.lang != nil || u.rm != nil {
 			continue
 		}
 		for _, it := range u.items {
@@ -134,6 +139,22 @@ func buildPRItems(in PRStageInput, units []*composeUnit) []PRItemResult {
 		}
 		res := PRItemResult{Kind: PRItemKindLanguage, ItemKey: it.Key, Status: PRItemNotProcessed, Reason: ReasonPRUnitUnavailable}
 		if key, ok := langUnits[it.Key]; ok {
+			res.Status, res.Reason, res.UnitKeys = PRItemAssigned, "", []string{key}
+		}
+		out = append(out, res)
+	}
+	rmUnits := map[string]bool{}
+	for _, u := range units {
+		if u.rm != nil {
+			rmUnits[u.key] = true
+		}
+	}
+	for _, it := range in.Plan.RemovalItems {
+		if it.Category != CategoryPRCandidate {
+			continue
+		}
+		res := PRItemResult{Kind: PRItemKindRemoval, ItemKey: it.Key, Status: PRItemNotProcessed, Reason: ReasonPRUnitUnavailable}
+		if key, ok := RemovalUnitKey(it); ok && rmUnits[key] {
 			res.Status, res.Reason, res.UnitKeys = PRItemAssigned, "", []string{key}
 		}
 		out = append(out, res)

@@ -306,19 +306,33 @@ func (s *selector) kept(removed map[int]bool, extra []int) []bool {
 // What it returns is a prediction. apk decides what a deletion purges, and
 // the caller must have apk confirm the predicted set before acting on it.
 func Select(in Input) Result {
+	s, reason := newSelector(in)
+	if s == nil {
+		return Result{Reason: reason}
+	}
+	res := s.run()
+	if s.g.exhausted {
+		return Result{Reason: ReasonTooCostly}
+	}
+	return res
+}
+
+// newSelector checks that the records can be judged and sets a selection up.
+// It returns nil with the reason when they cannot.
+func newSelector(in Input) (*selector, Reason) {
 	db := in.DB
 	if db == nil {
-		return Result{Reason: ReasonDBInconsistent}
+		return nil, ReasonDBInconsistent
 	}
 	if db.negatedInstallIf {
-		return Result{Reason: ReasonDBUnsupported}
+		return nil, ReasonDBUnsupported
 	}
 	for _, w := range in.World {
 		if len(db.providers[w.Name]) == 0 {
-			return Result{Reason: ReasonDBInconsistent}
+			return nil, ReasonDBInconsistent
 		}
 		if _, installed := db.byName[w.Name]; w.Kind == WorldRemovable && (!installed || !ValidName(w.Name)) {
-			return Result{Reason: ReasonDBInconsistent}
+			return nil, ReasonDBInconsistent
 		}
 	}
 	steps := in.Steps
@@ -327,7 +341,7 @@ func Select(in Input) Result {
 	}
 	g, ok := newGraph(db, steps)
 	if !ok {
-		return Result{Reason: ReasonDBInconsistent}
+		return nil, ReasonDBInconsistent
 	}
 	n := len(db.Packages)
 	s := &selector{in: in, g: g, class: make([]Class, n), usage: make([]Usage, n), fixed: make([]bool, n), reachOf: map[int][]bool{}}
@@ -341,11 +355,153 @@ func Select(in Input) Result {
 	for _, w := range in.World {
 		s.worldPkgs = append(s.worldPkgs, db.providers[w.Name])
 	}
-	res := s.run()
-	if g.exhausted {
-		return Result{Reason: ReasonTooCostly}
+	return s, ""
+}
+
+// Fixed is what a given removal does to an installation: deleting the world
+// entries Remove after adding the packages Keep to the world. Nothing is
+// chosen; the lists say what stands against the removal as it is.
+type Fixed struct {
+	// Reason is set, and the rest empty, when the records cannot be judged.
+	Reason Reason
+	// NotInWorld are the names to remove that the world does not hold as
+	// entries that can be deleted; NotInstalled the names to keep that are
+	// not installed, and AlreadyInWorld those the world holds already.
+	NotInWorld     []string
+	NotInstalled   []string
+	AlreadyInWorld []string
+	// Removed are the packages the deletion purges, sorted.
+	Removed []Ref
+	// Among the purged packages: InUse were seen in use, Unavailable cannot
+	// be judged, Kept are ones that must stay (named by the caller, or
+	// holding the shell) and Data hold data only.
+	InUse       []Ref
+	Unavailable []Ref
+	Kept        []Ref
+	Data        []Ref
+	// Targets are the purged packages a finding was reported for. Idle are
+	// the names to remove that lead to none of them, and Unneeded the names
+	// to keep that would stay without being added to the world: a removal
+	// chosen now would hold neither.
+	Targets  []Ref
+	Idle     []string
+	Unneeded []string
+}
+
+// Recheck works out what a removal that was chosen before does on the
+// records as they are now. Like Select it predicts; apk confirms.
+func Recheck(in Input, remove, keep []string) Fixed {
+	s, reason := newSelector(in)
+	if s == nil {
+		return Fixed{Reason: reason}
 	}
-	return res
+	db := in.DB
+	var out Fixed
+	inWorld := map[string]int{}
+	for w, e := range in.World {
+		inWorld[e.Name] = w
+	}
+	removed := map[int]bool{}
+	for _, n := range remove {
+		w, ok := inWorld[n]
+		if !ok || in.World[w].Kind != WorldRemovable {
+			out.NotInWorld = append(out.NotInWorld, n)
+			continue
+		}
+		removed[w] = true
+	}
+	var extra []int
+	for _, n := range keep {
+		i, installed := db.byName[n]
+		switch _, held := inWorld[n]; {
+		case !installed:
+			out.NotInstalled = append(out.NotInstalled, n)
+		case held:
+			out.AlreadyInWorld = append(out.AlreadyInWorld, n)
+		default:
+			extra = append(extra, i)
+		}
+	}
+	if len(out.NotInWorld) > 0 || len(out.NotInstalled) > 0 || len(out.AlreadyInWorld) > 0 {
+		return out
+	}
+	// What holds for any removal chosen on these records holds for this one:
+	// every installed package is accounted for by the world, and no
+	// dependency of what the deleted entries lead to has more than one
+	// provider.
+	accounted := s.kept(nil, nil)
+	if s.g.exhausted {
+		// The graph was not followed to its end: nothing is known of it.
+		return Fixed{Reason: ReasonTooCostly}
+	}
+	for _, k := range accounted {
+		if !k {
+			return Fixed{Reason: ReasonDBInconsistent}
+		}
+	}
+	for w := range removed {
+		reached := s.reach(s.rootOf(w))
+		if s.g.exhausted {
+			return Fixed{Reason: ReasonTooCostly}
+		}
+		for i, r := range reached {
+			if r && s.g.multi[i] {
+				return Fixed{Reason: ReasonProviderAmbiguous}
+			}
+		}
+	}
+	stays := s.kept(removed, extra)
+	if s.g.exhausted {
+		return Fixed{Reason: ReasonTooCostly}
+	}
+	for i, p := range db.Packages {
+		if stays[i] {
+			continue
+		}
+		ref := Ref{p.Name, p.Version}
+		out.Removed = append(out.Removed, ref)
+		switch {
+		case s.usage[i] == UsageInUse:
+			out.InUse = append(out.InUse, ref)
+		case s.fixed[i]:
+			out.Kept = append(out.Kept, ref)
+		case s.class[i] == ClassData:
+			out.Data = append(out.Data, ref)
+		case s.usage[i] != UsageNotObserved:
+			out.Unavailable = append(out.Unavailable, ref)
+		}
+	}
+	var targets []int
+	for i, p := range db.Packages {
+		if !stays[i] && s.class[i] != ClassData && in.Vulnerable[Ref{p.Name, p.Version}] {
+			targets = append(targets, i)
+			out.Targets = append(out.Targets, Ref{p.Name, p.Version})
+		}
+	}
+	for w := range removed {
+		reach, leads := s.reach(s.rootOf(w)), false
+		for _, t := range targets {
+			leads = leads || reach[t]
+		}
+		if !leads {
+			out.Idle = append(out.Idle, in.World[w].Name)
+		}
+	}
+	for k, i := range extra {
+		rest := append(append([]int(nil), extra[:k]...), extra[k+1:]...)
+		if s.kept(removed, rest)[i] {
+			out.Unneeded = append(out.Unneeded, db.Packages[i].Name)
+		}
+	}
+	if s.g.exhausted {
+		return Fixed{Reason: ReasonTooCostly}
+	}
+	sort.Strings(out.Idle)
+	sort.Strings(out.Unneeded)
+	for _, l := range []*[]Ref{&out.Removed, &out.InUse, &out.Unavailable, &out.Kept, &out.Data, &out.Targets} {
+		sortRefs(*l)
+	}
+	return out
 }
 
 func (s *selector) run() Result {

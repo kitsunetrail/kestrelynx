@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update internal/worker/runtimes.json from the official Node.js, Python, Go, Gradle, Rust, Ruby and Composer images.
+"""Update internal/worker/runtimes.json from the official Node.js, Python, Go, Gradle, Rust, Ruby, Composer and Alpine images.
 
 The update containers run in the official images the table pins by digest. This
 script moves the pins forward and checks that the new images are still safe to
@@ -34,6 +34,11 @@ use. It needs the docker CLI (with buildx); Trivy runs from its container image.
                version and the plugin and runtime API versions of that Composer
                from the image itself, and the image's own versions must agree
                with them. The row has no support dates.
+               The two apk rows are made from the official alpine image: apk3
+               follows the series the tag alpine:latest points at, apk2 stays
+               on 3.22, the last series with apk-tools 2. The run reads the
+               Alpine version and the apk-tools version (its first number must
+               be the series of the row); the rows have no support dates.
   mark-tested  record the manifest digest of a platform for the runtimes named
                with --only, the ones whose fixtures passed on it; no other row
                is recorded
@@ -74,6 +79,7 @@ KINDS = {
 # The environment variable of the image that holds the exact version.
 VERSION_ENV = {"node": "NODE_VERSION", "python": "PYTHON_VERSION", "golang": "GOLANG_VERSION", "ruby": "RUBY_VERSION",
                "composer": "COMPOSER_VERSION"}
+# The alpine image has no variable that holds its version.
 # Paths the official images leave writable by everyone; a new row starts from
 # them and the scan of the image has to agree.
 STANDARD_COVERED_PATHS = ["/tmp", "/var/tmp", "/run/lock"]
@@ -203,6 +209,8 @@ def exact_versions(row, pinned, platform):
         return ruby_versions(row, pinned, platform)
     if row["kind"] == "composer":
         return composer_versions(row, pinned, platform)
+    if row["kind"] == "apk":
+        return apk_versions(row, pinned, platform)
     if row["kind"] != "python":
         raise Failure("%s: no way to read the version of a %s image" % (row.get("id"), row["kind"]))
     py = "python" + row["series"]
@@ -213,6 +221,46 @@ def exact_versions(row, pinned, platform):
     if len(pip) < 2 or pip[0] != "pip":
         raise Failure("pip --version printed %r" % " ".join(pip))
     return out.split()[1], pip[1]
+
+
+# The apk of the official alpine image, which the work program starts by its
+# absolute path.
+APK_FILE = "/sbin/apk"
+APK_VERSION_RE = re.compile(r"^(apk-tools ([0-9]+)\.[0-9][0-9A-Za-z._-]*), compiled for ")
+ALPINE_RELEASE_RE = re.compile(r"^3\.[0-9]+\.[0-9]+$")
+
+
+def apk_versions(row, pinned, platform):
+    """Return (Alpine version, apk-tools version) the image reports for a
+    platform; apk-tools must be of the series of the row. The architecture apk
+    names after its version is left out: the platforms of one image are
+    compared by what is returned."""
+    release = docker_run(pinned, platform, "cat", "/etc/alpine-release")
+    if not ALPINE_RELEASE_RE.match(release):
+        raise Failure("%s %s: /etc/alpine-release holds %r" % (row["id"], platform, release))
+    line = docker_run(pinned, platform, APK_FILE, "--version").split("\n")[0]
+    m = APK_VERSION_RE.match(line)
+    if not m or m.group(2) != row["series"]:
+        raise Failure("%s %s: apk --version printed %r, not apk-tools %s" % (row["id"], platform, line, row["series"]))
+    return release, m.group(1)
+
+
+def follow_alpine_latest(row):
+    """Move the apk3 row to the series alpine:latest is: its tag becomes 3.N
+    and the digests are resolved again by resolve_row. Any other row is left."""
+    if row["id"] != "apk3":
+        return
+    latest = resolve_index(row["image"], "latest")[0]
+    plat = "linux/amd64"
+    pinned = "%s@%s" % (row["image"], resolve_index(row["image"], "latest")[1][plat])
+    run("docker", "pull", "--quiet", "--platform", plat, pinned)
+    release = docker_run(pinned, plat, "cat", "/etc/alpine-release")
+    if not ALPINE_RELEASE_RE.match(release):
+        raise Failure("alpine:latest: /etc/alpine-release holds %r" % release)
+    series_tag = ".".join(release.split(".")[:2])
+    if resolve_index(row["image"], series_tag)[0] != latest:
+        raise Failure("alpine:%s is not the image alpine:latest points at" % series_tag)
+    row["tag"] = series_tag
 
 
 # The places of the official ruby images the work program fixes: the ruby
@@ -1123,8 +1171,8 @@ def resolve_row(row, facts, today, report):
         if cfg.get("Healthcheck"):
             raise Failure("%s %s declares a health check" % (rid, plat))
         env = dict(e.split("=", 1) for e in cfg.get("Env") or [])
-        key = VERSION_ENV[row["kind"]]
-        if env.get(key) != next(iter(versions))[0]:
+        key = VERSION_ENV.get(row["kind"])
+        if key and env.get(key) != next(iter(versions))[0]:
             raise Failure("%s %s: %s is %r, the executable reports %r" % (rid, plat, key, env.get(key), next(iter(versions))[0]))
         if row["kind"] == "ruby":
             gemrcs.add(gemrc_sha256(row, pinned[plat], plat))
@@ -1138,16 +1186,18 @@ def resolve_row(row, facts, today, report):
     if len(gemrcs) > 1:
         raise Failure("%s: the platforms have different gemrc files: %s" % (rid, sorted(gemrcs)))
     version, pip = versions.pop()
-    if row["kind"] == "composer" and resolve_index(row["image"], version)[0] != index:
+    if row["kind"] in ("composer", "apk") and resolve_index(row["image"], version)[0] != index:
         # The exact tag of a Composer image is the version alone.
         raise Failure("%s:%s is not the image %s:%s points at" % (row["image"], version, row["image"], row["tag"]))
     findings = trivy(pinned["linux/amd64"], "linux/amd64")
     if row["kind"] == "composer":
         extra = "php %s, plugin API %s, runtime API %s" % pip
+    elif row["kind"] == "apk":
+        extra = pip
     else:
         extra = ("rubygems " if row["kind"] == "ruby" else "pip ") + (pip or "-")
     new = dict(row)
-    new.update(version=version, index_digest=index, platforms=manifests, exact_tag=version + row["tag"][len(row["series"]):])
+    new.update(version=version, index_digest=index, platforms=manifests, exact_tag=version if row["kind"] == "apk" else version + row["tag"][len(row["series"]):])
     if row["kind"] == "python":
         new["pip"] = pip
     if row["kind"] == "ruby":
@@ -1187,6 +1237,7 @@ def cmd_resolve(args):
                 report.append("- %s: end of support %s -> %s" % (rid, row["eol"], dates[rid]["eol"]))
                 row["eol"], changed = dates[rid]["eol"], True
             continue
+        follow_alpine_latest(row)
         new = resolve_row(row, dates.get(rid), today, report)
         if {k: v for k, v in new.items() if k != "checked"} != {k: v for k, v in row.items() if k != "checked"}:
             changed = True

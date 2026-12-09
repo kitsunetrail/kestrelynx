@@ -38,6 +38,8 @@ const (
 	tagFailed
 	tagDeferred
 	tagNewerSeries
+	// tagRemoval: a removal of packages no container was seen to use.
+	tagRemoval
 )
 
 // planEntry is what one file (or one image to pull again) adds under the
@@ -165,6 +167,9 @@ func buildPlanView(p *PlanInfo, msg messages, o planOpts) planView {
 	if line := pullRequestProblemLine(b.plan, msg); line != "" {
 		v.notes = append(v.notes, line)
 	}
+	if line := b.removalNotProposed(); line != "" {
+		v.notes = append(v.notes, line)
+	}
 	if p.NotSaved {
 		v.notes = append(v.notes, trimNL(msg.PlanNotSaved))
 	}
@@ -240,6 +245,7 @@ func (b *planBuilder) summary() string {
 		tag    planTag
 	}{
 		{msg.PlanSegCandidate, tagCandidate},
+		{msg.PlanSegRemoval, tagRemoval},
 		{msg.PlanSegRepull, tagRepull},
 		{msg.PlanSegRebuild, tagRebuild},
 		{msg.PlanSegDecide, tagDecide},
@@ -271,6 +277,8 @@ func (b *planBuilder) build() {
 			b.add(b.dockerfileUnit(u))
 		case "language":
 			b.add(b.languageUnit(u))
+		case "package_removal":
+			b.add(b.removalUnit(u))
 		default:
 			b.add(b.composeUnit(u))
 		}
@@ -292,6 +300,12 @@ func (b *planBuilder) build() {
 			continue
 		}
 		b.add(b.languageItem(li))
+	}
+	for _, ri := range plan.RemovalItems {
+		if b.removalUnitShown(ri) {
+			continue
+		}
+		b.add(b.removalItem(ri))
 	}
 }
 

@@ -57,12 +57,20 @@ func DeriveComposeDockerfile(content []byte, composePath, service string) (loc D
 	if root.Anchor != "" || hasMergeKey(root) {
 		return DockerfileLocation{}, dockerfileProblem(ReasonComposeMergeKey, "the document root has an anchor or a merge key")
 	}
+	// A key written as an alias or with a tag may stand for any name: what the file, the
+	// service or its build section does not hold is then not known.
+	if hasAliasKey(root) {
+		return DockerfileLocation{}, dockerfileProblem(ReasonComposeAnchorAlias, "the document root has a key that is an alias or has a tag")
+	}
 	if mapValue(root, "include") != nil {
 		return DockerfileLocation{}, dockerfileProblem(ReasonComposeIncludeExtends, "the file has a top-level include")
 	}
 	svcs := mapValue(root, "services")
 	if svcs == nil || svcs.Kind != yaml.MappingNode || hasMergeKey(svcs) {
 		return DockerfileLocation{}, dockerfileProblem(ReasonComposeServiceMissing, "the file has no plain services mapping")
+	}
+	if hasAliasKey(svcs) {
+		return DockerfileLocation{}, dockerfileProblem(ReasonComposeAnchorAlias, "the services mapping has a key that is an alias or has a tag")
 	}
 	svc := mapValue(svcs, service)
 	if svc == nil {
@@ -73,6 +81,9 @@ func DeriveComposeDockerfile(content []byte, composePath, service string) (loc D
 	}
 	if hasMergeKey(svc) {
 		return DockerfileLocation{}, dockerfileProblem(ReasonComposeMergeKey, "service %q has a merge key", service)
+	}
+	if hasAliasKey(svc) {
+		return DockerfileLocation{}, dockerfileProblem(ReasonComposeAnchorAlias, "service %q has a key that is an alias or has a tag", service)
 	}
 	if mapValue(svc, "extends") != nil {
 		return DockerfileLocation{}, dockerfileProblem(ReasonComposeIncludeExtends, "service %q uses extends", service)
@@ -98,6 +109,9 @@ func DeriveComposeDockerfile(content []byte, composePath, service string) (loc D
 		if hasMergeKey(build) {
 			return DockerfileLocation{}, dockerfileProblem(ReasonComposeMergeKey, "the build section has a merge key")
 		}
+		if hasAliasKey(build) {
+			return DockerfileLocation{}, dockerfileProblem(ReasonComposeAnchorAlias, "the build section has a key that is an alias or has a tag")
+		}
 		if mapValue(build, "dockerfile_inline") != nil {
 			return DockerfileLocation{}, dockerfileProblem(ReasonComposeBuildInline, "the build uses dockerfile_inline")
 		}
@@ -121,17 +135,31 @@ func DeriveComposeDockerfile(content []byte, composePath, service string) (loc D
 			dockerfile = v
 		}
 		target := ""
+		var targetProb *DockerfileProblem
 		if n := mapValue(build, "target"); n != nil {
 			v, prob := composeBuildString(n, "build.target")
-			if prob != nil {
-				return DockerfileLocation{}, prob
+			switch {
+			case prob != nil:
+				targetProb = prob
+			case !validStageName(v):
+				targetProb = dockerfileProblem(ReasonComposeBuildShape, "build.target %q is not a stage name", v)
+			default:
+				target = v
 			}
-			if !validStageName(v) {
-				return DockerfileLocation{}, dockerfileProblem(ReasonComposeBuildShape, "build.target %q is not a stage name", v)
-			}
-			target = v
 		}
 		dir, prob := composeBuildContextDir(composeDir, ctx)
+		if targetProb != nil {
+			// A build stage that cannot be read is the problem, as it was
+			// before anything else of the build section; where the rest of
+			// the section names the Dockerfile, the location is returned
+			// with the problem, without a stage.
+			if prob == nil {
+				if file, prob := composeBuildLocation(dir, dockerfile, ""); prob == nil {
+					return DockerfileLocation{Path: file.Path}, targetProb
+				}
+			}
+			return DockerfileLocation{}, targetProb
+		}
 		if prob != nil {
 			return DockerfileLocation{}, prob
 		}

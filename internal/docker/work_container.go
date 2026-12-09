@@ -167,6 +167,10 @@ func (c *WorkClient) buildCreateBody(jobID string, r Resources) createBody {
 	for _, p := range c.cfg.CoverPaths {
 		tmpfs[p] = tmpfsOpts(coveredTmpfsBytes, "mode=0755")
 	}
+	network := "bridge"
+	if c.cfg.NoNetwork {
+		network = "none"
+	}
 	var volumes map[string]struct{}
 	if c.cfg.ReadOnlyRoot {
 		volumes = map[string]struct{}{workDir: {}}
@@ -198,7 +202,7 @@ func (c *WorkClient) buildCreateBody(jobID string, r Resources) createBody {
 			Tmpfs:         tmpfs,
 			CapDrop:       []string{"ALL"},
 			SecurityOpt:   []string{"no-new-privileges"},
-			NetworkMode:   "bridge",
+			NetworkMode:   network,
 			Memory:        r.MemoryBytes,
 			MemorySwap:    r.MemoryBytes,
 			NanoCpus:      r.NanoCPUs,

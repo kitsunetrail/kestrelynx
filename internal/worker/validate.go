@@ -27,6 +27,9 @@ var inputNames = map[Manager][]string{
 	ManagerBundler: {"Gemfile.lock", "Gemfile", "Gemfile.pin"},
 	// A Composer job carries exactly these two files.
 	ManagerComposer: {ComposerLockName, ComposerManifestName},
+	// An apk job always carries installed; the world files it needs depend on
+	// its steps (see optionalInputNames and validateApkInputs).
+	ManagerApk: {ApkInstalledName},
 }
 
 // optionalInputNames are the files a job may carry besides the required ones.
@@ -35,6 +38,9 @@ var inputNames = map[Manager][]string{
 // returned.
 var optionalInputNames = map[Manager][]string{
 	ManagerPnpm: {"pnpm-workspace.yaml"},
+	// The world file of an addition and the one of a removal; a job carries the
+	// ones its steps read.
+	ManagerApk: {ApkWorldName, ApkWorldDelName},
 	// The files of a Gradle project the build reads, at the paths they have in
 	// the repository. At most one script of each pair is carried (see
 	// gradleExclusive).
@@ -69,6 +75,8 @@ var opManager = map[Op]Manager{
 	OpBundlerPin:        ManagerBundler,
 	OpBundlerRelock:     ManagerBundler,
 	OpComposerUpdate:    ManagerComposer,
+	OpApkSimulateAdd:    ManagerApk,
+	OpApkSimulateDel:    ManagerApk,
 }
 
 // RequiredInputNames returns the file names a job for m must carry.
@@ -97,6 +105,10 @@ func InputNames(m Manager) []string {
 // here are only the files every job has; Job.Validate accepts any declared
 // input as an output of such a job. A Composer job returns both of its inputs.
 func OutputNames(m Manager) []string {
+	if m == ManagerApk {
+		// An apk job returns what apk printed and no file.
+		return nil
+	}
 	out := RequiredInputNames(m)
 	switch m {
 	case ManagerPip:
@@ -256,7 +268,7 @@ func (j *Job) Validate() error {
 			return fmt.Errorf("step %q: %w", s.ID, err)
 		}
 	}
-	if len(j.Outputs) == 0 {
+	if len(j.Outputs) == 0 && j.Manager != ManagerApk {
 		return fmt.Errorf("no outputs")
 	}
 	allowed := OutputNames(j.Manager)
@@ -291,6 +303,11 @@ func (j *Job) Validate() error {
 	}
 	if j.Manager == ManagerBundler {
 		if err := j.validateBundlerSteps(); err != nil {
+			return err
+		}
+	}
+	if j.Manager == ManagerApk {
+		if err := j.validateApkSteps(); err != nil {
 			return err
 		}
 	}
@@ -340,6 +357,16 @@ func (j *Job) validateRuntime() error {
 	}
 	if spec.Kind != KindComposer && (j.Runtime.PHP != "" || j.Runtime.ComposerPluginAPI != "" || j.Runtime.ComposerRuntimeAPI != "") {
 		return fmt.Errorf("a %s runtime has no PHP version or Composer API versions", spec.Kind)
+	}
+	if spec.Kind == KindApk {
+		// The row's series is the one of apk-tools and its version is Alpine's.
+		if j.Runtime.Pip != "" {
+			return fmt.Errorf("a %s runtime has no pip", spec.Kind)
+		}
+		if !ValidSemver(j.Runtime.Version) || !strings.HasPrefix(j.Runtime.Version, "3.") {
+			return fmt.Errorf("runtime version %q is not an Alpine version", j.Runtime.Version)
+		}
+		return nil
 	}
 	if spec.Kind == KindGradle {
 		// The runtime is one version of Gradle on one JDK, so the job names
@@ -391,9 +418,9 @@ func (j *Job) validateRuntime() error {
 
 // RunsFromImage reports whether the manager is the one the runtime image
 // carries, so that a job for it brings no tool: pip, the go command, gradle,
-// cargo and Composer.
+// cargo, Composer and apk.
 func RunsFromImage(m Manager) bool {
-	return m == ManagerPip || m == ManagerGo || m == ManagerGradle || m == ManagerCargo || m == ManagerComposer
+	return m == ManagerPip || m == ManagerGo || m == ManagerGradle || m == ManagerCargo || m == ManagerComposer || m == ManagerApk
 }
 
 // validateTool requires the tool a manager needs, and none for pip and go, with
@@ -475,6 +502,8 @@ func (j *Job) validateInputs() error {
 		return j.validateBundlerInputs()
 	case ManagerComposer:
 		return j.validateComposerInputs()
+	case ManagerApk:
+		return j.validateApkInputs()
 	}
 	if len(j.Inputs) > MaxInputs {
 		return fmt.Errorf("%d inputs exceed %d", len(j.Inputs), MaxInputs)
@@ -603,7 +632,7 @@ func (s *Step) Validate(m Manager) error {
 	if len(s.Packages) > MaxPackages {
 		return fmt.Errorf("%d packages exceed %d", len(s.Packages), MaxPackages)
 	}
-	needPkgs := s.Op == OpUvUpgrade || s.Op == OpUvUpgradeChain || s.Op == OpGoGet || s.Op == OpGradleUpdateLocks || s.Op == OpCargoUpdate || s.Op == OpCargoUnlock || s.Op == OpBundlerPin || s.Op == OpComposerUpdate
+	needPkgs := s.Op == OpApkSimulateAdd || s.Op == OpApkSimulateDel || s.Op == OpUvUpgrade || s.Op == OpUvUpgradeChain || s.Op == OpGoGet || s.Op == OpGradleUpdateLocks || s.Op == OpCargoUpdate || s.Op == OpCargoUnlock || s.Op == OpBundlerPin || s.Op == OpComposerUpdate
 	if needPkgs != (len(s.Packages) > 0) {
 		if needPkgs {
 			return fmt.Errorf("%s needs packages", s.Op)
@@ -634,6 +663,11 @@ func (s *Step) Validate(m Manager) error {
 	}
 	if s.Op == OpBundlerPin && len(s.Packages) > MaxBundlerPin {
 		return fmt.Errorf("%s takes at most %d gems, not %d", s.Op, MaxBundlerPin, len(s.Packages))
+	}
+	if s.Op == OpApkSimulateAdd || s.Op == OpApkSimulateDel {
+		if err := validateApkStep(*s); err != nil {
+			return err
+		}
 	}
 	if s.Op == OpComposerUpdate {
 		if len(s.Packages) > MaxComposerUpdate {
@@ -692,6 +726,9 @@ func validatePackage(op Op, p Package) error {
 	}
 	if op == OpComposerUpdate {
 		return validateComposerPackage(p)
+	}
+	if op == OpApkSimulateAdd || op == OpApkSimulateDel {
+		return validateApkPackage(op, p)
 	}
 	if op == OpGradleUpdateLocks {
 		if !ValidGradleDependency(p.Name) {

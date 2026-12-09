@@ -29,7 +29,7 @@ func TestRuntimeTableIsConsistent(t *testing.T) {
 		if r.ImageRef() != r.Image+"@"+r.IndexDigest || r.Platforms["linux/amd64"] == r.Platforms["linux/arm64"] {
 			t.Errorf("%s: image ref %s, platforms %v", r.ID, r.ImageRef(), r.Platforms)
 		}
-		if r.Tag != r.Series+strings.TrimPrefix(r.Tag, r.Series) || !strings.HasPrefix(r.ExactTag, r.Version) {
+		if r.Kind != KindApk && r.Tag != r.Series+strings.TrimPrefix(r.Tag, r.Series) || !strings.HasPrefix(r.ExactTag, r.Version) {
 			t.Errorf("%s: tags %s / %s do not fit version %s", r.ID, r.Tag, r.ExactTag, r.Version)
 		}
 		switch r.Kind {
@@ -77,6 +77,14 @@ func TestRuntimeTableIsConsistent(t *testing.T) {
 				r.EOL != "" || r.Support != "" || r.EndOfLife(time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)) ||
 				!r.VolumesEmpty || len(r.Volumes) != 0 || !slices.Contains(r.CoveredPaths, ComposerWebRoot) ||
 				!ValidPHPVersion(r.PHP) || !ValidComposerAPIVersion(r.ComposerPluginAPI) || !ValidComposerAPIVersion(r.ComposerRuntimeAPI) {
+				t.Errorf("%s: %+v", r.ID, r)
+			}
+		case KindApk:
+			// The series is the one of apk-tools; the version, the tags and
+			// the image are Alpine's.
+			if r.VersionEnv() != "" || r.Interpreter() != ApkPath || r.InterpreterName() != "apk" || r.Pip != "" ||
+				r.Image != "alpine" || r.Label() != "apk-tools "+r.Series || r.ExactTag != r.Version || !strings.HasPrefix(r.Version, r.Tag+".") ||
+				r.EOL != "" || r.Support != "" || !r.VolumesEmpty || len(r.Volumes) != 0 {
 				t.Errorf("%s: %+v", r.ID, r)
 			}
 		default:

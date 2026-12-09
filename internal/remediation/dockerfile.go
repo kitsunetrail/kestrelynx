@@ -89,6 +89,12 @@ type DockerfileStage struct {
 type dockerInstr struct {
 	keyword    string // upper-cased
 	start, end int
+	// args is the instruction after its keyword, its physical lines joined
+	// the way the parser joins them; a here-document body is not part of it.
+	args string
+	// stage is the index of the stage the instruction belongs to, the FROM
+	// that opens a stage included; -1 before the first FROM.
+	stage int
 }
 
 // Dockerfile is a parsed Dockerfile reduced to what choosing and editing a
@@ -105,6 +111,9 @@ type Dockerfile struct {
 	// content is the file as it was parsed, which the byte ranges of instrs
 	// point into.
 	content []byte
+	// openContinuation is true when the last line of the file ends in a
+	// continuation: the last instruction is not finished.
+	openContinuation bool
 	// upgrades holds what the file was read as for the updates of the OS
 	// packages, filled when first asked for; read says it was, and reads
 	// counts how often the file was read for it.
@@ -221,6 +230,7 @@ func ParseDockerfile(content []byte) (d *Dockerfile, prob *DockerfileProblem) {
 		var offs []int
 		lastEnd := first.end
 		firstLine := i
+		open := false
 		for isFirst := true; i < len(lines); isFirst = false {
 			l := lines[i]
 			text := content[l.start:l.end]
@@ -236,9 +246,14 @@ func ParseDockerfile(content []byte) (d *Dockerfile, prob *DockerfileProblem) {
 			logical = append(logical, body...)
 			lastEnd = l.end
 			i++
+			open = cont
 			if !cont {
 				break
 			}
+		}
+		// The file ended while the instruction was still being continued.
+		if open {
+			d.openContinuation = true
 		}
 
 		lead := len(logical) - len(bytes.TrimLeft(logical, " \t"))
@@ -257,7 +272,11 @@ func ParseDockerfile(content []byte) (d *Dockerfile, prob *DockerfileProblem) {
 			}
 			lastEnd = end
 		}
-		d.instrs = append(d.instrs, dockerInstr{keyword: keyword, start: first.start, end: lastEnd})
+		stage := len(d.Stages) - 1
+		if keyword == "FROM" {
+			stage++
+		}
+		d.instrs = append(d.instrs, dockerInstr{keyword: keyword, start: first.start, end: lastEnd, args: string(args), stage: stage})
 
 		switch keyword {
 		case "FROM":

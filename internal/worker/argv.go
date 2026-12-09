@@ -32,10 +32,10 @@ func PnpmFixedConfig(version string) ([]string, error) {
 // alone, so the program that runs a step and the process that checks the
 // recorded command line of the result build the same one. The first element is
 // the name of the program, found only in the directory of the tools; the
-// interpreter that uv and pip use, the cargo of a Cargo job and the php and the
-// Composer file of a Composer job are named by their absolute paths (the
-// cargo's depends on the architecture the program runs on). Names and
-// versions are separate arguments, never joined into a shell string, and a
+// interpreter that uv and pip use, the cargo of a Cargo job, the php and the
+// Composer file of a Composer job and the apk of an apk job are named by their
+// absolute paths (the cargo's depends on the architecture the program runs
+// on). Names and versions are separate arguments, never joined into a shell string, and a
 // value that starts with '-' is refused by Step.Validate before it gets here.
 func Argv(j Job, s Step) ([]string, error) {
 	m := j.Manager
@@ -143,6 +143,13 @@ func Argv(j Job, s Step) ([]string, error) {
 		// entrypoint script of the image is not involved.
 		var err error
 		if a, err = composerArgv(s); err != nil {
+			return nil, err
+		}
+	case OpApkSimulateAdd, OpApkSimulateDel:
+		// The apk of the image by its absolute path, on the root the program
+		// makes in the temporary directory of the container.
+		var err error
+		if a, err = ApkArgv(ApkRoot(TmpDir, s.Op), s); err != nil {
 			return nil, err
 		}
 	case OpPipDryRun:

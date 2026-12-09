@@ -192,7 +192,7 @@ func Run(cfg Config, jobPath string) error {
 // whose root filesystem is read only: the image of its runtime leaves places
 // writable by everyone that the job must not change.
 func needsReadOnlyRoot(m worker.Manager) bool {
-	return m == worker.ManagerCargo || m == worker.ManagerBundler || m == worker.ManagerComposer
+	return m == worker.ManagerCargo || m == worker.ManagerBundler || m == worker.ManagerComposer || m == worker.ManagerApk
 }
 
 // malformedError means job.json was read but is not a well-formed job. It is
@@ -299,6 +299,10 @@ func execute(cfg Config, job *worker.Job, base string, files map[string][]byte, 
 		if err := cfg.prepareRubyDirs(); err != nil {
 			return fail(worker.StatusEnvironmentRejected, "%v", err)
 		}
+	}
+	if job.Manager == worker.ManagerApk {
+		// No working tree: each step makes the root it runs on.
+		return cfg.executeApk(ctx, interrupted, job, res, files, fail)
 	}
 	if job.Manager == worker.ManagerComposer {
 		// The children get a home and a cache of their own, empty.

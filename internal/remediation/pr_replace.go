@@ -88,7 +88,14 @@ func replaceable(rec, old *PRRecord, inherits func(FixTarget) bool) bool {
 		strings.Join(old.Affected, "\x00") != strings.Join(rec.Affected, "\x00") {
 		return false
 	}
-	if kindOf(rec.Kind) == prKindLanguage {
+	if kindOf(rec.Kind) == prKindRemoval || kindOf(old.Kind) == prKindRemoval {
+		// A removal replaces an older one of the same build stage when it
+		// purges everything the older one purges and more; what else must
+		// hold is checked by the caller, which knows this cycle's checks.
+		if kindOf(rec.Kind) != kindOf(old.Kind) || rec.Removal == nil || !removalSupersedes(rec.Removal.names(), nil, &PRRecord{Removal: old.Removal}) {
+			return false
+		}
+	} else if kindOf(rec.Kind) == prKindLanguage {
 		// A language update replaces an older one of the same lockfile when it
 		// fixes everything the older one fixes; there is no tag series.
 		if kindOf(old.Kind) != prKindLanguage || len(old.FixTargets) == 0 {
@@ -112,12 +119,21 @@ func replaceable(rec, old *PRRecord, inherits func(FixTarget) bool) bool {
 // decideReplacements adds every replaceable older pull request to the new
 // record's replacements. Nothing is sent here.
 func (r *prRun) decideReplacements(rec *PRRecord) {
-	if rec == nil || rec.UserModified || rec.MarkerOnly || rec.State != PRStateOpen || (rec.Evidence == nil && rec.Lang == nil) ||
+	if rec == nil || rec.UserModified || rec.MarkerOnly || rec.State != PRStateOpen || (rec.Evidence == nil && rec.Lang == nil && rec.Removal == nil) ||
 		r.targetBlocked(rec.RepoID, rec.TargetKey) {
 		return
 	}
 	inherits := func(f FixTarget) bool { return false }
 	switch {
+	case kindOf(rec.Kind) == prKindRemoval:
+		// Every finding the old pull request cleared must be cleared by the
+		// new one, and this cycle's check must have found the old one still
+		// the removal it proposes.
+		have := map[string]bool{}
+		for _, f := range rec.FixTargets {
+			have[f.key()] = true
+		}
+		inherits = func(f FixTarget) bool { return have[f.key()] }
 	case kindOf(rec.Kind) == prKindLanguage:
 		// Every target the old pull request fixed, at the same place in the
 		// lockfile and for the same vulnerability, must be fixed by the new
@@ -153,6 +169,9 @@ func (r *prRun) decideReplacements(rec *PRRecord) {
 		if !replaceable(rec, old, inherits) || r.replacementOf(old) != nil {
 			continue
 		}
+		if kindOf(rec.Kind) == prKindRemoval && r.rmChecks[rmCheckKey{old.RepoID, old.Number}] != RemovalCheckSame {
+			continue
+		}
 		rec.Replacing = append(rec.Replacing, Replacement{OldNumber: old.Number, State: ReplacementPending})
 		changed = true
 	}
@@ -178,11 +197,17 @@ func (r *prRun) replacementOf(old *PRRecord) *Replacement {
 	return nil
 }
 
-// resumeReplacements continues every replacement in progress.
-func (r *prRun) resumeReplacements() {
+// resumeReplacements continues every replacement in progress: those of
+// removals of packages when removals is set, those of every other kind when
+// it is not. The removals wait for what a check found to be said first; the
+// other kinds do not wait for that.
+func (r *prRun) resumeReplacements(removals bool) {
 	for i := range r.file.PRs {
 		for j := 0; j < len(r.file.PRs[i].Replacing); j++ {
 			rec := &r.file.PRs[i]
+			if (kindOf(rec.Kind) == prKindRemoval) != removals {
+				continue
+			}
 			rp := &rec.Replacing[j]
 			if rp.terminal() || rp.State == ReplacementClosed {
 				continue
@@ -283,7 +308,27 @@ func (r *prRun) replace(rs *repoState, rec *PRRecord, rp *Replacement) {
 	if !r.eligiblePair(rec, old, rp) {
 		return
 	}
-	if kindOf(rec.Kind) == prKindLanguage {
+	if kindOf(rec.Kind) == prKindRemoval {
+		// The new pull request carries what it removes; there is no tag to
+		// resolve again.
+		if rec.Removal == nil {
+			r.abandonReplacement(rec, rp, "the new pull request has no record of what it removes")
+			return
+		}
+		// The old one is closed only in a cycle whose check found it still
+		// the removal it proposes: one found in use, or not checked, stays
+		// open, and what was found is said on it.
+		if r.rmChecks[rmCheckKey{old.RepoID, old.Number}] != RemovalCheckSame || old.RemovalNotePending != nil {
+			return
+		}
+		// Nor is it closed in favour of a newer one this cycle found
+		// something against: the older, smaller removal may be the one to
+		// keep.
+		switch r.rmChecks[rmCheckKey{rec.RepoID, rec.Number}] {
+		case RemovalCheckInUse, RemovalCheckBroken, RemovalCheckDiffers:
+			return
+		}
+	} else if kindOf(rec.Kind) == prKindLanguage {
 		// The new pull request carries the targets it fixes; there is no tag
 		// to resolve again.
 		if rec.Lang == nil || len(rec.FixTargets) == 0 {

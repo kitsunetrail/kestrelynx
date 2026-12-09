@@ -356,6 +356,23 @@ func hasMergeKey(m *yaml.Node) bool {
 	return false
 }
 
+// hasAliasKey reports whether mapping m has a key that is not read as it is
+// written: an alias, a collection, or a scalar with a tag of its own other
+// than the string one (a binary one stands for the text it decodes to). Such
+// a key may stand for any name, so that no key of the mapping is known to be
+// absent.
+func hasAliasKey(m *yaml.Node) bool {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return false
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if k := m.Content[i]; k.Kind != yaml.ScalarNode || k.Tag == "!!binary" || (k.Style&yaml.TaggedStyle != 0 && k.Tag != "!!str") {
+			return true
+		}
+	}
+	return false
+}
+
 func dedupeSorted(in []string) []string {
 	set := map[string]bool{}
 	for _, s := range in {

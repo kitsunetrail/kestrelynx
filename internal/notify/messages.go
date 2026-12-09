@@ -434,12 +434,17 @@ type messages struct {
 	CardPR              string
 	CardPRMergedRunning string
 	CardPRMergedRebuild string
-	CardPRClosed        string
-	CardPRReplaced      string
-	CardPRModified      string
-	CardPRNotCreated    string
-	CardPRWontCreate    string
-	CardPRUnconfirmed   string
+	// The lines of a card whose package a pull request of a removal purges.
+	CardRemovalPR         string // "removal proposed in Pull Request %s"
+	CardRemovalRecheck    string // "Pull Request %s, which removes it, needs another look"
+	CardRemovalMergedWait string // "removal merged in Pull Request %s; waiting for the image to be rebuilt"
+	CardRemovalMismatch   string // "removal merged in Pull Request %s, but the rebuilt image does not match it"
+	CardPRClosed          string
+	CardPRReplaced        string
+	CardPRModified        string
+	CardPRNotCreated      string
+	CardPRWontCreate      string
+	CardPRUnconfirmed     string
 	// The action line of a package of a global node_modules. The owner is the
 	// package installed there, the directory is the node_modules, the file is
 	// the dependency file that does not install it (CardDependencyFiles when
@@ -633,21 +638,40 @@ type messages struct {
 	PlanRebuildOwner             string // "%[1]s %[2]s (%[3]d packages with what it bundles)"
 	PlanRebuildOwnerPart         string // "%[2]d packages bundled with %[1]s"
 	PlanBaseNotDeployed          string // "PR %[1]s (base image %[2]s %[3]s → %[4]s) is merged, but ..." (pull request link, image, old tag, new tag)
-	PlanBaseLayersMismatch       string // "the running image was not built from %s, which the FROM names (...)" (base image reference)
-	PlanRebuildRuntime           string // "%[1]s has %[2]s %[3]s now; ... %[5]d of the %[6]d findings of %[2]s %[4]s are expected to disappear ..." (base ref, runtime, base version, installed version, disappearing, total)
-	PlanRuntimeEOL               string // "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating" (runtime name, date)
-	PlanRuntimeEOLNoDate         string // the same for a runtime the table has no date for (runtime name)
-	PlanRubyCooldown             string // "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets" (days)
-	PlanComposerCooldown         string // "a version the update brings in was published less than %s ago, the cooldown period composer.json sets" (period)
-	PlanComposerSeveral          string // "%[1]s %[2]s: the same version is also in another installed.json of the image, so which copy updating %[3]s fixes cannot be told" (name, installed, file)
-	PeriodDays                   string // "%d days"
-	PeriodHours                  string // "%d hours"
-	PeriodMinutes                string // "%d minutes"
-	PeriodSeconds                string // "%d seconds"
-	PeriodDay                    string // "1 day"
-	PeriodHour                   string // "1 hour"
-	PeriodMinute                 string // "1 minute"
-	PeriodSecond                 string // "1 second"
+	// The removal of packages no container was seen to use.
+	PlanLblRemoval           string // "Removal"
+	PlanLblRemovalCandidate  string // "Removal candidate"
+	PlanLblRecheck           string // "Needs another look"
+	PlanRemovalValue         string // "%[1]d unobserved package(s), apk del %[2]s" (count, names)
+	PlanSegRemoval           string // "%d removal candidate(s)"
+	PlanRemovalFindings      string // "%d finding(s) expected to go"
+	PlanRemovalRecheck       string // "PR %[1]s: %[2]s" (pull request link, what a check found)
+	PlanRemovalInUse         string // "a container was seen to use %s" (names)
+	PlanRemovalBroken        string // "it would not be proposed now: %s" (reason)
+	PlanRemovalDiffers       string // "worked out again, the removal differs"
+	PlanRemovalNoted         string // "an earlier check left a comment on it"
+	PlanRemovalMergedWait    string // "PR %s (package removal) is merged, but ..." (pull request link)
+	PlanRemovalMismatch      string // "PR %s (package removal) is merged, but ..." (pull request link)
+	PlanRemovalMergedUnknown string // "PR %s (package removal) is merged; whether ..." (pull request link)
+	PlanRemovalLeft          string // "still present: %s"
+	PlanRemovalMissing       string // "missing: %s"
+	PlanRemovalNotProposed   string // "Build stages with no package removal proposed: %s" (reasons with counts)
+	PlanRemovalReasonCount   string // "%[1]s ×%[2]d" (reason, count)
+	PlanBaseLayersMismatch   string // "the running image was not built from %s, which the FROM names (...)" (base image reference)
+	PlanRebuildRuntime       string // "%[1]s has %[2]s %[3]s now; ... %[5]d of the %[6]d findings of %[2]s %[4]s are expected to disappear ..." (base ref, runtime, base version, installed version, disappearing, total)
+	PlanRuntimeEOL           string // "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating" (runtime name, date)
+	PlanRuntimeEOLNoDate     string // the same for a runtime the table has no date for (runtime name)
+	PlanRubyCooldown         string // "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets" (days)
+	PlanComposerCooldown     string // "a version the update brings in was published less than %s ago, the cooldown period composer.json sets" (period)
+	PlanComposerSeveral      string // "%[1]s %[2]s: the same version is also in another installed.json of the image, so which copy updating %[3]s fixes cannot be told" (name, installed, file)
+	PeriodDays               string // "%d days"
+	PeriodHours              string // "%d hours"
+	PeriodMinutes            string // "%d minutes"
+	PeriodSeconds            string // "%d seconds"
+	PeriodDay                string // "1 day"
+	PeriodHour               string // "1 hour"
+	PeriodMinute             string // "1 minute"
+	PeriodSecond             string // "1 second"
 
 	// Conditions that stop pull request writes.
 	PlanPRProblemLine       string // "⚠️ Pull request writes are stopped: %s" (the joined reasons)
@@ -984,15 +1008,19 @@ var enMessages = messages{
 	CardLangSeveral:          "the same version is also in another installed.json of the image, so which copy updating %s fixes cannot be told",
 	CardLangUnconfirmed:      "the update to %s could not be confirmed",
 
-	CardPR:              "Pull Request %s",
-	CardPRMergedRunning: "Pull Request %s is merged; the running image has not been updated",
-	CardPRMergedRebuild: "Pull Request %s is merged; waiting for the image to be rebuilt",
-	CardPRClosed:        "Pull Request %s was closed without merging",
-	CardPRReplaced:      "Pull Request %[1]s was closed without merging and replaced by %[2]s",
-	CardPRModified:      "Pull Request %s differs from its original content",
-	CardPRNotCreated:    "Pull Request not created: %s",
-	CardPRWontCreate:    "Pull Request will not be created: %s",
-	CardPRUnconfirmed:   "Pull Request creation is unconfirmed: %s",
+	CardPR:                "Pull Request %s",
+	CardPRMergedRunning:   "Pull Request %s is merged; the running image has not been updated",
+	CardPRMergedRebuild:   "Pull Request %s is merged; waiting for the image to be rebuilt",
+	CardRemovalPR:         "removal proposed in Pull Request %s",
+	CardRemovalRecheck:    "Pull Request %s, which removes it, needs another look",
+	CardRemovalMergedWait: "removal merged in Pull Request %s; waiting for the image to be rebuilt",
+	CardRemovalMismatch:   "removal merged in Pull Request %s, but the rebuilt image does not match it",
+	CardPRClosed:          "Pull Request %s was closed without merging",
+	CardPRReplaced:        "Pull Request %[1]s was closed without merging and replaced by %[2]s",
+	CardPRModified:        "Pull Request %s differs from its original content",
+	CardPRNotCreated:      "Pull Request not created: %s",
+	CardPRWontCreate:      "Pull Request will not be created: %s",
+	CardPRUnconfirmed:     "Pull Request creation is unconfirmed: %s",
 
 	CardGlobalBundledVersion: "bundled with %[1]s %[2]s (%[3]s); updating %[4]s will not fix it",
 	CardGlobalBundled:        "bundled with %[1]s (%[2]s); updating %[3]s will not fix it",
@@ -1175,6 +1203,24 @@ var enMessages = messages{
 	PlanRebuildOwner:             "%[1]s %[2]s (%[3]d packages with what it bundles)",
 	PlanRebuildOwnerPart:         "%[2]d packages bundled with %[1]s",
 	PlanBaseNotDeployed:          "PR %[1]s (base image %[2]s %[3]s → %[4]s) is merged, but the running image is still built from %[3]s",
+	PlanLblRemoval:               "Removal",
+	PlanLblRemovalCandidate:      "Removal candidate",
+	PlanLblRecheck:               "Needs another look",
+	PlanRemovalValue:             "%[1]d unobserved package(s), apk del %[2]s",
+	PlanSegRemoval:               "%d removal candidate(s)",
+	PlanRemovalFindings:          "%d finding(s) expected to go",
+	PlanRemovalRecheck:           "PR %[1]s: %[2]s",
+	PlanRemovalInUse:             "a container was seen to use %s",
+	PlanRemovalBroken:            "it would not be proposed now: %s",
+	PlanRemovalDiffers:           "worked out again, the removal differs",
+	PlanRemovalNoted:             "an earlier check left a comment on it",
+	PlanRemovalMergedWait:        "PR %s (package removal) is merged, but the running image was not rebuilt since",
+	PlanRemovalMismatch:          "PR %s (package removal) is merged, but the rebuilt image does not match it",
+	PlanRemovalMergedUnknown:     "PR %s (package removal) is merged; whether the running images were rebuilt with it could not be checked",
+	PlanRemovalLeft:              "still present: %s",
+	PlanRemovalMissing:           "missing: %s",
+	PlanRemovalNotProposed:       "Build stages with no package removal proposed: %s",
+	PlanRemovalReasonCount:       "%[1]s ×%[2]d",
 	PlanBaseLayersMismatch:       "the running image was not built from %s, which the FROM names (the image was not rebuilt after the Dockerfile changed, or the tag was moved after the build)",
 	PlanRebuildRuntime:           "%[2]s in the current %[1]s is %[3]s; if the rebuild takes over this version, %[5]d of the %[6]d findings of the detected %[2]s %[4]s are expected to disappear (the rebuilt image is not checked)",
 	PlanRuntimeEOL:               "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating",
@@ -1522,15 +1568,19 @@ var jaMessages = messages{
 	CardLangSeveral:          "同じ版が別の installed.json にもあり、%s の更新でどの写しが直るかは分からない",
 	CardLangUnconfirmed:      "%s の更新内容を確認できない",
 
-	CardPR:              "Pull Request %s",
-	CardPRMergedRunning: "Pull Request %s はマージ済み、稼働中のイメージは未更新",
-	CardPRMergedRebuild: "Pull Request %s はマージ済み、イメージの再ビルド待ち",
-	CardPRClosed:        "Pull Request %s は未マージでクローズ",
-	CardPRReplaced:      "Pull Request %[1]s は未マージでクローズ、%[2]s に置き換え",
-	CardPRModified:      "Pull Request %s の内容は作成時と異なる",
-	CardPRNotCreated:    "Pull Request は未作成: %s",
-	CardPRWontCreate:    "Pull Request は作成しない: %s",
-	CardPRUnconfirmed:   "Pull Request の作成結果は未確認: %s",
+	CardPR:                "Pull Request %s",
+	CardPRMergedRunning:   "Pull Request %s はマージ済み、稼働中のイメージは未更新",
+	CardPRMergedRebuild:   "Pull Request %s はマージ済み、イメージの再ビルド待ち",
+	CardRemovalPR:         "Pull Request %s で削除を提案",
+	CardRemovalRecheck:    "削除を提案した Pull Request %s は確かめ直しが必要",
+	CardRemovalMergedWait: "Pull Request %s で削除をマージ済み、イメージの再ビルド待ち",
+	CardRemovalMismatch:   "Pull Request %s で削除をマージ済みだが、再ビルド後のイメージと合わない",
+	CardPRClosed:          "Pull Request %s は未マージでクローズ",
+	CardPRReplaced:        "Pull Request %[1]s は未マージでクローズ、%[2]s に置き換え",
+	CardPRModified:        "Pull Request %s の内容は作成時と異なる",
+	CardPRNotCreated:      "Pull Request は未作成: %s",
+	CardPRWontCreate:      "Pull Request は作成しない: %s",
+	CardPRUnconfirmed:     "Pull Request の作成結果は未確認: %s",
 
 	CardGlobalBundledVersion: "%[1]s %[2]s の同梱物（%[3]s）で、%[4]s の更新では直らない",
 	CardGlobalBundled:        "%[1]s の同梱物（%[2]s）で、%[3]s の更新では直らない",
@@ -1713,6 +1763,24 @@ var jaMessages = messages{
 	PlanRebuildOwner:             "%[1]s %[2]s(同梱を含め%[3]dパッケージ)",
 	PlanRebuildOwnerPart:         "%[1]s に同梱の%[2]dパッケージ",
 	PlanBaseNotDeployed:          "PR %[1]s（ベースイメージ %[2]s %[3]s → %[4]s）はマージ済みだが、稼働中のイメージはまだ %[3]s から作られている",
+	PlanLblRemoval:               "削除",
+	PlanLblRemovalCandidate:      "削除候補",
+	PlanLblRecheck:               "要確認",
+	PlanRemovalValue:             "使用を観測していないパッケージ%[1]d個、apk del %[2]s",
+	PlanSegRemoval:               "削除候補 %d件",
+	PlanRemovalFindings:          "所見%d件が消える見込み",
+	PlanRemovalRecheck:           "PR %[1]s: %[2]s",
+	PlanRemovalInUse:             "コンテナで %s の使用を観測",
+	PlanRemovalBroken:            "今なら提案しない: %s",
+	PlanRemovalDiffers:           "求め直した削除の内容が違う",
+	PlanRemovalNoted:             "以前の確かめ直しでコメントを付けた",
+	PlanRemovalMergedWait:        "PR %s（パッケージの削除）はマージ済みだが、稼働中のイメージは再ビルドされていない",
+	PlanRemovalMismatch:          "PR %s（パッケージの削除）はマージ済みだが、再ビルド後のイメージと合わない",
+	PlanRemovalMergedUnknown:     "PR %s（パッケージの削除）はマージ済みだが、稼働中のイメージへの反映を確認できない",
+	PlanRemovalLeft:              "残っている: %s",
+	PlanRemovalMissing:           "ない: %s",
+	PlanRemovalNotProposed:       "パッケージの削除を提案しなかったビルドステージ: %s",
+	PlanRemovalReasonCount:       "%[1]s（%[2]d件）",
 	PlanBaseLayersMismatch:       "稼働中のイメージが FROM の %s から作られていない（Dockerfile を変えた後にイメージを作り直していないか、タグの中身が作成後に差し替わった）",
 	PlanRebuildRuntime:           "現在の %[1]s の %[2]s は %[3]s。この版を引き継げば、検出中の %[2]s %[4]s の %[6]d 件のうち %[5]d 件は出なくなる見込み(再ビルド後のイメージは未確認)",
 	PlanRuntimeEOL:               "%[1]s は %[2]s にサポート終了。実行環境を上げてから更新してください",

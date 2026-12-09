@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -125,6 +126,20 @@ func (w *dockerWork) build() (*docker.WorkSet, error) {
 		}
 		if err != nil {
 			return nil, errors.New("the work container client for " + rid + " could not be set up: " + err.Error())
+		}
+	}
+	// The alpine rows run the apk simulation. The runtime ids of the update
+	// stage may or may not name them; the ones it does not name are added here.
+	for _, r := range worker.Runtimes() {
+		if r.Kind != worker.KindApk || !r.HasImage() || slices.Contains(set.Keys(), r.ID) {
+			continue
+		}
+		wc, err := newDockerWorkClient(w.cfg, r, w.platform, w.instance, w.pruner, w.log)
+		if err == nil {
+			err = set.Add(r.ID, wc)
+		}
+		if err != nil {
+			return nil, errors.New("the work container client for " + r.ID + " could not be set up: " + err.Error())
 		}
 	}
 	set.SetFactory(func(key string) (*docker.WorkClient, error) {

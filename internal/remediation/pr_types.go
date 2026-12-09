@@ -360,9 +360,21 @@ type PRRecord struct {
 	Lang *LangRecord `json:"lang,omitempty"`
 	// Language is what the pull request changes, for display; a record
 	// rebuilt from a marker has none.
-	Language  *PRLanguage `json:"language,omitempty"`
-	CreatedAt time.Time   `json:"created_at"`
-	UpdatedAt time.Time   `json:"updated_at"`
+	Language *PRLanguage `json:"language,omitempty"`
+	// Removal identifies a removal of packages; the other kinds have none.
+	Removal *RemovalRecord `json:"removal,omitempty"`
+	// RemovalNotes are the fingerprints of the comments this tool left on the
+	// pull request of a removal after checking it again, so that the same
+	// finding is said once.
+	RemovalNotes []string `json:"removal_notes,omitempty"`
+	// RemovalNotePending is the comment of a check whose outcome is unknown;
+	// the next cycle looks for it before anything else is said.
+	RemovalNotePending *RemovalNotePending `json:"removal_note_pending,omitempty"`
+	// RemovalSettled marks a merged removal that every image that ran was
+	// found built with; it is not checked again.
+	RemovalSettled bool      `json:"removal_settled,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // AttemptRecord is the recovery data of one attempt to open a pull request:
@@ -403,11 +415,13 @@ type AttemptRecord struct {
 	// Changes are the files of the commit when it holds more than the one
 	// file Path, Mode and NewBlobSHA describe (a language update); Lang is
 	// what identifies a language update.
-	Changes   []FileChange `json:"changes,omitempty"`
-	Lang      *LangRecord  `json:"lang,omitempty"`
-	Language  *PRLanguage  `json:"language,omitempty"`
-	CreatedAt time.Time    `json:"created_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	Changes  []FileChange `json:"changes,omitempty"`
+	Lang     *LangRecord  `json:"lang,omitempty"`
+	Language *PRLanguage  `json:"language,omitempty"`
+	// Removal identifies a removal of packages.
+	Removal   *RemovalRecord `json:"removal,omitempty"`
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 }
 
 // fileChanges are the files the attempt's commit changes.
@@ -548,6 +562,13 @@ type PRUnit struct {
 	// directory and Services the services of Workloads.
 	ItemKey  string      `json:"item_key,omitempty"`
 	Language *PRLanguage `json:"language,omitempty"`
+	// Removal is set by a removal of packages ("package_removal"): ItemKey is
+	// then the plan's removal item, Path the Dockerfile, Locations the build
+	// stage and Services the services of Workloads.
+	Removal *RemovalRecord `json:"removal,omitempty"`
+	// Recheck says a check of the open pull request found something a person
+	// has to look at; this tool left a comment on it.
+	Recheck bool `json:"recheck,omitempty"`
 }
 
 // PRLanguage describes what a language update changes, for display.
@@ -619,6 +640,10 @@ type PRStageResult struct {
 	// Items say, for each pr_candidate item and workload running its image,
 	// which units the item is part of or why it has none.
 	Items []PRItemResult `json:"items,omitempty"`
+	// RemovalChecks are the checks of the pull requests of removals as the
+	// stage left them, by the key of the removal item: with what the records
+	// add to the plan's own check, and whether a comment says it.
+	RemovalChecks map[string][]RemovalCheck `json:"removal_checks,omitempty"`
 }
 
 // Attach copies the stage result into the plan.
@@ -627,5 +652,10 @@ func (r PRStageResult) Attach(p *Plan) {
 	p.PROperations = r.Operations
 	p.PRProblems = r.Problems
 	p.PRItems = r.Items
+	for i := range p.RemovalItems {
+		if checks, ok := r.RemovalChecks[p.RemovalItems[i].Key]; ok {
+			p.RemovalItems[i].Checks = checks
+		}
+	}
 	markUndeployed(p, r.Undeployed)
 }

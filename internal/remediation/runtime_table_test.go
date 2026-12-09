@@ -73,6 +73,8 @@ func checkDefaultManagers(t *testing.T) {
 			// The go command, gradle, cargo and Composer come with the image.
 		case worker.KindRuby:
 			// Bundler is the release that wrote Gemfile.lock, so it has no default.
+		case worker.KindApk:
+			// The image is run for its apk alone.
 		default:
 			t.Errorf("%s is of the kind %q, which has no managers listed here", r.ID, r.Kind)
 		}
@@ -164,17 +166,24 @@ func TestDefaultRuntimeIDsLeaveOutTheGradleRows(t *testing.T) {
 	}
 	ids := DefaultRuntimeIDs()
 	for _, id := range ids {
-		if r, ok := worker.LookupRuntime(id); !ok || !r.HasImage() || r.Kind == worker.KindGradle {
+		if r, ok := worker.LookupRuntime(id); !ok || !r.HasImage() || r.Kind == worker.KindGradle || r.Kind == worker.KindApk {
 			t.Errorf("%s is among the runtimes with a client", id)
 		}
 	}
-	withImage := 0
+	// The alpine rows run apk alone; no update runs in them.
+	withImage, apk := 0, 0
 	for _, r := range worker.Runtimes() {
 		if r.HasImage() {
 			withImage++
+			if r.Kind == worker.KindApk {
+				apk++
+			}
 		}
 	}
-	if len(ids) != withImage-gradle {
-		t.Errorf("%d ids, want %d", len(ids), withImage-gradle)
+	if apk == 0 {
+		t.Fatal("the table has no alpine row")
+	}
+	if len(ids) != withImage-gradle-apk {
+		t.Errorf("%d ids, want %d", len(ids), withImage-gradle-apk)
 	}
 }

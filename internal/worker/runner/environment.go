@@ -149,6 +149,14 @@ func (c *Config) prepareEnvironment(job *worker.Job) error {
 		}
 		return nil
 	}
+	if spec.Kind == worker.KindApk {
+		// apk is run by its absolute path; the version it reports is read when
+		// the job runs.
+		if err := c.checkApk(spec); err != nil {
+			return &environmentError{err}
+		}
+		return nil
+	}
 	if spec.Kind == worker.KindComposer {
 		// php and the Composer file are run by their absolute paths; there is
 		// nothing to link into the directory of the tools. The directories

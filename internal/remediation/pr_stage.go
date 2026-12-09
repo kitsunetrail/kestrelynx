@@ -199,6 +199,14 @@ type prRun struct {
 	// kubeMappings are the cycle's Kubernetes manifest mappings, all of them:
 	// an edit of a file is checked against every mapping of the file.
 	kubeMappings []KubernetesMapping
+	// rmChecks are the outcomes of the plan's checks of the pull requests of
+	// removals, and rmTargets the target keys of the build stages that have a
+	// removal item this cycle.
+	rmChecks  map[rmCheckKey]RemovalCheckOutcome
+	rmTargets map[string]bool
+	// undeployed are the merged base image updates the running images were
+	// not rebuilt since, by the key of the Dockerfile item.
+	undeployed map[string]BaseUpdateMerged
 }
 
 func (r *prRun) now() time.Time { return r.s.cfg.Now().UTC() }
@@ -434,6 +442,9 @@ func (s *PRStage) Run(ctx context.Context, in PRStageInput) PRStageResult {
 	units = append(units, buildKustomizeUnits(in.Plan, in.Containers, in.Kustomize, in.HelmValues, in.Management)...)
 	units = append(units, buildDockerfileUnits(in.Plan)...)
 	units = append(units, buildLanguageUnits(in.Plan)...)
+	// The removals come last: within the limits of a cycle the updates of
+	// the other kinds are proposed first.
+	units = append(units, buildRemovalUnits(in.Plan)...)
 	addRepo := func(name string) {
 		k := strings.ToLower(name)
 		if r.byKey[k] == nil {
@@ -505,21 +516,43 @@ func (s *PRStage) Run(ctx context.Context, in PRStageInput) PRStageResult {
 	}
 
 	r.kubeMappings = in.Kubernetes
-	views := make([]PRUnit, len(units))
-	for i, u := range units {
-		views[i] = r.processUnit(in.Plan, u)
-	}
-	r.resumeReplacements()
-	res := r.finish(units, views)
-	res.Items = items
+	// The records of merged pull requests are as the reconciliation left
+	// them; nothing below merges one.
 	confirmed := map[string]int64{}
 	for _, rs := range r.repos {
 		if rs.ok {
 			confirmed[strings.ToLower(rs.name)] = rs.info.ID
 		}
 	}
-	if found := undeployedBaseUpdates(in.Plan, r.file.PRs, confirmed); len(found) > 0 {
-		res.Undeployed = found
+	r.undeployed = undeployedBaseUpdates(in.Plan, r.file.PRs, confirmed)
+	r.loadRemovalChecks(in.Plan)
+	// The removals of packages are worked on after everything of the other
+	// kinds, their replacements included: a write of a removal whose outcome
+	// is unknown ends the writes of the cycle, and must not keep the other
+	// kinds from what they would have done without it.
+	views := make([]PRUnit, len(units))
+	for i, u := range units {
+		if u.rm == nil {
+			views[i] = r.processUnit(in.Plan, u)
+		}
+	}
+	r.resumeReplacements(false)
+	for i, u := range units {
+		if u.rm != nil {
+			views[i] = r.processUnit(in.Plan, u)
+		}
+	}
+	// What a check found is said before an older pull request of a removal
+	// is closed in favour of a newer one.
+	r.settleRemovalNotes()
+	r.noteRemovalChecks(in.Plan)
+	r.resumeReplacements(true)
+	checks := r.finalRemovalChecks(in.Plan)
+	res := r.finish(units, views)
+	res.Items = items
+	res.RemovalChecks = checks
+	if len(r.undeployed) > 0 {
+		res.Undeployed = r.undeployed
 	}
 	return res
 }
@@ -558,10 +591,21 @@ func (r *prRun) finish(units []*composeUnit, views []PRUnit) PRStageResult {
 			continue
 		}
 		v.Number, v.URL, v.State, v.UserModified = rec.Number, rec.URL, rec.State, rec.UserModified
+		// The pull request of a removal is read again before a check is said
+		// on it; one found merged or closed then is no longer an open one.
+		if v.Kind == prKindRemoval && (v.Status == PRStatusOpen || v.Status == PRStatusCreated) {
+			switch rec.State {
+			case PRStateMerged:
+				v.Status, v.Detail = PRStatusMerged, "merged; deployment of the merge is not confirmed"
+			case PRStateClosed, PRStateReplaced:
+				v.Status, v.Detail = PRStatusSuppressed, fmt.Sprintf("pull request #%d was %s; this update is not proposed again", rec.Number, rec.State)
+			}
+		}
 		v.AttemptKey = rec.AttemptKey
 		v.FixTargets = rec.FixTargets
 		v.ReplacedBy = rec.ReplacedBy
 		v.Replacing = append([]Replacement(nil), rec.Replacing...)
+		v.Recheck = rec.State == PRStateOpen && len(rec.RemovalNotes) > 0
 		v.Replaced = nil
 		for _, rp := range rec.Replacing {
 			if rp.State == ReplacementDone {
@@ -604,6 +648,10 @@ func unitView(u *composeUnit) PRUnit {
 	}
 	if u.lang != nil {
 		v.Kind, v.ItemKey, v.Language = prKindLanguage, u.lang.item.Key, u.lang.view
+	}
+	if u.rm != nil {
+		rec := u.rm.record
+		v.Kind, v.ItemKey, v.Removal = prKindRemoval, u.rm.item.Key, &rec
 	}
 	if u.candidate != nil {
 		v.CandidateTag, v.CandidateDigest = u.candidate.Tag, u.candidate.TopDigest
@@ -778,6 +826,8 @@ func (r *prRun) processUnit(plan Plan, u *composeUnit) PRUnit {
 		v.Language = languageViewOfTied(*u.lang.item, rec)
 	} else if u.lang != nil {
 		c.updateKey = u.lang.record.updateKey(c.targetKey)
+	} else if u.rm != nil {
+		c.updateKey = u.rm.record.updateKey(c.targetKey)
 	} else if u.kube != nil {
 		c.updateKey = KubernetesUpdateKey(c.targetKey, u.current, u.candidate.Tag, u.candidate.TopDigest, u.workloads)
 	} else {
@@ -817,6 +867,9 @@ func (r *prRun) processUnit(plan Plan, u *composeUnit) PRUnit {
 	if u.lang != nil && !r.languageNotInOpenPR(c) {
 		return v
 	}
+	if u.rm != nil && !r.removalMayOpen(c) {
+		return v
+	}
 	if r.newPRs >= r.s.cfg.Limits.NewPRsPerCycle {
 		c.set(PRStatusDeferred, ReasonPRLimit, fmt.Sprintf("%d pull requests were opened this cycle (limit %d)", r.newPRs, r.s.cfg.Limits.NewPRsPerCycle))
 		return v
@@ -825,7 +878,7 @@ func (r *prRun) processUnit(plan Plan, u *composeUnit) PRUnit {
 		c.set(PRStatusDeferred, ReasonOpenPRLimit, fmt.Sprintf("%d pull requests are open (limit %d)", n, r.s.cfg.Limits.OpenPRs))
 		return v
 	}
-	if u.lang != nil {
+	if u.lang != nil || u.rm != nil {
 		r.createPull(c, "")
 		return v
 	}
@@ -865,7 +918,7 @@ func (r *prRun) createPull(c *unitCtx, imageRepo string) {
 			return
 		}
 	} else {
-		if u.df != nil && !r.dockerfileSourceUnchanged(c, base) {
+		if (u.df != nil || u.rm != nil) && !r.dockerfileSourceUnchanged(c, base) {
 			return
 		}
 		if u.kube != nil && !r.noImageUpdaterFile(c, base) {
@@ -875,7 +928,7 @@ func (r *prRun) createPull(c *unitCtx, imageRepo string) {
 		if err != nil {
 			var nr *github.NotRegularFileError
 			notFound, unusable, what := ReasonComposeFileNotFound, ReasonComposeFileUnusable, "read the Compose file"
-			if u.df != nil {
+			if u.df != nil || u.rm != nil {
 				notFound, unusable, what = ReasonDockerfileFileNotFound, ReasonDockerfileFileUnusable, "read the Dockerfile"
 			}
 			if u.kube != nil {
@@ -914,6 +967,8 @@ func (r *prRun) createPull(c *unitCtx, imageRepo string) {
 	switch {
 	case u.lang != nil:
 		branch, err = LanguageBranchName(u.services, string(u.lang.manager), attemptKey)
+	case u.rm != nil:
+		branch, err = RemovalBranchName(u.services, attemptKey)
 	case u.df != nil:
 		branch, err = DockerfileBranchName(u.services, u.candidate.Tag, attemptKey)
 	case u.kube != nil && u.kube.kustomize != nil && u.kube.kustomize.route == routeHelmValues:
@@ -1010,6 +1065,10 @@ func (r *prRun) createPull(c *unitCtx, imageRepo string) {
 		if u.lang != nil {
 			fresh.Changes, fresh.Lang, fresh.Language = changes, u.lang.record, u.lang.view
 		}
+		if u.rm != nil {
+			rec := u.rm.record
+			fresh.Removal = &rec
+		}
 		if a == nil {
 			r.file.Attempts = append(r.file.Attempts, fresh)
 		} else {
@@ -1021,6 +1080,12 @@ func (r *prRun) createPull(c *unitCtx, imageRepo string) {
 		}
 	} else {
 		a.Evidence, a.FixTargets = u.evidence(c.plan), u.fixTargets()
+		if u.rm != nil {
+			// The names are the attempt's; what they purge and the images
+			// that was confirmed on are this cycle's.
+			rec := u.rm.record
+			a.Removal = &rec
+		}
 	}
 	r.openPull(c, a, imageRepo, change)
 }
@@ -1036,7 +1101,15 @@ const maxMarkerWithLayers = 20000
 // platform may have changed since the comparison, so nothing is edited and the
 // next cycle plans again. ok is false after the unit's status was set.
 func (r *prRun) dockerfileSourceUnchanged(c *unitCtx, base string) bool {
-	df := c.u.df
+	var df struct {
+		commit string
+		files  []SourceFile
+	}
+	if c.u.rm != nil {
+		df.commit, df.files = c.u.rm.commit, c.u.rm.files
+	} else {
+		df.commit, df.files = c.u.df.commit, c.u.df.files
+	}
 	moved := df.commit != "" && df.commit != base
 	for _, f := range df.files {
 		repo, sha := c.rs.name, base
@@ -1077,12 +1150,16 @@ type prChange struct {
 	dockerfile DockerfileChange
 	kustomize  KustomizeChange
 	helm       HelmValuesChange
+	removal    DockerfileRemovalEdit
 }
 
 // editSource edits the file the unit proposes a change to. ok is false after
 // the unit's status was set.
 func (r *prRun) editSource(c *unitCtx, content []byte) ([]byte, prChange, bool) {
 	u := c.u
+	if u.rm != nil {
+		return r.editRemovalSource(c, content)
+	}
 	if u.kube != nil && u.kube.kustomize != nil && u.kube.kustomize.route == routeHelmValues {
 		edit, prob := EditHelmValuesTag(HelmValuesEditRequest{
 			Content: content, Key: u.kube.kustomize.item, Current: u.current, Declared: u.kube.declared, NewTag: u.candidate.Tag,
@@ -1234,6 +1311,8 @@ func (r *prRun) buildCommit(c *unitCtx, a *AttemptRecord, baseTree string, conte
 	switch {
 	case c.u.lang != nil:
 		title = c.u.lang.title
+	case kindOf(a.Kind) == prKindRemoval && a.Removal != nil:
+		title = removalUnitTitle(len(a.Removal.Removed), a.Path)
 	case kindOf(a.Kind) == prKindDockerfile:
 		title = dockerfileUnitTitle(repoOfRef(a.CurrentRef), a.CandidateTag, a.Path)
 	default:
@@ -1332,7 +1411,7 @@ func (r *prRun) openPull(c *unitCtx, a *AttemptRecord, imageRepo string, change 
 	// exists: one in another repository can change between the edit and the
 	// pull request. Nothing is opened then; the branch stays and the attempt
 	// is settled by the next cycle's reconciliation.
-	if c.u.df != nil && !r.dockerfileSourceUnchanged(c, base) {
+	if (c.u.df != nil || c.u.rm != nil) && !r.dockerfileSourceUnchanged(c, base) {
 		return
 	}
 	sha, found, err := gh.Ref(r.ctx, rs.name, a.Branch)
@@ -1365,7 +1444,7 @@ func (r *prRun) openPull(c *unitCtx, a *AttemptRecord, imageRepo string, change 
 		c.set(PRStatusWriteBlocked, ReasonAttemptUnsettled, a.Detail)
 		return
 	}
-	if c.u.lang == nil && !r.recheckCandidate(c, imageRepo, ImageState{Tag: a.CandidateTag, TopDigest: a.CandidateDigest, Platform: c.u.candidate.Platform}) {
+	if c.u.lang == nil && c.u.rm == nil && !r.recheckCandidate(c, imageRepo, ImageState{Tag: a.CandidateTag, TopDigest: a.CandidateDigest, Platform: c.u.candidate.Platform}) {
 		return
 	}
 
@@ -1375,7 +1454,7 @@ func (r *prRun) openPull(c *unitCtx, a *AttemptRecord, imageRepo string, change 
 		BaseSHA: a.BaseSHA, HeadSHA: a.CommitSHA, InputBlobSHA: a.InputSHA,
 		Changes:   a.fileChanges(),
 		TargetKey: a.TargetKey, UpdateKey: a.UpdateKey, AttemptKey: a.AttemptKey, FixTargets: a.FixTargets, Lang: a.Lang,
-		Affected: a.Affected,
+		Affected: a.Affected, Removal: a.Removal,
 	}
 	if marker.FixTargets == nil {
 		marker.FixTargets = []FixTarget{}
@@ -1405,6 +1484,14 @@ func (r *prRun) openPull(c *unitCtx, a *AttemptRecord, imageRepo string, change 
 			UpdateKey: a.UpdateKey, AttemptKey: a.AttemptKey, Marker: encodeMarker(marker), Language: r.s.cfg.Language,
 		})
 		title = c.u.lang.title
+	} else if c.u.rm != nil {
+		body, err = buildRemovalPRBody(removalBodyInput{
+			Repo: rs.name, BaseBranch: a.BaseBranch, BaseSHA: a.BaseSHA, Path: a.Path, Workloads: c.u.workloads,
+			Management: ManagementOf(c.plan, c.u.workloads), Item: c.u.rm.item, Change: change.removal,
+			BaseMoved: removalBaseMoved(c.plan, c.u.rm.item), CheckedAt: c.plan.GeneratedAt,
+			UpdateKey: a.UpdateKey, AttemptKey: a.AttemptKey, Marker: encodeMarker(marker), Language: r.s.cfg.Language,
+		})
+		title = removalUnitTitle(len(c.u.rm.record.Removed), a.Path)
 	} else if c.u.kube != nil && c.u.kube.kustomize != nil {
 		body, err = buildKustomizePRBody(kustomizeBodyInput{
 			Repo: rs.name, BaseBranch: a.BaseBranch, BaseSHA: a.BaseSHA, Path: a.Path, Image: c.u.kube.kustomize.item,
@@ -1508,7 +1595,7 @@ func (r *prRun) recordFromAttempt(a *AttemptRecord, pr github.PullRequest) PRRec
 		Branch: a.Branch, Number: pr.Number, URL: pr.HTMLURL, BaseBranch: a.BaseBranch, BaseSHA: a.BaseSHA, HeadSHA: a.CommitSHA,
 		Path: a.Path, Locations: a.Locations, State: pullState(pr), FixTargets: a.FixTargets, Services: a.Services,
 		CurrentRef: a.CurrentRef, CandidateTag: a.CandidateTag, CandidateDigest: a.CandidateDigest,
-		Evidence: a.Evidence, Lang: a.Lang, Language: a.Language, Affected: a.Affected, CreatedAt: now, UpdatedAt: now,
+		Evidence: a.Evidence, Lang: a.Lang, Language: a.Language, Affected: a.Affected, Removal: a.Removal, CreatedAt: now, UpdatedAt: now,
 	}
 	return rec
 }

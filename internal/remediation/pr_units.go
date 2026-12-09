@@ -62,6 +62,9 @@ type composeUnit struct {
 	df   *dockerfileUnitData
 	lang *languageUnitData
 	kube *kubeUnitData
+	// rm is set for a removal of packages: path is the Dockerfile, locations
+	// hold the build stage, and current and candidate are empty.
+	rm *removalUnitData
 }
 
 // notAdoptedReason is the reason of a unit whose images are not all adopted
@@ -263,6 +266,9 @@ func (u *composeUnit) fixTargets() []FixTarget {
 	if u.lang != nil {
 		return u.lang.fixTargets
 	}
+	if u.rm != nil {
+		return u.rm.fixTargets
+	}
 	return u.perLocation(func(it *Item) map[verdictKey]bool {
 		res := resolvedPairs(it)
 		out := map[verdictKey]bool{}
@@ -361,9 +367,9 @@ func (u *composeUnit) evidence(plan Plan) *VerificationSummary {
 	if u.df != nil {
 		return u.df.evidence
 	}
-	if u.lang != nil {
-		// A language update has no comparison of images; its checks are in
-		// the plan item.
+	if u.lang != nil || u.rm != nil {
+		// A language update and a removal of packages have no comparison of
+		// images; their checks are in the plan item.
 		return nil
 	}
 	vs := &VerificationSummary{
@@ -472,6 +478,9 @@ func (u *composeUnit) kind() string {
 	}
 	if u.lang != nil {
 		return prKindLanguage
+	}
+	if u.rm != nil {
+		return prKindRemoval
 	}
 	return prKindCompose
 }

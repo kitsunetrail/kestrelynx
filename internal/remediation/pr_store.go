@@ -389,6 +389,9 @@ func (f *PRStoreFile) unsettledAttemptKeys() map[string]bool {
 				out[r.AttemptKey] = true
 			}
 		}
+		if r.RemovalNotePending != nil {
+			out[r.AttemptKey] = true
+		}
 	}
 	return out
 }

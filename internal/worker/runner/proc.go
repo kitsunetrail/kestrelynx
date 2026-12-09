@@ -101,6 +101,21 @@ func runExe(ctx context.Context, cfg *Config, m worker.Manager, exe string, argv
 		SysProcAttr: &syscall.SysProcAttr{Setpgid: true},
 		WaitDelay:   3 * time.Second,
 	}
+	res := runCmd(ctx, cmd)
+	res.stdout, res.stderr = stdout.String(), stderr.String()
+	if keep > 0 {
+		res.head = []byte(sanitize(string(head.buf)))
+	}
+	res.truncated = stdout.truncated || stderr.truncated
+	res.releaseAge = stderr.found
+	return res
+}
+
+// runCmd starts cmd, which has its own process group, and waits for it. When
+// ctx ends, or after the child exits, the whole group is killed. The result has
+// the exit code, whether the context ended first and the error of starting or
+// waiting for the program; the output is the caller's.
+func runCmd(ctx context.Context, cmd *exec.Cmd) procResult {
 	res := procResult{}
 	if err := cmd.Start(); err != nil {
 		res.exitCode = -1
@@ -126,12 +141,6 @@ func runExe(ctx context.Context, cfg *Config, m worker.Manager, exe string, argv
 	if waitErr != nil && !errors.As(waitErr, &exitErr) && !errors.Is(waitErr, exec.ErrWaitDelay) {
 		res.err = waitErr
 	}
-	res.stdout, res.stderr = stdout.String(), stderr.String()
-	if keep > 0 {
-		res.head = []byte(sanitize(string(head.buf)))
-	}
-	res.truncated = stdout.truncated || stderr.truncated
-	res.releaseAge = stderr.found
 	return res
 }
 

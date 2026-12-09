@@ -126,13 +126,21 @@ func Classify(p Package, fs Files) Class {
 	return ClassEmpty
 }
 
-// HoldsShell reports whether a package is the image's shell: it provides the
-// command sh or holds /bin/sh.
-func HoldsShell(p Package) bool {
+// ProvidesShell reports whether a package provides the command sh.
+func ProvidesShell(p Package) bool {
 	for _, e := range p.Provides {
 		if name, _, _, _ := constraintName(e); name == "cmd:sh" {
 			return true
 		}
+	}
+	return false
+}
+
+// HoldsShell reports whether a package is the image's shell: it provides the
+// command sh or holds /bin/sh.
+func HoldsShell(p Package) bool {
+	if ProvidesShell(p) {
+		return true
 	}
 	for _, f := range p.Files {
 		if f.Path == "bin/sh" {

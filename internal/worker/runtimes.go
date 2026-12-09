@@ -32,6 +32,10 @@ const (
 	// Composer the table follows. The row's version is the version of
 	// Composer, and the image carries the PHP that runs it.
 	KindComposer RuntimeKind = "composer"
+	// KindApk is the official alpine image, run only for its apk: one row for
+	// each series of apk-tools (2 and 3). The row's version is the version of
+	// Alpine, and the version of apk-tools is the series.
+	KindApk RuntimeKind = "apk"
 )
 
 // RuntimeSpec is one row of the runtime table.
@@ -40,10 +44,12 @@ type RuntimeSpec struct {
 	// "gradle9.8.2-jdk21", "rust1.100", "ruby3.4", "composer2").
 	ID   string      `json:"id"`
 	Kind RuntimeKind `json:"kind"`
-	// Series is the major version of Node.js, Gradle and Composer or the X.Y of
-	// Python, Go, Rust and Ruby.
+	// Series is the major version of Node.js, Gradle and Composer, the major
+	// version of the apk-tools of an Alpine image, or the X.Y of Python, Go, Rust
+	// and Ruby.
 	Series string `json:"series"`
-	// Version is the exact Node.js, Python, Go, Rust, Ruby, Gradle or Composer version of the pinned
+	// Version is the exact Node.js, Python, Go, Rust, Ruby, Gradle, Composer or
+	// Alpine version of the pinned
 	// image, and Pip the version of the pip it carries (Python only). Both are
 	// empty for a runtime that has no image.
 	Version string `json:"version,omitempty"`
@@ -188,7 +194,7 @@ type runtimeTableFile struct {
 // runtimeImages is the repository of the official image of each kind on Docker
 // Hub. A row that pins an image names exactly this one.
 var runtimeImages = map[RuntimeKind]string{
-	KindNode: "node", KindPython: "python", KindGolang: "golang", KindGradle: "gradle", KindRust: "rust", KindRuby: "ruby", KindComposer: "composer",
+	KindNode: "node", KindPython: "python", KindGolang: "golang", KindGradle: "gradle", KindRust: "rust", KindRuby: "ruby", KindComposer: "composer", KindApk: "alpine",
 }
 
 // imageCoverPaths are the paths of an official image that a work container may
@@ -328,7 +334,12 @@ func checkRuntimeRow(r RuntimeSpec) error {
 	if r.Image != runtimeImages[r.Kind] {
 		return fmt.Errorf("runtime %q: the image %q is not the official image of its kind", r.ID, r.Image)
 	}
-	if r.Kind != KindGradle && (!ValidSemver(r.Version) || !strings.HasPrefix(r.Version, r.Series+".")) {
+	if r.Kind == KindApk {
+		// The series is the one of apk-tools; the version is Alpine's.
+		if !ValidSemver(r.Version) || !strings.HasPrefix(r.Version, "3.") {
+			return fmt.Errorf("runtime %q: version %q is not an Alpine version", r.ID, r.Version)
+		}
+	} else if r.Kind != KindGradle && (!ValidSemver(r.Version) || !strings.HasPrefix(r.Version, r.Series+".")) {
 		return fmt.Errorf("runtime %q: version %q is not in the series %q", r.ID, r.Version, r.Series)
 	}
 	if r.Kind == KindPython && !ValidPythonVersion(r.Pip) {
@@ -367,15 +378,17 @@ func checkRuntimeRow(r RuntimeSpec) error {
 	if r.Kind == KindGradle && r.ExactTag != r.Tag {
 		return fmt.Errorf("runtime %q: the tag of a Gradle image names its exact version", r.ID)
 	}
-	if r.Kind == KindComposer && r.ExactTag != r.Version {
-		return fmt.Errorf("runtime %q: the exact tag of a Composer image is its version", r.ID)
+	if (r.Kind == KindComposer || r.Kind == KindApk) && r.ExactTag != r.Version {
+		return fmt.Errorf("runtime %q: the exact tag of a %s image is its version", r.ID, r.Kind)
 	}
 	return nil
 }
 
 // hasNoSupportDates reports whether the kind publishes no end of support: a
 // row of it has no support state, end of support or long-term support.
-func (r RuntimeSpec) hasNoSupportDates() bool { return r.Kind == KindGradle || r.Kind == KindComposer }
+func (r RuntimeSpec) hasNoSupportDates() bool {
+	return r.Kind == KindGradle || r.Kind == KindComposer || r.Kind == KindApk
+}
 
 // repeats reports whether a value is in the list more than once.
 func repeats(list []string) bool {
@@ -482,6 +495,8 @@ func (r RuntimeSpec) Interpreter() string {
 		return RubyExecutable
 	case KindComposer:
 		return ComposerPHPPath
+	case KindApk:
+		return ApkPath
 	}
 	return ""
 }
@@ -504,6 +519,8 @@ func (r RuntimeSpec) InterpreterName() string {
 		return "ruby"
 	case KindComposer:
 		return "php"
+	case KindApk:
+		return "apk"
 	}
 	return ""
 }
@@ -617,6 +634,8 @@ func (r RuntimeSpec) Label() string {
 		return "Ruby " + r.Series
 	case KindComposer:
 		return "Composer " + r.Series
+	case KindApk:
+		return "apk-tools " + r.Series
 	}
 	return string(r.Kind) + " " + r.Series
 }
@@ -647,6 +666,8 @@ func KindFor(m Manager) RuntimeKind {
 		return KindRuby
 	case ManagerComposer:
 		return KindComposer
+	case ManagerApk:
+		return KindApk
 	}
 	return ""
 }

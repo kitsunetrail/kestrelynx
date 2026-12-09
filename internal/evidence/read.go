@@ -45,6 +45,11 @@ var ErrInvalid = errors.New("evidence: invalid")
 // previous-value fallback.
 var errTornWrite = errors.New("evidence: torn write")
 
+// ErrTorn is what CheckFile and Decode return for bytes whose trailer does not
+// agree with the body before it: the file was read while it was being
+// written. Reading it again is worth it; nothing else about the bytes is.
+var ErrTorn = errTornWrite
+
 // Reader reads one Sensor's evidence file under a fixed contract: a fixed
 // filename opened by name only, a symlink or anything but a regular file
 // refused, and size/count/format limits enforced before any of the content
@@ -55,6 +60,9 @@ type Reader struct {
 	// torn-write failure. NewReader sets the production default (1s); the
 	// zero value skips the wait, which is what tests want.
 	RetryDelay time.Duration
+	// Schema is the format Read takes; a file in any other is invalid. The
+	// zero value takes Schema, the format of a Docker Sensor.
+	Schema int
 	// afterFirstRead, when set, runs synchronously right after the first
 	// readOnce and before RetryDelay's sleep. It exists only so a test can
 	// deterministically arrange what the retry will observe (e.g. fix or
@@ -101,7 +109,10 @@ func (r Reader) Read(now time.Time, prev *Snapshot) (Snapshot, error) {
 	if !errors.Is(retryErr, errTornWrite) {
 		return Snapshot{}, retryErr
 	}
-	if prev != nil && !IsStale(prev.Sensor.HeartbeatAt, now, prev.Sensor.IntervalSeconds) {
+	// A previous value stands in only when it is of the format this reader
+	// takes: one handed in from elsewhere is held to the same rule as the
+	// file.
+	if prev != nil && prev.Schema == r.schema() && !IsStale(prev.Sensor.HeartbeatAt, now, prev.Sensor.IntervalSeconds) {
 		return *prev, nil
 	}
 	return Snapshot{}, fmt.Errorf("%w: torn write persisted after retry (%v)", ErrInvalid, retryErr)
@@ -109,67 +120,122 @@ func (r Reader) Read(now time.Time, prev *Snapshot) (Snapshot, error) {
 
 // readOnce performs exactly one open-validate-parse pass.
 func (r Reader) readOnce(now time.Time) (Snapshot, error) {
-	dirFD, err := syscall.Open(r.Dir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	data, err := ReadFileBytes(r.Dir)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Decode(data, now, r.schema())
+}
+
+// schema is the format the reader takes.
+func (r Reader) schema() int {
+	if r.Schema == 0 {
+		return Schema
+	}
+	return r.Schema
+}
+
+// ReadFileBytes returns the bytes of the evidence file in dir as they are,
+// under the same contract every read of it follows: the fixed name alone is
+// opened, by a descriptor of the directory, a symlink or anything but a
+// regular file is refused, and no more than the size a file may have is read.
+// Nothing of the content is looked at.
+func ReadFileBytes(dir string) ([]byte, error) {
+	dirFD, err := syscall.Open(dir, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ENOENT) {
-			return Snapshot{}, ErrNotReporting
+			return nil, ErrNotReporting
 		}
-		return Snapshot{}, fmt.Errorf("%w: open evidence dir %s: %v", ErrInvalid, r.Dir, err)
+		return nil, fmt.Errorf("%w: open evidence dir %s: %v", ErrInvalid, dir, err)
 	}
 	defer syscall.Close(dirFD)
 
-	// O_NOFOLLOW rejects a symlink at FileName outright (ELOOP). O_NONBLOCK
-	// keeps a FIFO placed at that name from blocking the open call itself;
-	// the regular-file check just below is what actually rejects a FIFO,
-	// device or directory once the open has succeeded.
+	// O_NONBLOCK keeps an open of a FIFO planted under the name from
+	// hanging; the check below then refuses it.
 	fd, err := syscall.Openat(dirFD, FileName, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
 	if err != nil {
 		if errors.Is(err, syscall.ENOENT) {
-			return Snapshot{}, ErrNotReporting
+			return nil, ErrNotReporting
 		}
-		return Snapshot{}, fmt.Errorf("%w: open %s: %v", ErrInvalid, FileName, err)
+		return nil, fmt.Errorf("%w: open %s: %v", ErrInvalid, FileName, err)
 	}
-	f := os.NewFile(uintptr(fd), filepath.Join(r.Dir, FileName))
+	f := os.NewFile(uintptr(fd), filepath.Join(dir, FileName))
 	defer f.Close()
 
 	var st syscall.Stat_t
 	if err := syscall.Fstat(fd, &st); err != nil {
-		return Snapshot{}, fmt.Errorf("%w: stat %s: %v", ErrInvalid, FileName, err)
+		return nil, fmt.Errorf("%w: stat %s: %v", ErrInvalid, FileName, err)
 	}
 	if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
-		return Snapshot{}, fmt.Errorf("%w: %s is not a regular file", ErrInvalid, FileName)
+		return nil, fmt.Errorf("%w: %s is not a regular file", ErrInvalid, FileName)
 	}
 	if st.Size > maxFileBytes {
-		return Snapshot{}, fmt.Errorf("%w: %s is %d bytes, over the %d limit", ErrInvalid, FileName, st.Size, maxFileBytes)
+		return nil, fmt.Errorf("%w: %s is %d bytes, over the %d limit", ErrInvalid, FileName, st.Size, maxFileBytes)
 	}
 
-	// The size cap is enforced again while reading (not just via the Fstat
-	// above) in case the underlying file grows between the two calls.
 	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
 	if err != nil {
-		return Snapshot{}, fmt.Errorf("%w: read %s: %v", ErrInvalid, FileName, err)
+		return nil, fmt.Errorf("%w: read %s: %v", ErrInvalid, FileName, err)
 	}
 	if len(data) > maxFileBytes {
-		return Snapshot{}, fmt.Errorf("%w: %s exceeds the %d byte limit while reading", ErrInvalid, FileName, maxFileBytes)
+		return nil, fmt.Errorf("%w: %s exceeds the %d byte limit while reading", ErrInvalid, FileName, maxFileBytes)
 	}
+	return data, nil
+}
 
+// MaxFileBytes is the most bytes an evidence file may have. Whatever carries
+// one (a file read, a response) stops reading past it.
+const MaxFileBytes = maxFileBytes
+
+// CheckFile says whether data is a whole evidence file: a body followed by a
+// trailer that states the body's length and checksum. ErrTorn is a file read
+// mid-write; any other error is ErrInvalid. The body itself is not parsed.
+func CheckFile(data []byte) error {
+	if len(data) > maxFileBytes {
+		return fmt.Errorf("%w: %d bytes, over the %d limit", ErrInvalid, len(data), maxFileBytes)
+	}
+	_, err := verifyTrailer(data)
+	return err
+}
+
+// Decode turns the bytes of an evidence file into its validated snapshot, the
+// way Read does for the file of a directory. schema is the format the caller
+// takes: a file in another format is invalid, as a malformed one is.
+func Decode(data []byte, now time.Time, schema int) (Snapshot, error) {
+	if len(data) > maxFileBytes {
+		return Snapshot{}, fmt.Errorf("%w: %d bytes, over the %d limit", ErrInvalid, len(data), maxFileBytes)
+	}
 	body, err := verifyTrailer(data)
 	if err != nil {
 		return Snapshot{}, err
 	}
-
-	// json.Unmarshal silently replaces an invalid UTF-8 byte inside a JSON
-	// string with U+FFFD rather than erroring — including one the Sensor's
-	// own Go JSON encoder produced from a string it read with invalid bytes
-	// in it, since Go sanitizes on the way out the same way it does on the
-	// way in. That replacement character is what validateSnapshot's string
-	// checks reject afterward (see validString), which is what turns a bad
-	// byte in one path or version into that one record being dropped and its
-	// generation marked incomplete, rather than every record needing to be
-	// checked here against the raw bytes before trusting any of it as text.
-	var snap Snapshot
-	if err := json.Unmarshal(body, &snap); err != nil {
+	// The format is read first, by itself: it decides how the rest is read.
+	var head struct {
+		Schema int `json:"schema"`
+	}
+	if err := json.Unmarshal(body, &head); err != nil {
 		return Snapshot{}, fmt.Errorf("%w: parse %s: %v", ErrInvalid, FileName, err)
+	}
+	if head.Schema != schema {
+		return Snapshot{}, fmt.Errorf("%w: schema %d where %d is read", ErrInvalid, head.Schema, schema)
+	}
+	var snap Snapshot
+	if schema == SchemaKubernetes {
+		// A file fetched from a node is the node's to shape. How much
+		// memory reading it takes is settled before it is read into
+		// anything: the number of values it holds, not only its size.
+		if err := checkShape(body); err != nil {
+			return Snapshot{}, err
+		}
+		if err := json.Unmarshal(body, &snap); err != nil {
+			return Snapshot{}, fmt.Errorf("%w: parse %s: %v", ErrInvalid, FileName, err)
+		}
+	} else {
+		var legacy dockerSnapshot
+		if err := json.Unmarshal(body, &legacy); err != nil {
+			return Snapshot{}, fmt.Errorf("%w: parse %s: %v", ErrInvalid, FileName, err)
+		}
+		snap = legacy.snapshot()
 	}
 	if err := validateSnapshot(&snap, now); err != nil {
 		return Snapshot{}, err
@@ -187,11 +253,16 @@ func verifyTrailer(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: no trailer found in %s", ErrInvalid, FileName)
 	}
 	body := data[:idx]
-	line := string(bytes.TrimSuffix(data[idx+1:], []byte("\n")))
-
-	length, sum, err := parseTrailerLine(line)
+	rest := bytes.TrimSuffix(data[idx+1:], []byte("\n"))
+	// A trailer is one short line. Whatever follows the marker is not looked
+	// at beyond the length a trailer can have, and is not repeated in an
+	// error: it is as much the writer's to choose as the body is.
+	if len(rest) > maxTrailerBytes {
+		return nil, fmt.Errorf("%w: malformed trailer in %s: longer than a trailer is", ErrInvalid, FileName)
+	}
+	length, sum, err := parseTrailerLine(string(rest))
 	if err != nil {
-		return nil, fmt.Errorf("%w: malformed trailer %q: %v", ErrInvalid, line, err)
+		return nil, fmt.Errorf("%w: malformed trailer in %s: %v", ErrInvalid, FileName, err)
 	}
 	if length != len(body) {
 		return nil, fmt.Errorf("%w: trailer length %d does not match body length %d", errTornWrite, length, len(body))
@@ -206,6 +277,10 @@ func verifyTrailer(data []byte) ([]byte, error) {
 // parseTrailerLine parses "#kestrelynx-evidence length=<n> sha256=<hex>"
 // without regexp/Sscanf, whose %x verb does not scan into a string the way
 // this format needs.
+// maxTrailerBytes is more than the marker, a length of any size a file can
+// have and a SHA-256 in hex take.
+const maxTrailerBytes = 160
+
 func parseTrailerLine(line string) (length int, sum string, err error) {
 	rest, ok := strings.CutPrefix(line, trailerPrefix)
 	if !ok {

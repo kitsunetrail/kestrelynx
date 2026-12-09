@@ -233,6 +233,19 @@ type ImageScan struct {
 	// their bounds. Then ConfigUser, ConfigShell and ConfigVolumes are all
 	// empty, which does not mean the image sets none of them.
 	ConfigOversize bool
+	// ConfigEntrypoint, ConfigCmd and ConfigWorkingDir are
+	// Metadata.ImageConfig.config.Entrypoint, .Cmd and .WorkingDir verbatim:
+	// what the image starts its process with when nothing overrides it. The
+	// image's environment, which the start settings may refer to, is in
+	// ConfigEnv. nil/"" when the report carried none.
+	ConfigEntrypoint []string
+	ConfigCmd        []string
+	ConfigWorkingDir string
+	// ConfigStartOversize is true when Entrypoint, Cmd or WorkingDir passed
+	// its bounds or had a JSON type other than the expected one. Then all
+	// three are empty and say nothing. It is separate from ConfigOversize,
+	// which keeps its meaning, and does not concern ConfigEnv.
+	ConfigStartOversize bool
 	// RuntimeUnchecked lists, sorted and without duplicates, the package
 	// names of the language runtimes a RuntimeAdvisor detected in this image
 	// but could not check against advisories this cycle, so the absence of
@@ -323,6 +336,15 @@ const (
 	maxConfigShellLen  = 4096
 	maxConfigVolumes   = 256
 	maxConfigVolumeLen = 4096
+)
+
+// Bounds on ImageScan.ConfigEntrypoint, ConfigCmd and ConfigWorkingDir.
+const (
+	maxConfigStartList  = 256
+	maxConfigStartLen   = 8 << 10
+	maxConfigWorkingDir = 4096
+	maxConfigStartRaw   = 8 * maxConfigStartList * maxConfigStartLen
+	maxConfigWorkingRaw = 8 * maxConfigWorkingDir
 )
 
 // Bounds on the JSON text of those three values. A legitimate value at its
@@ -466,6 +488,80 @@ func (c *configVolumes) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// configStartList is the Entrypoint or the Cmd. Unlike the decoders above it
+// never returns an error: a value that is not an array of strings is reported
+// as over, so the start settings can be ignored without failing the scan.
+type configStartList struct {
+	v    []string
+	over bool
+}
+
+func (c *configStartList) UnmarshalJSON(b []byte) error {
+	*c = configStartList{}
+	if isNull(b) {
+		return nil
+	}
+	if len(b) > maxConfigStartRaw {
+		c.over = true
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if tok, err := dec.Token(); err != nil {
+		c.over = true
+		return nil
+	} else if d, ok := tok.(json.Delim); !ok || d != '[' {
+		c.over = true
+		return nil
+	}
+	var out []string
+	for dec.More() {
+		if len(out) >= maxConfigStartList {
+			c.over = true
+			return nil
+		}
+		tok, err := dec.Token()
+		if err != nil {
+			c.over = true
+			return nil
+		}
+		switch t := tok.(type) {
+		case string:
+			if len(t) > maxConfigStartLen {
+				c.over = true
+				return nil
+			}
+			out = append(out, t)
+		default:
+			// Anything but a string, a null among them, is not a word of a
+			// command line: the list is not read as one with a gap in it.
+			c.over = true
+			return nil
+		}
+	}
+	c.v = out
+	return nil
+}
+
+// configWorkingDir is the WorkingDir; like configStartList it never fails.
+type configWorkingDir struct {
+	v    string
+	over bool
+}
+
+func (w *configWorkingDir) UnmarshalJSON(b []byte) error {
+	*w = configWorkingDir{}
+	if isNull(b) {
+		return nil
+	}
+	var s string
+	if len(b) > maxConfigWorkingRaw || json.Unmarshal(b, &s) != nil || len(s) > maxConfigWorkingDir {
+		w.over = true
+		return nil
+	}
+	w.v = s
+	return nil
+}
+
 // RuntimeAdvisor adds findings for a language runtime Trivy does not report
 // (a runtime unpacked from a tarball rather than installed through a package
 // manager). Trivy.Scan calls it on every successful image scan.
@@ -568,6 +664,10 @@ type trivyReport struct {
 				User    configUser        `json:"User"`
 				Shell   configShell       `json:"Shell"`
 				Volumes configVolumes     `json:"Volumes"`
+
+				Entrypoint configStartList  `json:"Entrypoint"`
+				Cmd        configStartList  `json:"Cmd"`
+				WorkingDir configWorkingDir `json:"WorkingDir"`
 			} `json:"config"`
 		} `json:"ImageConfig"`
 	} `json:"Metadata"`
@@ -663,6 +763,13 @@ func ParseReport(data []byte) (ImageScan, error) {
 		scan.ConfigUser = cfg.User.v
 		scan.ConfigShell = cfg.Shell.v
 		scan.ConfigVolumes = cfg.Volumes.v
+	}
+	if cfg.Entrypoint.over || cfg.Cmd.over || cfg.WorkingDir.over {
+		scan.ConfigStartOversize = true
+	} else {
+		scan.ConfigEntrypoint = cfg.Entrypoint.v
+		scan.ConfigCmd = cfg.Cmd.v
+		scan.ConfigWorkingDir = cfg.WorkingDir.v
 	}
 	// A Metadata.ImageID that fails the boundary check is never normalized
 	// or guessed at: ScannedKey simply stays the zero value, same as an

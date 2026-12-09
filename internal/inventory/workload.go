@@ -3,6 +3,7 @@ package inventory
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -85,6 +86,65 @@ type Container struct {
 	// of the Pod can be checked against what the Pod ran. Kubernetes only;
 	// every container of a Pod carries the same list.
 	PodInit *PodInit
+	// Kube is what the Kubernetes API says of a running container beyond its
+	// image: where it runs, the identifiers its node knows it by, and how it is
+	// started. nil for a container of another runtime. It is a pointer so a
+	// Container stays comparable.
+	Kube *KubeContainer
+}
+
+// KubeContainer carries the Kubernetes-side identity and start settings of one
+// running container, enough to match it with what its node's Sensor recorded.
+type KubeContainer struct {
+	NodeName string
+	// NodeUID is the UID of the Node object the Pod's spec.nodeName names; ""
+	// when the node list does not hold that node.
+	NodeUID string
+	// PodUID is the UID the node's cgroups know the Pod by: metadata.uid, or
+	// for a mirror Pod of a static Pod (annotation "kubernetes.io/config.mirror"
+	// present) the value of annotation "kubernetes.io/config.hash". "" when a
+	// mirror Pod has no usable hash annotation.
+	PodUID string
+	// Runtime is the scheme of the status entry's containerID ("containerd" for
+	// "containerd://<id>"); "" when the containerID is empty or not of the form
+	// <scheme>://<id>.
+	Runtime string
+	// StartedAt is state.running.startedAt of the same status entry; zero when
+	// absent or not RFC 3339.
+	StartedAt time.Time
+	Start     KubeStart
+}
+
+// KubeStart is what the Pod spec puts over the image's own start settings for
+// one container.
+type KubeStart struct {
+	// Command and Args are spec.command and spec.args; nil when the spec sets
+	// none (an empty list counts as none, as the kubelet treats it).
+	Command    []string
+	Args       []string
+	WorkingDir string
+	// Env are the spec's env entries in order. Indirect marks an entry whose
+	// value comes from elsewhere (valueFrom): its Value is "" and says nothing.
+	Env []KubeEnv
+	// EnvFrom says the spec has envFrom entries: the container has variables
+	// whose names are not known here.
+	EnvFrom bool
+	// Execs are the command lines the kubelet runs inside the container besides
+	// its main process: the exec command of livenessProbe, readinessProbe and
+	// startupProbe and of lifecycle.postStart and lifecycle.preStop, in that
+	// order, each only when present and non-empty.
+	Execs [][]string
+	// Oversize is set when the settings passed the adapter's bounds, or the
+	// spec entry could not be found exactly once; every other field is then
+	// zero and says nothing.
+	Oversize bool
+}
+
+// KubeEnv is one environment entry of a container spec.
+type KubeEnv struct {
+	Name     string
+	Value    string
+	Indirect bool
 }
 
 // PodInit describes the Pod a running container belongs to beyond the running

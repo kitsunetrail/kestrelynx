@@ -1,0 +1,11 @@
+# The namespace of the Sensor and of the relay that hands its evidence on.
+# Both mount a directory of the node, and the Sensor shares the node's PID
+# namespace and adds capabilities, so the namespace is exempt from the
+# baseline Pod Security level. No container in it is privileged.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kestrelynx-runtime
+  labels:
+    app.kubernetes.io/part-of: kestrelynx
+    pod-security.kubernetes.io/enforce: privileged

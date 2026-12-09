@@ -1,0 +1,17 @@
+# The admission policy of the work Pods (deploy/kubernetes/work) applied to
+# this namespace with this namespace's own parameters.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kestrelynx-work-offline
+spec:
+  policyName: kestrelynx-work
+  validationActions: [Deny]
+  paramRef:
+    name: kestrelynx-work-policy
+    namespace: kestrelynx-work-offline
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kestrelynx-work-offline

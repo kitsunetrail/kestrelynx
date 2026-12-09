@@ -1,0 +1,103 @@
+# The relay: one Pod on every node the Sensor runs on, which hands the
+# Sensor's evidence file to the KestreLynx Pod over TLS. It reads the file
+# from the node's directory and does nothing else: it does not share the
+# node's PID namespace, has no capability and cannot write the directory.
+#
+# Before it is applied the namespace needs two Secrets (make-relay-secrets.sh
+# creates them together with the one the KestreLynx Pod mounts):
+#   - kestrelynx-relay-tls: tls.crt and tls.key, a certificate for the name
+#     kestrelynx-relay
+#   - kestrelynx-relay-token: token, and during a change of token also
+#     previous-token
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kestrelynx-relay
+  namespace: kestrelynx-runtime
+  labels:
+    app.kubernetes.io/name: kestrelynx-relay
+    app.kubernetes.io/part-of: kestrelynx
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kestrelynx-relay
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kestrelynx-relay
+        app.kubernetes.io/part-of: kestrelynx
+        io.kestrelynx.runtime.exclude: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        # Another user than the Sensor's, in the Sensor's group: the file is
+        # readable by the group, and the relay cannot touch the Sensor's
+        # processes or write its directory.
+        runAsUser: 65533
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: relay
+          image: ghcr.io/kitsunetrail/kestrelynx:latest
+          command: ["/usr/local/bin/kestrelynx"]
+          args:
+            - sensor-relay
+            - --evidence-dir=/var/lib/kestrelynx-runtime
+            - --listen=:8443
+            - --tls-cert-file=/etc/kestrelynx-relay/tls/tls.crt
+            - --tls-key-file=/etc/kestrelynx-relay/tls/tls.key
+            - --token-file=/etc/kestrelynx-relay/token/token
+            - --previous-token-file=/etc/kestrelynx-relay/token/previous-token
+          ports:
+            - name: evidence
+              containerPort: 8443
+          securityContext:
+            privileged: false
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: evidence
+              scheme: HTTPS
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: evidence
+              mountPath: /var/lib/kestrelynx-runtime
+              readOnly: true
+            # Mounted whole, not by subPath: a Secret that is changed then
+            # reaches the Pod without a restart.
+            - name: tls
+              mountPath: /etc/kestrelynx-relay/tls
+              readOnly: true
+            - name: token
+              mountPath: /etc/kestrelynx-relay/token
+              readOnly: true
+      volumes:
+        - name: evidence
+          hostPath:
+            path: /var/lib/kestrelynx-runtime
+            type: Directory
+        - name: tls
+          secret:
+            secretName: kestrelynx-relay-tls
+        - name: token
+          secret:
+            secretName: kestrelynx-relay-token

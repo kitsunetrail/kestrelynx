@@ -2,6 +2,7 @@ package sensor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -28,7 +29,21 @@ type Config struct {
 	// from the Sensor's own --ring-buffer-bytes flag, which cmd/kestrelynx
 	// validates (ebpf.ValidateRingBufferBytes) before Run ever starts.
 	RingBufferBytes uint32
+	// Platform is what runs the containers; the zero value is a Docker host.
+	Platform Platform
+	// HostCgroupRoot is where the host's cgroup hierarchy is mounted for a
+	// Kubernetes Sensor; empty is DefaultHostCgroupRoot.
+	HostCgroupRoot string
+	// NodeName and PodUID are the node a Kubernetes Sensor runs on and the
+	// UID of its own Pod, as the kubelet hands them to the Pod.
+	NodeName string
+	PodUID   string
 }
+
+// startLimit is how long the start may take up to the point where every
+// thread carries its privileges and filters: loading the eBPF programs and
+// walking the host's cgroups are the long parts, and both take seconds.
+const startLimit = 3 * time.Minute
 
 const (
 	// sampleWorkerBudget is how long loop waits for one generation's sample
@@ -145,12 +160,37 @@ type Session struct {
 	// give a sample worker and a discovery pass.
 	genConfirmFn func(pid int, starttime int64) bool
 
-	evidenceFD       int
+	evidenceFD int
+	// On a Kubernetes node: the lock that keeps a second Sensor off the same
+	// evidence, held for the life of the process; where the session found
+	// itself in the host's cgroup hierarchy; the boot ID every PID and
+	// cgroup number of the evidence belongs to; and the number of the last
+	// snapshot built.
+	lockFD int
+	self   selfIdentity
+	bootID string
+	seq    uint64
+
 	sessionID        string
 	sessionStartedAt time.Time
 	isolation        evidence.Isolation
 	ownContainerID   string
-	ownUserNS        string
+	// membersUnknown are the containers a discovery pass could not tell every
+	// process of, on a Kubernetes node. A generation made for one of them
+	// starts out incomplete; the entry goes when the container does.
+	membersUnknown map[string]bool
+	// discoveryGapTicks is when the last discovery pass that did not finish
+	// was given up, as a time since boot in the unit of a process's start
+	// time. A generation made later whose first process had started by then
+	// starts out incomplete.
+	discoveryGapTicks int64
+	discoveryGapSet   bool
+	// discoveryIncompleteLogged keeps the report of a discovery pass that
+	// did not finish to one line.
+	discoveryIncompleteLogged bool
+	// cgroupRoot is where the host's cgroup hierarchy is read.
+	cgroupRoot string
+	ownUserNS  string
 
 	parserPID int
 
@@ -417,6 +457,24 @@ func (s *Session) run(ctx context.Context) error {
 	s.sessionID = newSessionID()
 	s.sessionStartedAt = s.now()
 
+	// The steps below that reach every thread of the process wait for each
+	// thread to answer a signal. Should such a step not finish, the kernel
+	// ends the process rather than leave it spinning with nothing observed.
+	fmt.Fprintf(os.Stderr, "kestrelynx sensor: starting (the kernel ends the process if the start takes longer than %s)\n", startLimit)
+	disarmStartLimit, limitErr := sandbox.ArmStartLimit(startLimit)
+	if limitErr != nil {
+		// Without the limit a start that hangs would hang for good.
+		return fmt.Errorf("sensor: %w", limitErr)
+	}
+	defer disarmStartLimit()
+	// A refusal found here says, in words, what a start that then hangs is
+	// most likely hanging on. It does not end the start: the check asks
+	// about a signal that is not the one the steps use, and a security
+	// module may allow the one and refuse the other. The limit above decides.
+	if err := sandbox.CheckThreadSignals(); err != nil {
+		fmt.Fprintf(os.Stderr, "kestrelynx sensor: %v; if the start does not finish, this is the likely reason (on Kubernetes the Sensor's container runs with appArmorProfile Unconfined)\n", err)
+	}
+
 	// --- 1. Raise transient capabilities from the file capability's
 	// permitted set.
 	caps, _ := RaiseTransientCapabilities()
@@ -430,23 +488,24 @@ func (s *Session) run(ctx context.Context) error {
 	// --- 3. Open the evidence file (fixed name, read/write, created if
 	// absent) before anything touches untrusted input, and before this
 	// process's own filter (installed at step 7) would deny the open.
-	if err := os.MkdirAll(s.cfg.EvidenceDir, 0o755); err != nil {
-		return fmt.Errorf("sensor: create evidence dir: %w", err)
-	}
-	evidencePath := s.cfg.EvidenceDir + "/" + evidence.FileName
-	// 0644 (world-readable), not merely group-readable: the main body's own
-	// container is not given a coordinated UID or GID with this one (its own
-	// compose service sets no `user:` at all, so it runs as whatever its
-	// image's default is), and the shared volume is mounted only into the
-	// Sensor and, opt-in, the main body — nothing else. Given that, 0644
-	// lets the main body read regardless of which UID it runs as, and the
-	// volume's own mount list is what actually bounds who else can reach the
-	// file, not its mode. The file is still only writable by the Sensor's
-	// own UID, and it carries nothing secret the way config.yml's token
-	// does.
-	fd, err := unix.Open(evidencePath, unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC, 0o644)
-	if err != nil {
-		return fmt.Errorf("sensor: open evidence file: %w", err)
+	var fd int
+	if s.cfg.Platform.kubernetes() {
+		kfd, lockFD, err := openNodeEvidence(s.cfg.EvidenceDir)
+		if err != nil {
+			return err
+		}
+		fd, s.lockFD = kfd, lockFD
+		bootID, err := readBootID()
+		if err != nil {
+			return err
+		}
+		s.bootID = bootID
+	} else {
+		dfd, err := openDockerEvidence(s.cfg.EvidenceDir)
+		if err != nil {
+			return err
+		}
+		fd = dfd
 	}
 	s.evidenceFD = fd
 
@@ -459,11 +518,40 @@ func (s *Session) run(ctx context.Context) error {
 
 	// This observer's own cgroup ID (needed for eBPF self-exclusion) and
 	// container ID (to exclude the Sensor's own container from discovery).
-	cgInfo, cgID, cgErr := OwnCgroupInfo()
-	if err := hostCgroupNamespaceError(cgInfo); err != nil {
-		return err
+	var cgID uint64
+	var cgErr error
+	var firstIndex hostIndex
+	cgroupRoot := cgroupHostRoot
+	if s.cfg.Platform.kubernetes() {
+		// The host's hierarchy says where this process is: its own view of
+		// its cgroup is "/" in a cgroup namespace of its own. A Sensor that
+		// cannot find itself cannot tell its own events from a container's,
+		// and does not start.
+		cgroupRoot = s.cfg.HostCgroupRoot
+		if cgroupRoot == "" {
+			cgroupRoot = DefaultHostCgroupRoot
+		}
+		if err := requireCgroup2(cgroupRoot); err != nil {
+			return err
+		}
+		if err := requireHostPID(); err != nil {
+			return err
+		}
+		firstIndex = buildHostIndex(cgroupRoot)
+		self, err := locateSelf(cgroupRoot, firstIndex, s.cfg.PodUID)
+		if err != nil {
+			return err
+		}
+		s.self, s.ownContainerID, cgID = self, self.containerID, self.cgroupID
+	} else {
+		cgInfo, id, err := OwnCgroupInfo()
+		if nsErr := hostCgroupNamespaceError(cgInfo); nsErr != nil {
+			return nsErr
+		}
+		cgID, cgErr = id, err
+		s.ownContainerID = ownContainerID()
 	}
-	s.ownContainerID = ownContainerID()
+	s.cgroupRoot = cgroupRoot
 	s.ownUserNS, _ = ownNamespaceLink("user")
 	s.ownUserNSInode, _ = parseUserNSInode(s.ownUserNS)
 	if hostMntNS, err := os.Readlink("/proc/1/ns/mnt"); err == nil {
@@ -484,6 +572,14 @@ func (s *Session) run(ctx context.Context) error {
 		ringBufferBytes = ebpf.DefaultRingBufferBytes
 	}
 	var loadErr error
+	if s.cfg.Platform.kubernetes() {
+		// The number handed to the programs is what tells this process's
+		// own events from a container's: it is checked once more right
+		// before it is used.
+		if err := confirmSelf(s.cgroupRoot, s.self); err != nil {
+			return err
+		}
+	}
 	if cgErr == nil {
 		s.ebpfHandle, loadErr = ebpf.LoadWithRingBufferBytes(cgID, uint64(s.hostMntNSID), ringBufferBytes)
 	} else {
@@ -516,7 +612,14 @@ func (s *Session) run(ctx context.Context) error {
 		// of the tree risks exactly the misattribution/leaked-loss-count
 		// problems a clean classification exists to prevent.
 		var scanTruncated, scanFailed bool
-		s.cgroupRoute, scanTruncated, scanFailed = scanCgroupTree(cgroupHostRoot)
+		if s.cfg.Platform.kubernetes() {
+			// The walk that found this process holds every directory of the
+			// hierarchy with its container; one made since then is learned
+			// from its creation event or from the first discovery pass.
+			s.cgroupRoute = routeOfSeeds(s.cgroupRoot, firstIndex.seeds, s.cfg.Platform.containerIDOf)
+		} else {
+			s.cgroupRoute, scanTruncated, scanFailed = scanCgroupTree(cgroupHostRoot)
+		}
 		if scanTruncated || scanFailed {
 			s.eventsStatus, s.eventsReason = evidence.EventsUnavailable, evidence.EventsReasonAttachFailed
 		}
@@ -600,6 +703,9 @@ func (s *Session) run(ctx context.Context) error {
 		// layer than intended.
 		status = evidence.SensorIsolationDegraded
 	}
+
+	// Every step that reaches all threads is done.
+	disarmStartLimit()
 
 	s.isolationStatus = status
 	if status == evidence.SensorIsolationFailed || (status == evidence.SensorIsolationDegraded && s.cfg.RequireIsolation) {
@@ -706,9 +812,20 @@ func ownContainerID() string {
 // previous evidence file starts fresh rather than blocking startup on it.
 func (s *Session) loadPreviousEvidence() {
 	r := evidence.NewReader(s.cfg.EvidenceDir)
+	r.Schema = s.cfg.Platform.schema()
 	prev, err := r.Read(s.now(), nil)
 	if err != nil {
 		return
+	}
+	if s.cfg.Platform.kubernetes() {
+		// What the file holds counts for the boot it was written in: a PID,
+		// a start time or a cgroup number of another boot names nothing now.
+		// A file of another node (a directory moved between nodes) is none of
+		// this Sensor's.
+		if prev.Sensor.Node == nil || prev.Sensor.Node.BootID != s.bootID || prev.Sensor.Node.Name != s.cfg.NodeName {
+			fmt.Fprintln(os.Stderr, "kestrelynx sensor: the evidence found was written in another boot or on another node; starting without it")
+			return
+		}
 	}
 	for _, g := range prev.Generations {
 		if g.State == evidence.StateEnded {
@@ -729,6 +846,7 @@ func (s *Session) loadPreviousEvidence() {
 			initialCoverage = evidence.CoveragePartial
 		}
 		gs := newGenerationState(g.Container, InitProcess{PID: g.Init.PID, Starttime: g.Init.Starttime}, g.StartedAt, initialCoverage)
+		gs.maxParseFailures = s.maxParseFailures()
 		// Incomplete/Truncated carry over too: both describe a gap in what
 		// this generation's evidence can positively claim (a withdrawn
 		// not-observed verdict, a cut-short directory listing) that a fresh
@@ -759,7 +877,14 @@ func (s *Session) loadPreviousEvidence() {
 		// (Its own published state — parse_failed, since this list is
 		// non-empty — follows automatically from derivePublishedState;
 		// nothing here needs to set it directly.)
-		gs.parseFailed = append(gs.parseFailed, g.ParseFailed...)
+		// Held within the same bound as what is recorded from here on; what
+		// does not fit is a read of the container that was cut short.
+		failed := g.ParseFailed
+		if gs.maxParseFailures > 0 && len(failed) > gs.maxParseFailures {
+			failed = failed[:gs.maxParseFailures]
+			gs.truncated = true
+		}
+		gs.parseFailed = append(gs.parseFailed, failed...)
 		s.generations[gs.key()] = gs
 	}
 }
@@ -802,7 +927,9 @@ type discoveryResult struct {
 	cgroupStatFailures int
 	now                time.Time
 	err                error
-	gen                int
+	// fatal says err is one the session ends on.
+	fatal bool
+	gen   int
 }
 
 // sampleEnvelopeKind distinguishes the three things loop's own sampleResCh
@@ -846,6 +973,28 @@ func (s *Session) applyDiscoveryResult(disc discoveryResult) bool {
 	}
 	s.discoveryInFlight = false
 	if disc.err != nil {
+		if errors.Is(disc.err, errDiscoveryIncomplete) {
+			// A pass that could not read the host's hierarchy to its end
+			// placed no process: what ran during it, in whichever container,
+			// was not looked at, and no container's record can stand for
+			// "nothing else ran" any more.
+			for _, g := range s.generations {
+				if !g.ended {
+					g.markIncomplete("discovery_incomplete", "")
+				}
+			}
+			// A container that runs by now and is found only later was
+			// not looked at during this pass either: it starts out with
+			// the gap noted, with or without events being collected.
+			s.raiseGapWatermark()
+			if ticks, err := bootTicksNow(); err == nil && ticks > s.discoveryGapTicks {
+				s.discoveryGapTicks, s.discoveryGapSet = ticks, true
+			}
+			if !s.discoveryIncompleteLogged {
+				s.discoveryIncompleteLogged = true
+				fmt.Fprintf(os.Stderr, "kestrelynx sensor: a discovery pass did not finish (%v); every container observed so far is marked incomplete\n", disc.err)
+			}
+		}
 		return false // transient (e.g. /proc briefly unreadable); try again next tick
 	}
 	s.lastCompletedDiscoveryStartedAt = disc.now
@@ -896,6 +1045,9 @@ func defaultDiscover(ownContainerID string, excludeIDs []string) (map[string]con
 func (s *Session) discoverOnce() (map[string]containerGroup, []cgroupSeed, int, error) {
 	if s.discoverFn != nil {
 		return s.discoverFn()
+	}
+	if s.cfg.Platform.kubernetes() {
+		return kubernetesDiscover(s.cgroupRoot, s.self, s.cfg.PodUID, s.cfg.ExcludeIDs)
 	}
 	return defaultDiscover(s.ownContainerID, s.cfg.ExcludeIDs)
 }
@@ -952,7 +1104,7 @@ func (s *Session) startDiscovery() {
 		now := s.now()
 		groups, seeds, statFailures, err := s.discoverOnce()
 		if err != nil {
-			s.discoveryCh <- discoveryResult{now: now, err: err, gen: gen}
+			s.discoveryCh <- discoveryResult{now: now, err: err, gen: gen, fatal: errors.Is(err, errSensorMustRestart)}
 			return
 		}
 		s.discoveryCh <- discoveryResult{groups: groups, seeds: seeds, cgroupStatFailures: statFailures, now: now, gen: gen}
@@ -1019,6 +1171,15 @@ func (s *Session) loop(ctx context.Context, initialStatus evidence.SensorStatus)
 			s.startDiscovery()
 
 		case disc := <-s.discoveryCh:
+			if disc.fatal {
+				// Whichever pass found it: this process is no longer where
+				// its own events are told apart from, or cannot see the
+				// host's processes.
+				// The evidence is left as it is: the last file written is
+				// the last the session could stand behind, and its
+				// heartbeat ages from here on.
+				return disc.err
+			}
 			s.applyDiscoveryResult(disc)
 
 		case env := <-s.sampleResCh:
@@ -1743,7 +1904,7 @@ func (s *Session) dispatchWork(now time.Time) {
 	// iteration order) always winning.
 	var candidates []*generationState
 	for _, g := range s.generations {
-		if g.ended || g.sampleAlive {
+		if g.ended || g.sampleAlive || !s.placed(g) {
 			continue
 		}
 		candidates = append(candidates, g)
@@ -1757,10 +1918,38 @@ func (s *Session) dispatchWork(now time.Time) {
 	}
 
 	for _, g := range s.generations {
-		if g.ended {
+		if g.ended || !s.placed(g) {
 			continue
 		}
 		s.maybeSubmitBuild(g, now)
+	}
+}
+
+// maxParseFailures is how many failed inputs a generation holds: on a
+// Kubernetes node, as many as a file names of them.
+func (s *Session) maxParseFailures() int {
+	if s.cfg.Platform.kubernetes() {
+		return maxWrittenParseFailures
+	}
+	return 0
+}
+
+// placed says whether a generation's processes can be read: on a Kubernetes
+// node, only once a discovery pass of this session has told where the
+// container's own cgroup is, which every read is then checked against. A
+// generation taken over from the evidence of an earlier session has no such
+// place until it is found again, and nothing is read under its name before.
+func (s *Session) placed(g *generationState) bool {
+	return !s.cfg.Platform.kubernetes() || g.scopePath != ""
+}
+
+// raiseGapWatermark notes that whatever ran up to now may have gone unseen:
+// a generation that is found later and had started by now is made with its
+// coverage marked as having a gap.
+func (s *Session) raiseGapWatermark() {
+	if ticks, err := bootTicksNow(); err == nil && ticks > s.forcedGapWatermarkTicks {
+		s.forcedGapWatermarkTicks = ticks
+		s.forcedGapWatermarkSet = true
 	}
 }
 
@@ -1774,6 +1963,7 @@ func (s *Session) startSampleWorker(g *generationState, now time.Time) {
 	job := sampleJob{
 		genKey:     g.key(),
 		init:       g.init,
+		scopePath:  g.scopePath,
 		processes:  g.pendingProcesses,
 		indexReady: g.idxState == indexReady,
 		ownUserNS:  s.ownUserNS,
@@ -1824,7 +2014,7 @@ func (s *Session) maybeSubmitBuild(g *generationState, now time.Time) {
 	prev := g.idxState
 	g.idxState = indexQueued
 	job := dbJob{
-		kind: dbJobBuild, genKey: g.key(), rootPID: g.init.PID, starttime: g.init.Starttime,
+		kind: dbJobBuild, genKey: g.key(), rootPID: g.init.PID, starttime: g.init.Starttime, scopePath: g.scopePath,
 		knownFailures: append([]evidence.ParseFailure(nil), g.parseFailed...),
 		interval:      s.cfg.Interval, now: now,
 		// epoch tells the dbworker goroutine which index generation this
@@ -1942,16 +2132,53 @@ func (s *Session) reconcileGenerations(groups map[string]containerGroup, now tim
 
 	for containerID, group := range groups {
 		existing, ok := liveByContainer[containerID]
+		if group.MembersUnknown {
+			// Not every process of the container could be told this pass.
+			// The gap is kept with the container, for a generation that is
+			// only made for it later.
+			if s.membersUnknown == nil {
+				s.membersUnknown = map[string]bool{}
+			}
+			s.membersUnknown[containerID] = true
+		}
+		if group.Unresolved {
+			// The container is there and none of its processes could be
+			// placed this pass. A generation held for it goes on, with the
+			// gap noted and nothing to sample; without one there is nothing
+			// to start a generation from.
+			if ok {
+				existing.pendingProcesses = nil
+				existing.markIncomplete("cgroup_members_unknown", "")
+			}
+			continue
+		}
 		if ok && existing.init.PID == group.Init.PID && existing.init.Starttime == group.Init.Starttime {
 			existing.pendingProcesses = group.Processes
+			existing.scopePath = group.ScopePath
+			if group.MembersUnknown {
+				existing.markIncomplete("cgroup_members_unknown", "")
+			}
 			continue // same generation continues
+		}
+		if ok && group.MembersUnknown {
+			// The first process of the container was picked from the
+			// processes that could be told, and it is another than the one
+			// the generation is held under. With processes missing, that is
+			// no sign that the container was started again: the first one
+			// may be among the missing. The generation goes on, with the gap
+			// noted, and nothing is sampled under a first process that is
+			// not known.
+			existing.pendingProcesses = nil
+			existing.markIncomplete("cgroup_members_unknown", "")
+			continue
 		}
 		if ok {
 			s.endGeneration(existing, now)
 		}
-		ref := evidence.ContainerRef{Runtime: "docker", ID: containerID}
+		ref := evidence.ContainerRef{Runtime: s.cfg.Platform.runtime(), ID: containerID, PodUID: group.PodUID}
 		initialCoverage, watermarkProtected := s.initialEventsCoverage(group.Init.Starttime)
 		gs := newGenerationState(ref, group.Init, now, initialCoverage)
+		gs.maxParseFailures = s.maxParseFailures()
 		if watermarkProtected {
 			// This generation was not even discovered yet at the moment
 			// some other, unclassifiable kernel loss had to be forced out
@@ -1965,8 +2192,25 @@ func (s *Session) reconcileGenerations(groups map[string]containerGroup, now tim
 			// resolves away.
 			gs.markIncomplete("coverage_gap_at_start", "")
 		}
+		if s.discoveryGapSet && group.Init.Starttime <= s.discoveryGapTicks {
+			gs.markIncomplete("discovery_incomplete", "")
+		}
+		if group.MembersUnknown || s.membersUnknown[containerID] {
+			// Processes of the container the host could not tell, in this
+			// pass or in one before the generation was made, were never
+			// sampled: what was not seen in the rest says nothing of them.
+			gs.markIncomplete("cgroup_members_unknown", "")
+		}
 		gs.pendingProcesses = group.Processes
+		gs.scopePath = group.ScopePath
 		s.generations[gs.key()] = gs
+	}
+	// A container that is gone takes its note with it, whether or not a
+	// generation was ever made for it.
+	for id := range s.membersUnknown {
+		if _, present := groups[id]; !present {
+			delete(s.membersUnknown, id)
+		}
 	}
 	// A newly (re)resolved generation may unblock events that were sitting
 	// in the pending-route queue only because no live generationState
@@ -1985,6 +2229,7 @@ func (s *Session) reconcileGenerations(groups map[string]containerGroup, now tim
 			// itself is confirmed gone and its own cgroup(s) will never
 			// produce another event.
 			s.cgroupRoute.pruneContainer(containerID)
+			delete(s.membersUnknown, containerID)
 			if g.mntNsID != 0 {
 				s.pathIdx.pruneMountNamespace(g.mntNsID)
 			}
@@ -2079,7 +2324,7 @@ func (s *Session) buildSnapshot(status evidence.SensorStatus) evidence.Snapshot 
 	}
 	s.eventsLost = attributedLost + s.unattributedEventsLost
 	snap := evidence.Snapshot{
-		Schema: evidence.Schema,
+		Schema: s.cfg.Platform.schema(),
 		Sensor: evidence.SensorInfo{
 			Version:          "dev",
 			SessionID:        s.sessionID,
@@ -2097,6 +2342,11 @@ func (s *Session) buildSnapshot(status evidence.SensorStatus) evidence.Snapshot 
 				KernelLost:   s.kernelLost,
 			},
 		},
+	}
+	if s.cfg.Platform.kubernetes() {
+		s.seq++
+		snap.Sensor.Node = &evidence.NodeInfo{Name: s.cfg.NodeName, BootID: s.bootID, PodUID: s.cfg.PodUID, ContainerID: s.self.containerID}
+		snap.Sensor.Seq = s.seq
 	}
 	incompletePending := s.pendingRouteEventGating()
 	// A kernel per-cgroup ring-buffer loss delta this session cannot yet

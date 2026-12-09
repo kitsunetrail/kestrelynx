@@ -190,7 +190,7 @@ func TestRefusedByImageRule(t *testing.T) {
 		{"not an API error", errors.New(refusalPrefix() + RuleMessage("images")), false},
 		{"no error", nil, false},
 	} {
-		if got := refusedByImageRule(tc.err); got != tc.want {
+		if got := (&Runner{}).refusedByImageRule(tc.err); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}

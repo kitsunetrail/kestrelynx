@@ -74,7 +74,7 @@ func TestWaitPodRunning_NotFoundEndsWait(t *testing.T) {
 }
 
 func TestAllContainersRunning(t *testing.T) {
-	running := containerState{Running: &struct{}{}}
+	running := containerState{Running: &runningState{}}
 	pod := func(spec []string, status map[string]containerState) podRaw {
 		var p podRaw
 		for _, n := range spec {

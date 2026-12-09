@@ -27,9 +27,22 @@ const (
 	BindingName = "kestrelynx-work"
 )
 
-// refusalPrefix is how a refusal by the policy begins.
-func refusalPrefix() string {
-	return "ValidatingAdmissionPolicy '" + PolicyName + "' with binding '" + BindingName + "' denied request: "
+// refusalPrefix is how a refusal by the policy through the binding of
+// deploy/kubernetes/work begins.
+func refusalPrefix() string { return refusalPrefixOf(BindingName) }
+
+// refusalPrefixOf is how a refusal by the policy through a binding begins.
+func refusalPrefixOf(binding string) string {
+	return "ValidatingAdmissionPolicy '" + PolicyName + "' with binding '" + binding + "' denied request: "
+}
+
+// refusalPrefix is how a refusal begins in the runner's namespace: by the
+// policy, through the binding that applies it there.
+func (r *Runner) refusalPrefix() string {
+	if r.cfg.Binding != "" {
+		return refusalPrefixOf(r.cfg.Binding)
+	}
+	return refusalPrefix()
 }
 
 // RuleMessage is the fixed text a rule of the policy refuses with.
@@ -216,14 +229,14 @@ func (r *Runner) probeAdmission(ctx context.Context) *workexec.Unavailable {
 		params := r.params(workexec.JobSpec{JobID: "admission-check", Timeout: time.Minute, Resources: probeResources()}, image)
 		good = BuildPod(params)
 		got, err = r.cfg.API.CreatePod(ctx, good, true)
-		if !refusedByImageRule(err) {
+		if !r.refusedByImageRule(err) {
 			break
 		}
 	}
 	if err != nil {
 		var ae *APIError
 		switch {
-		case refusedByImageRule(err):
+		case r.refusedByImageRule(err):
 			return unavailable(true, ReasonAdmissionUnverified, "the policy allows none of the work images: receiverRepository must be the repository of %s and workRepositories must list at least one of %s",
 				repositoryOf(r.cfg.ReceiverImage), strings.Join(repositoriesOf(images), ", "))
 		case errors.As(err, &ae) && ae.Code == 403 && strings.Contains(ae.Message, "exceeded quota"):
@@ -261,9 +274,9 @@ func (r *Runner) probeAdmission(ctx context.Context) *workexec.Unavailable {
 		ok := false
 		switch pr.expect {
 		case expectRule:
-			ok = strings.Contains(ae.Message, refusalPrefix()+RuleMessage(pr.id))
+			ok = strings.Contains(ae.Message, r.refusalPrefix()+RuleMessage(pr.id))
 		case expectAnyRule:
-			ok = strings.Contains(ae.Message, refusalPrefix())
+			ok = strings.Contains(ae.Message, r.refusalPrefix())
 		case expectPodSec:
 			ok = strings.Contains(ae.Message, podSecurityMark)
 		}
@@ -316,9 +329,9 @@ func repositoriesOf(images []string) []string {
 
 // refusedByImageRule reports whether a creation was refused by the policy's
 // rule on the images of a Pod.
-func refusedByImageRule(err error) bool {
+func (r *Runner) refusedByImageRule(err error) bool {
 	var ae *APIError
-	return errors.As(err, &ae) && strings.Contains(ae.Message, refusalPrefix()+RuleMessage("images"))
+	return errors.As(err, &ae) && strings.Contains(ae.Message, r.refusalPrefix()+RuleMessage("images"))
 }
 
 func probeResources() workexec.Resources {

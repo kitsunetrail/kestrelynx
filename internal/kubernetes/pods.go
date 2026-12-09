@@ -1,6 +1,47 @@
 package kubernetes
 
-import "github.com/kitsunetrail/kestrelynx/internal/inventory"
+import (
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/kitsunetrail/kestrelynx/internal/inventory"
+)
+
+// Bounds on the start settings of one container. Settings past any of them
+// are not carried at all (KubeStart.Oversize) rather than cut short, so a
+// consumer never works from a truncated command line.
+const (
+	maxStartWords    = 256
+	maxStartWordSize = 8 << 10
+	maxStartEnv      = 1024
+	maxStartEnvSize  = 32 << 10
+	maxStartExecs    = 16
+	// maxStartWorkingDir bounds the working directory a Pod spec sets.
+	maxStartWorkingDir = 4096
+)
+
+// Pod annotations and labels this package reads.
+const (
+	annotationConfigMirror = "kubernetes.io/config.mirror"
+	annotationConfigHash   = "kubernetes.io/config.hash"
+	labelRuntimeExclude    = "io.kestrelynx.runtime.exclude"
+)
+
+// execAction is the exec form of a probe or lifecycle handler.
+type execAction struct {
+	Exec *struct {
+		Command []string `json:"command"`
+	} `json:"exec"`
+}
+
+// envVar is one spec env entry. ValueFrom is kept raw: only its presence
+// matters, and its content (secret and config map references) is never read.
+type envVar struct {
+	Name      string          `json:"name"`
+	Value     string          `json:"value"`
+	ValueFrom json.RawMessage `json:"valueFrom"`
+}
 
 // specContainer is the subset of a container spec entry this package reads.
 // RestartPolicy is only ever set on an initContainers entry — it's how a
@@ -12,37 +53,69 @@ type specContainer struct {
 	Image           string `json:"image"`
 	ImagePullPolicy string `json:"imagePullPolicy"`
 	RestartPolicy   string `json:"restartPolicy"`
+
+	Command        []string          `json:"command"`
+	Args           []string          `json:"args"`
+	WorkingDir     string            `json:"workingDir"`
+	Env            []envVar          `json:"env"`
+	EnvFrom        []json.RawMessage `json:"envFrom"`
+	LivenessProbe  *execAction       `json:"livenessProbe"`
+	ReadinessProbe *execAction       `json:"readinessProbe"`
+	StartupProbe   *execAction       `json:"startupProbe"`
+	Lifecycle      *struct {
+		PostStart *execAction `json:"postStart"`
+		PreStop   *execAction `json:"preStop"`
+	} `json:"lifecycle"`
 }
 
 // containerState is the subset of a container status's state this package
 // reads: whether it's currently running. Running is non-nil exactly when
-// the "running" key is present and non-null; its own fields (startedAt) are
-// never needed, so it's left as an empty struct.
+// the "running" key is present and non-null.
 type containerState struct {
-	Running *struct{} `json:"running"`
+	Running *runningState `json:"running"`
+}
+
+// runningState is state.running: when the container started.
+type runningState struct {
+	StartedAt string `json:"startedAt"`
 }
 
 // containerStatus is the subset of a container status entry this package
 // reads, shared by status.containerStatuses and
 // status.initContainerStatuses.
 type containerStatus struct {
-	Name    string         `json:"name"`
-	Image   string         `json:"image"`
-	ImageID string         `json:"imageID"`
-	State   containerState `json:"state"`
+	Name        string         `json:"name"`
+	Image       string         `json:"image"`
+	ImageID     string         `json:"imageID"`
+	ContainerID string         `json:"containerID"`
+	State       containerState `json:"state"`
 }
 
-// podRaw is the subset of a Pod object this package reads. Metadata is
-// shared with replicaSetRaw/jobRaw: OwnerReferences is what resolveWorkload
-// walks to find the Pod's controller owner.
+// podMetadata is a Pod's metadata: the owner-reference shape it shares with
+// replicaSetRaw/jobRaw (OwnerReferences is what resolveWorkload walks to find
+// the Pod's controller owner), plus the labels and annotations only a Pod's
+// own handling reads.
+type podMetadata struct {
+	ownedMetadata
+	DeletionTimestamp *string           `json:"deletionTimestamp"`
+	Labels            map[string]string `json:"labels"`
+	Annotations       map[string]string `json:"annotations"`
+}
+
+// podRaw is the subset of a Pod object this package reads.
 type podRaw struct {
-	Metadata ownedMetadata `json:"metadata"`
+	Metadata podMetadata `json:"metadata"`
 	Spec     struct {
 		NodeName       string          `json:"nodeName"`
 		Containers     []specContainer `json:"containers"`
 		InitContainers []specContainer `json:"initContainers"`
 	} `json:"spec"`
 	Status struct {
+		Phase  string `json:"phase"`
+		PodIP  string `json:"podIP"`
+		PodIPs []struct {
+			IP string `json:"ip"`
+		} `json:"podIPs"`
 		ContainerStatuses     []containerStatus `json:"containerStatuses"`
 		InitContainerStatuses []containerStatus `json:"initContainerStatuses"`
 	} `json:"status"`
@@ -52,6 +125,7 @@ type podRaw struct {
 type nodeRaw struct {
 	Metadata struct {
 		Name string `json:"name"`
+		UID  string `json:"uid"`
 	} `json:"metadata"`
 	Status struct {
 		NodeInfo struct {
@@ -79,6 +153,18 @@ func indexPlatforms(nodes []nodeRaw) map[string]inventory.Platform {
 	return m
 }
 
+// indexNodeUIDs builds a Node name -> metadata.uid lookup from a Node list;
+// a node without a UID is left out.
+func indexNodeUIDs(nodes []nodeRaw) map[string]string {
+	m := make(map[string]string, len(nodes))
+	for _, n := range nodes {
+		if n.Metadata.Name != "" && n.Metadata.UID != "" {
+			m[n.Metadata.Name] = n.Metadata.UID
+		}
+	}
+	return m
+}
+
 // mapContainers reduces pods to the running containers they observably
 // contain, per RunningContainers' contract (main containers with
 // state.running, plus native sidecars). platformByNode resolves each pod's
@@ -87,12 +173,18 @@ func indexPlatforms(nodes []nodeRaw) map[string]inventory.Platform {
 // the relay indexes resolveWorkload walks a pod's owner-reference chain
 // through; a pod's Workload is resolved once and shared by every container
 // it contains, since they all belong to the same Pod.
-func (c *Client) mapContainers(pods []podRaw, platformByNode map[string]inventory.Platform, rsByKey map[string]replicaSetRaw, jobByKey map[string]jobRaw) []inventory.Container {
+func (c *Client) mapContainers(pods []podRaw, platformByNode map[string]inventory.Platform, nodeUIDByNode map[string]string, rsByKey map[string]replicaSetRaw, jobByKey map[string]jobRaw) []inventory.Container {
 	var out []inventory.Container
 	for _, pod := range pods {
 		namespace, name := pod.Metadata.Namespace, pod.Metadata.Name
 		platform := platformByNode[pod.Spec.NodeName]
 		workload := resolveWorkload(pod, rsByKey, jobByKey)
+		podUID := kubePodUID(pod)
+		excluded := pod.Metadata.Labels[labelRuntimeExclude] == "true"
+		nodeUID := nodeUIDByNode[pod.Spec.NodeName]
+		kube := func(cs containerStatus, specs map[string]specContainer) *inventory.KubeContainer {
+			return buildKube(pod.Spec.NodeName, nodeUID, podUID, cs, specs)
+		}
 
 		// Native sidecars are matched by name, not array position: spec and
 		// status arrays aren't guaranteed to share index order.
@@ -108,7 +200,11 @@ func (c *Client) mapContainers(pods []podRaw, platformByNode map[string]inventor
 			if cs.State.Running == nil {
 				continue
 			}
-			out = append(out, c.buildContainer(namespace, name, cs, platform, workload, declaredOf(mainSpec, cs.Name)))
+			ct := c.buildContainer(namespace, name, cs, platform, workload, declaredOf(mainSpec, cs.Name))
+			ct.RuntimeExcluded = excluded
+			ct.Kube = kube(cs, mainSpec)
+			ct.ID = containerdID(cs.ContainerID)
+			out = append(out, ct)
 		}
 		for _, cs := range pod.Status.InitContainerStatuses {
 			if cs.State.Running == nil {
@@ -122,7 +218,11 @@ func (c *Client) mapContainers(pods []podRaw, platformByNode map[string]inventor
 				// is excluded.
 				continue
 			}
-			out = append(out, c.buildContainer(namespace, name, cs, platform, workload, declaredOf(initSpec, cs.Name)))
+			ct := c.buildContainer(namespace, name, cs, platform, workload, declaredOf(initSpec, cs.Name))
+			ct.RuntimeExcluded = excluded
+			ct.Kube = kube(cs, initSpec)
+			ct.ID = containerdID(cs.ContainerID)
+			out = append(out, ct)
 		}
 		if first < len(out) {
 			desc := c.podDescription(pod, platform)
@@ -243,4 +343,119 @@ func (c *Client) buildContainer(namespace, pod string, cs containerStatus, platf
 		Image:    img,
 		Declared: declared,
 	}
+}
+
+// kubePodUID returns the UID the node's cgroups know the Pod by. A mirror Pod
+// is the API's stand-in for a static Pod, which the kubelet names by the hash
+// of its manifest; the mirror's own metadata.uid is unknown to the node.
+func kubePodUID(pod podRaw) string {
+	if _, mirror := pod.Metadata.Annotations[annotationConfigMirror]; mirror {
+		return pod.Metadata.Annotations[annotationConfigHash]
+	}
+	return pod.Metadata.UID
+}
+
+// splitContainerID splits "<scheme>://<id>". ok is false for anything else,
+// including an empty scheme or id or a scheme with characters no runtime
+// uses; such a value is never normalised.
+func splitContainerID(raw string) (scheme, id string, ok bool) {
+	scheme, id, found := strings.Cut(raw, "://")
+	if !found || scheme == "" || id == "" {
+		return "", "", false
+	}
+	for i := 0; i < len(scheme); i++ {
+		c := scheme[i]
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '+') {
+			return "", "", false
+		}
+	}
+	return scheme, id, true
+}
+
+// containerdID returns the 64-hex ID of a "containerd://<id>" container ID and
+// "" for every other value.
+func containerdID(raw string) string {
+	scheme, id, ok := splitContainerID(raw)
+	if !ok || scheme != "containerd" || len(id) != 64 {
+		return ""
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return ""
+		}
+	}
+	return id
+}
+
+// buildKube reads the Kubernetes-side identity and start settings of one
+// running container. The spec entry is found by name in the same list the
+// status entry belongs to; without exactly one such entry the start settings
+// are unknown and reported as Oversize rather than guessed.
+func buildKube(nodeName, nodeUID, podUID string, cs containerStatus, specs map[string]specContainer) *inventory.KubeContainer {
+	k := &inventory.KubeContainer{NodeName: nodeName, NodeUID: nodeUID, PodUID: podUID}
+	k.Runtime, _, _ = splitContainerID(cs.ContainerID)
+	if cs.State.Running != nil {
+		if t, err := time.Parse(time.RFC3339, cs.State.Running.StartedAt); err == nil {
+			k.StartedAt = t
+		}
+	}
+	if sc, ok := specs[cs.Name]; ok {
+		k.Start = startOf(sc)
+	} else {
+		k.Start = inventory.KubeStart{Oversize: true}
+	}
+	return k
+}
+
+// startOf reads the start settings of a spec entry, or returns the Oversize
+// marker alone when any bound is passed.
+func startOf(sc specContainer) inventory.KubeStart {
+	oversize := inventory.KubeStart{Oversize: true}
+	words := func(l []string) bool {
+		if len(l) > maxStartWords {
+			return false
+		}
+		for _, w := range l {
+			if len(w) > maxStartWordSize {
+				return false
+			}
+		}
+		return true
+	}
+	if !words(sc.Command) || !words(sc.Args) || len(sc.Env) > maxStartEnv || len(sc.WorkingDir) > maxStartWorkingDir {
+		return oversize
+	}
+	st := inventory.KubeStart{WorkingDir: sc.WorkingDir, EnvFrom: len(sc.EnvFrom) > 0}
+	if len(sc.Command) > 0 {
+		st.Command = append([]string(nil), sc.Command...)
+	}
+	if len(sc.Args) > 0 {
+		st.Args = append([]string(nil), sc.Args...)
+	}
+	for _, e := range sc.Env {
+		if len(e.Name)+len(e.Value) > maxStartEnvSize {
+			return oversize
+		}
+		from := len(e.ValueFrom) > 0 && string(e.ValueFrom) != "null"
+		ev := inventory.KubeEnv{Name: e.Name, Value: e.Value, Indirect: from}
+		if from {
+			ev.Value = ""
+		}
+		st.Env = append(st.Env, ev)
+	}
+	sources := []*execAction{sc.LivenessProbe, sc.ReadinessProbe, sc.StartupProbe}
+	if sc.Lifecycle != nil {
+		sources = append(sources, sc.Lifecycle.PostStart, sc.Lifecycle.PreStop)
+	}
+	for _, a := range sources {
+		if a == nil || a.Exec == nil || len(a.Exec.Command) == 0 {
+			continue
+		}
+		if !words(a.Exec.Command) || len(st.Execs) >= maxStartExecs {
+			return oversize
+		}
+		st.Execs = append(st.Execs, append([]string(nil), a.Exec.Command...))
+	}
+	return st
 }

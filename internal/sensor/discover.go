@@ -123,8 +123,21 @@ func readProcInfo(pid int) (procInfo, procfs.Outcome) {
 // recheck, which this is what makes possible at all).
 type containerGroup struct {
 	ContainerID string
-	Processes   []InitProcess // despite the name, one entry per process in the group, not just init
-	Init        InitProcess
+	// PodUID is the Pod the container belongs to, on a Kubernetes node.
+	PodUID string
+	// MembersUnknown says the host could not tell every process of the
+	// container this pass, on a Kubernetes node: Processes may lack some.
+	MembersUnknown bool
+	// Unresolved says the container's cgroup is there but none of its
+	// processes could be placed this pass: the group has no processes and no
+	// init, and the container is neither gone nor newly found.
+	Unresolved bool
+	// ScopePath is the path of the container's own cgroup in the host's
+	// hierarchy on a Kubernetes node, which a process's own view of its
+	// cgroup must agree with for the process to be read as the container's.
+	ScopePath string
+	Processes []InitProcess // despite the name, one entry per process in the group, not just init
+	Init      InitProcess
 }
 
 // InitProcess identifies one process generation by its (host PID,

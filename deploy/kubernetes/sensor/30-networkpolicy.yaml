@@ -1,0 +1,37 @@
+# What may reach the Pods of this namespace, where the cluster's network
+# plugin enforces NetworkPolicy: the relay is reached on its one port from the
+# KestreLynx Pod, the Sensor is reached by nothing, and neither opens a
+# connection of its own. (The Sensor cannot in any case: its seccomp profile
+# refuses the system calls.) Traffic from a Pod's own node is always let
+# through by Kubernetes, and a policy on the KestreLynx Pod's namespace that
+# limits what it may reach has to let it reach the relays.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kestrelynx-runtime
+  namespace: kestrelynx-runtime
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kestrelynx-relay
+  namespace: kestrelynx-runtime
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kestrelynx-relay
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kestrelynx
+          podSelector:
+            matchLabels:
+              app: kestrelynx
+      ports:
+        - protocol: TCP
+          port: 8443

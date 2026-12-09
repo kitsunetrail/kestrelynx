@@ -110,8 +110,7 @@ func runWriter(evidenceFD int, jobCh <-chan writerJob, reportCh chan writeReport
 	// loop itself cannot safely keep this count.
 	var consecutiveFailures int
 	for job := range jobCh {
-		gens, modified := enforceWriteLimits(job.snap.Generations)
-		job.snap.Generations = gens
+		modified := fitSnapshot(&job.snap)
 		err := evidence.WriteFD(evidenceFD, job.snap)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "kestrelynx sensor: write evidence: %v\n", err)
@@ -204,6 +203,146 @@ const (
 // modified reports whether anything was dropped or trimmed at all — loop's
 // own signal to report SensorDegraded for this sample, since it means some
 // evidence this Sensor accumulated could not all be kept in this write.
+// maxWrittenListeners is how many listening sockets of one process a
+// Kubernetes file names. A process can hold more than any array of the file
+// may have elements, and a file with one array too long is refused whole by
+// its reader: the node's other containers would lose their evidence to one
+// process's sockets.
+const maxWrittenListeners = 1024
+
+// maxWrittenParseFailures is how many failed inputs of one generation's
+// package database a Kubernetes file names, for the same reason.
+const maxWrittenParseFailures = 1024
+
+// capListeners cuts the lists of a Kubernetes file that nothing else bounds
+// (the listening sockets of a process, the failed inputs of a generation) to
+// what a file names of them, in copies: the records are shared with the
+// session. A generation with a list that was cut is marked truncated.
+func capListeners(gens []evidence.Generation) bool {
+	modified := false
+	capObs := func(obs []evidence.ProcessObservation) ([]evidence.ProcessObservation, bool) {
+		cut := false
+		for i := range obs {
+			if len(obs[i].Listeners) > maxWrittenListeners {
+				if !cut {
+					obs = append([]evidence.ProcessObservation(nil), obs...)
+					cut = true
+				}
+				obs[i].Listeners = obs[i].Listeners[:maxWrittenListeners:maxWrittenListeners]
+			}
+		}
+		return obs, cut
+	}
+	for g := range gens {
+		cutAny := false
+		// The inputs a generation's package database failed on can pile up
+		// without end where a container keeps replacing them.
+		if len(gens[g].ParseFailed) > maxWrittenParseFailures {
+			gens[g].ParseFailed = gens[g].ParseFailed[:maxWrittenParseFailures:maxWrittenParseFailures]
+			cutAny = true
+		}
+		osCopied := false
+		for i := range gens[g].OSPackages {
+			if obs, cut := capObs(gens[g].OSPackages[i].Observations); cut {
+				if !osCopied {
+					gens[g].OSPackages = append([]evidence.OSPackageEvidence(nil), gens[g].OSPackages...)
+					osCopied = true
+				}
+				gens[g].OSPackages[i].Observations, cutAny = obs, true
+			}
+		}
+		execsCopied := false
+		for i := range gens[g].Executables {
+			if obs, cut := capObs(gens[g].Executables[i].Observations); cut {
+				if !execsCopied {
+					gens[g].Executables = append([]evidence.ExecutableEvidence(nil), gens[g].Executables...)
+					execsCopied = true
+				}
+				gens[g].Executables[i].Observations, cutAny = obs, true
+			}
+		}
+		if cutAny {
+			gens[g].Truncated = true
+			modified = true
+		}
+	}
+	return modified
+}
+
+// fitSnapshot brings a snapshot within what its reader takes, and says
+// whether anything was cut. For a Kubernetes file the lists nothing else
+// bounds are cut first, before anything is measured: measuring encodes every
+// generation whole, and what one container piled up must not use up the
+// room of the node's other containers.
+func fitSnapshot(snap *evidence.Snapshot) bool {
+	kube := snap.Schema == evidence.SchemaKubernetes
+	capped := kube && capListeners(snap.Generations)
+	gens, modified := enforceWriteLimits(snap.Generations)
+	if kube && trimToValueBudget(&gens, evidence.MaxCountedValues-valueBudgetMargin) {
+		modified = true
+	}
+	snap.Generations = gens
+	return modified || capped
+}
+
+// valueBudgetMargin is how far under the reader's bound on counted values a
+// Kubernetes file is kept.
+const valueBudgetMargin = 100_000
+
+// trimToValueBudget keeps what a Kubernetes file holds under the number of
+// values its reader counts before it reads a file: a file over that bound
+// would be refused whole, by the main body and by the next session of this
+// Sensor alike. Generations that have ended go first, the oldest first. Then
+// the generation that holds the most is cut and marked truncated, which
+// withdraws "not observed" from everything in it; what is cut first is what
+// only a "not observed" rests on (the packages without a file list, the
+// packages that could not be judged), and what was seen in use goes last.
+func trimToValueBudget(gens *[]evidence.Generation, budget int) bool {
+	modified := false
+	for {
+		per, total := evidence.CountedValues(*gens)
+		if total <= budget {
+			return modified
+		}
+		if dropOldestEnded(gens) {
+			modified = true
+			continue
+		}
+		largest := -1
+		for i := range *gens {
+			if per[i] > 1 && (largest == -1 || per[i] > per[largest]) {
+				largest = i
+			}
+		}
+		if largest == -1 {
+			if !dropNewestLive(gens) {
+				return modified
+			}
+			modified = true
+			continue
+		}
+		g := &(*gens)[largest]
+		g.Truncated = true
+		modified = true
+		over := total - budget
+		cut := func(n *int, have int) int {
+			take := have
+			if take > *n {
+				take = *n
+			}
+			*n -= take
+			return have - take
+		}
+		g.PackageDB.NoFileList = g.PackageDB.NoFileList[:cut(&over, len(g.PackageDB.NoFileList))]
+		g.Unavailable = g.Unavailable[:cut(&over, len(g.Unavailable))]
+		g.ParseFailed = g.ParseFailed[:cut(&over, len(g.ParseFailed))]
+		// An entity counts for more than one value; cutting one for every
+		// value still over is never too few.
+		g.Executables = g.Executables[:cut(&over, len(g.Executables))]
+		g.OSPackages = g.OSPackages[:cut(&over, len(g.OSPackages))]
+	}
+}
+
 func enforceWriteLimits(gens []evidence.Generation) (result []evidence.Generation, modified bool) {
 	for i := range gens {
 		if trimGenerationEntityCount(&gens[i], mirrorMaxEntitiesPerGeneration) {

@@ -50,8 +50,21 @@ func (c *Config) checkApk(spec worker.RuntimeSpec) error {
 	if err := checkNotWritableByJobUser(worker.ApkPath, c.Environment.SelfCheck.UID); err != nil {
 		return fmt.Errorf("the %s program %s: %w", spec.Label(), worker.ApkPath, err)
 	}
+	if c.Environment.SelfCheck.Kubernetes != nil {
+		// A container of a Docker host is made without a network. A Pod
+		// always has one, and a policy of its namespace keeps it from being
+		// used only where the cluster enforces policies. So the job takes
+		// the network from itself before apk is given anything to read: no
+		// process it starts from here on can make a socket of the internet.
+		if err := apkDenyNetwork(); err != nil {
+			return fmt.Errorf("the job could not give up the network: %w", err)
+		}
+	}
 	return nil
 }
+
+// apkDenyNetwork is denyNetwork, replaceable in tests.
+var apkDenyNetwork = denyNetwork
 
 // apkVersionLine runs apk --version and returns its first line, after
 // requiring it to be the line of an apk-tools of the series of the job's

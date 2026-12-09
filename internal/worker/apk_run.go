@@ -1,3 +1,5 @@
+//go:build !kestrelynx_worker
+
 package worker
 
 import (

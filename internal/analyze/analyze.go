@@ -396,6 +396,9 @@ type Report struct {
 	// RuntimeInfo's own doc comment for why this carries the Sensor's raw
 	// self-report rather than a display-ready status string.
 	Runtime *RuntimeInfo
+	// RuntimeNodes lists the nodes behind Runtime on Kubernetes, where every
+	// node has a Sensor of its own; nil on Docker.
+	RuntimeNodes []NodeRuntime
 	// GenericWebhookConfigured mirrors whether notify.generic_webhook_url is
 	// set. Build never sets it (it has no scan-derived meaning to interpret,
 	// same as Environment above) — the caller copies it in from

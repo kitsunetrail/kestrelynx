@@ -215,12 +215,32 @@ type Runtime struct {
 // see the exact Report Build already produced.
 func AttachRuntime(r *Report, rt RuntimeInfo, snap evidence.Snapshot, insp GenerationInspect, now time.Time) {
 	r.Runtime = &rt
+	attachRuntime(r, dockerSource{rt: rt, snap: snap, insp: insp}, now)
+}
+
+// AttachRuntimeNodes is AttachRuntime for a Kubernetes cluster: every
+// container is judged against the evidence of the node it runs on. The
+// report's one Sensor status is the status of the node that is worst off
+// (see KubeView.summarize), and RuntimeNodes lists every node behind it.
+func AttachRuntimeNodes(r *Report, view KubeView, now time.Time) {
+	rt, nodes := view.summarize(now)
+	r.RuntimeNodes = nodes
+	if view.allExcluded() {
+		// The settings leave every node out: there is no Sensor to report
+		// on, and the report is the one of a cluster without Sensors.
+		return
+	}
+	r.Runtime = &rt
+	attachRuntime(r, newKubeSource(view), now)
+}
+
+func attachRuntime(r *Report, src runtimeSource, now time.Time) {
 	sections := [][]ImageFindings{r.Actionable, r.Watch, r.WontFix, r.EOLPackages}
 	for _, section := range sections {
 		for i := range section {
 			img := &section[i]
 			for j := range img.Packages {
-				img.Packages[j].Runtime = groupRuntime(img.Packages[j], img.Subject, img.Containers, rt, snap, insp, now)
+				img.Packages[j].Runtime = groupRuntime(img.Packages[j], img.Subject, img.Containers, src, now)
 			}
 		}
 	}
@@ -398,11 +418,10 @@ func sensorWideStatus(rt RuntimeInfo, now time.Time) (forcedReason evidence.Unav
 // own Instances) with the same evidence.ProjectGroup rule at both levels —
 // that rule's result never depends on how many verdicts contributed to it
 // or in what order, so nesting the fold this way is safe.
-func groupRuntime(g PackageGroup, subject inventory.ImageSubject, containers []inventory.Container, rt RuntimeInfo, snap evidence.Snapshot, insp GenerationInspect, now time.Time) Runtime {
-	if rt.LoadFailed || rt.NotReporting {
-		return Runtime{Usage: evidence.UsageUnavailable, Reason: rt.unavailableReason()}
+func groupRuntime(g PackageGroup, subject inventory.ImageSubject, containers []inventory.Container, src runtimeSource, now time.Time) Runtime {
+	if reason, unusable := src.unusable(); unusable {
+		return Runtime{Usage: evidence.UsageUnavailable, Reason: reason}
 	}
-	forcedReason, forced, sensorStale := sensorWideStatus(rt, now)
 
 	groupVerdicts := make([]evidence.Verdict, 0, len(containers))
 	containerRTs := make([]ContainerRuntime, 0, len(containers))
@@ -414,8 +433,14 @@ func groupRuntime(g PackageGroup, subject inventory.ImageSubject, containers []i
 		if c.RuntimeExcluded {
 			continue
 		}
-		containerInsp, _ := insp.inspect(c.ID)
-		gen, unmatchedReason, ok := matchGeneration(snap.Generations, c.ID, containerInsp, subject, insp.BootTime)
+		// The Sensor that observes this container: its trouble and its
+		// freshness count for this container and for no other Sensor's.
+		st := src.sight(c, subject)
+		containerInsp, gen, unmatchedReason, ok := st.insp, st.gen, st.reason, st.matched
+		forcedReason, forced, sensorStale := sensorWideStatus(st.rt, now)
+		if !forced && st.distrust != "" {
+			forcedReason, forced = st.distrust, true
+		}
 		if !ok && forced {
 			unmatchedReason = forcedReason
 		}
@@ -440,7 +465,7 @@ func groupRuntime(g PackageGroup, subject inventory.ImageSubject, containers []i
 					switch {
 					case forced:
 						v = evidence.Verdict{Usage: evidence.UsageUnavailable, Reason: forcedReason, EventsCoverage: gen.EventsCoverage}
-					case v.Usage == evidence.UsageNotObserved && (sensorStale || !evidence.GenerationFresh(gen, now, snap.Sensor.IntervalSeconds)):
+					case v.Usage == evidence.UsageNotObserved && (sensorStale || !evidence.GenerationFresh(gen, now, st.interval)):
 						v = evidence.Verdict{Usage: evidence.UsageUnavailable, Reason: evidence.ReasonSensorStale, EventsCoverage: gen.EventsCoverage}
 					}
 				}

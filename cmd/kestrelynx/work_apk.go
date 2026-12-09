@@ -77,17 +77,45 @@ func newDockerJobs(cfg config.Config, log *slog.Logger) (*dockerJobs, *workProbl
 	return &dockerJobs{program: program, work: work, platform: platform}, nil
 }
 
-// apkSimulator has the apk of a pinned alpine image say what a removal does.
-// The containers have no network and get nothing but the two records.
+// apkJobs is what runs the simulator's jobs: the work containers of a Docker
+// host or the work Pods of a cluster.
+type apkJobs struct {
+	// program loads the work program the job runs.
+	program func() ([]byte, error)
+	// work runs one job in a container that has no network.
+	work     worker.ApkWorkRunner
+	platform string
+	// ready is called before every job: it brings the runner up to date with
+	// the runtime table in use and returns why jobs cannot run now, if they
+	// cannot.
+	ready func(ctx context.Context) error
+}
+
+// dockerApkJobs are the apk jobs of a Docker host, on the work containers
+// every stage of the host shares.
+func dockerApkJobs(setup func() (*dockerJobs, *workProblem)) func() (*apkJobs, *workProblem) {
+	return func() (*apkJobs, *workProblem) {
+		jobs, problem := setup()
+		if problem != nil {
+			return nil, problem
+		}
+		return &apkJobs{
+			program: jobs.program, work: jobs.work, platform: jobs.platform,
+			ready: func(context.Context) error { return jobs.work.sync() },
+		}, nil
+	}
+}
+
+// apkSimulator has apk work out what a removal takes along, in a job of its
+// own for every question. Its jobs are set up when the first is asked for.
 type apkSimulator struct {
-	setup func() (*dockerJobs, *workProblem)
-	// run makes the job ids of this process distinct from those of another,
-	// and n the ones of this process from each other.
+	setup func() (*apkJobs, *workProblem)
+	// run tells this process's jobs from those of another start.
 	run string
 	n   atomic.Uint64
 }
 
-func newApkSimulator(setup func() (*dockerJobs, *workProblem)) *apkSimulator {
+func newApkSimulator(setup func() (*apkJobs, *workProblem)) *apkSimulator {
 	var b [4]byte
 	_, _ = rand.Read(b[:])
 	return &apkSimulator{setup: setup, run: hex.EncodeToString(b[:])}
@@ -100,7 +128,7 @@ func (s *apkSimulator) SimulateRemoval(ctx context.Context, req remediation.ApkS
 	if problem != nil {
 		return none, errors.New(problem.detail)
 	}
-	if err := jobs.work.sync(); err != nil {
+	if err := jobs.ready(ctx); err != nil {
 		return none, err
 	}
 	spec, ok := worker.ApkRuntime(worker.Runtimes(), req.Series)

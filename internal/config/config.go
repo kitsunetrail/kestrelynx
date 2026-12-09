@@ -277,6 +277,36 @@ type RuntimeConfig struct {
 	// simply inert otherwise (no runtime verdict exists to judge against),
 	// not a configuration error.
 	MuteUnfixableNotInUse bool
+	// Kubernetes says where the evidence of a cluster's nodes is fetched
+	// from. It is read only with kubernetes.enabled: every node then has a
+	// Sensor of its own and a relay that hands the Sensor's file on, and
+	// EvidenceDir is not used.
+	Kubernetes RuntimeKubernetesConfig
+}
+
+// RuntimeKubernetesConfig names the Sensor and relay DaemonSets of a cluster
+// and how their relays are reached.
+type RuntimeKubernetesConfig struct {
+	// Namespace holds both DaemonSets, SensorDaemonSet and RelayDaemonSet
+	// are their names. A Pod counts as one of theirs by its owner reference
+	// to the DaemonSet of that name, not by its labels.
+	Namespace       string
+	SensorDaemonSet string
+	RelayDaemonSet  string
+	// RelayPort is the port the relays listen on; TLSServerName is the name
+	// their certificate is checked against (they are reached by Pod IP).
+	RelayPort     int
+	TLSServerName string
+	// CAFile holds the CA of the relays' certificate and TokenFile the token
+	// they accept, both mounted from a Secret.
+	CAFile    string
+	TokenFile string
+	// StoreDir is where the evidence fetched from the nodes is kept, on the
+	// main body's own volume. Always absolute.
+	StoreDir string
+	// ExcludeNodes are names of nodes left out: nothing is fetched from
+	// them and their missing evidence is not reported as a failure.
+	ExcludeNodes []string
 }
 
 // RemediationConfig controls the optional fix plan: for each running image
@@ -675,6 +705,17 @@ type rawConfig struct {
 		Enabled               *bool  `yaml:"enabled"`
 		EvidenceDir           string `yaml:"evidence_dir"`
 		MuteUnfixableNotInUse *bool  `yaml:"mute_unfixable_not_in_use"`
+		Kubernetes            struct {
+			Namespace       string   `yaml:"namespace"`
+			SensorDaemonSet string   `yaml:"sensor_daemonset"`
+			RelayDaemonSet  string   `yaml:"relay_daemonset"`
+			RelayPort       *int     `yaml:"relay_port"`
+			TLSServerName   string   `yaml:"tls_server_name"`
+			CAFile          string   `yaml:"ca_file"`
+			TokenFile       string   `yaml:"token_file"`
+			StoreDir        string   `yaml:"store_dir"`
+			ExcludeNodes    []string `yaml:"exclude_nodes"`
+		} `yaml:"kubernetes"`
 	} `yaml:"runtime"`
 	Remediation struct {
 		Enabled      *bool `yaml:"enabled"`
@@ -787,6 +828,15 @@ const (
 	// unconfigured Sensor flag agree on the volume path without either side
 	// having to spell it out.
 	defaultEvidenceDir = "/var/lib/kestrelynx-runtime"
+	// The defaults of runtime.kubernetes are the names and paths the
+	// manifests under deploy/kubernetes use.
+	defaultRuntimeNamespace       = "kestrelynx-runtime"
+	defaultRuntimeSensorDaemonSet = "kestrelynx-sensor"
+	defaultRuntimeRelayDaemonSet  = "kestrelynx-relay"
+	defaultRuntimeRelayPort       = 8443
+	defaultRuntimeRelayServerName = "kestrelynx-relay"
+	defaultRuntimeRelayCAFile     = "/etc/kestrelynx-relay/ca.crt"
+	defaultRuntimeRelayTokenFile  = "/etc/kestrelynx-relay/token"
 )
 
 // Provisional defaults for the fix plan's per-cycle limits. They are
@@ -1007,6 +1057,17 @@ func ParseIn(data []byte, env Environment) (Config, error) {
 			Enabled:               boolOr(raw.Runtime.Enabled, false),
 			EvidenceDir:           raw.Runtime.EvidenceDir,
 			MuteUnfixableNotInUse: boolOr(raw.Runtime.MuteUnfixableNotInUse, false),
+			Kubernetes: RuntimeKubernetesConfig{
+				Namespace:       raw.Runtime.Kubernetes.Namespace,
+				SensorDaemonSet: raw.Runtime.Kubernetes.SensorDaemonSet,
+				RelayDaemonSet:  raw.Runtime.Kubernetes.RelayDaemonSet,
+				RelayPort:       intOr(raw.Runtime.Kubernetes.RelayPort, defaultRuntimeRelayPort),
+				TLSServerName:   raw.Runtime.Kubernetes.TLSServerName,
+				CAFile:          raw.Runtime.Kubernetes.CAFile,
+				TokenFile:       raw.Runtime.Kubernetes.TokenFile,
+				StoreDir:        raw.Runtime.Kubernetes.StoreDir,
+				ExcludeNodes:    raw.Runtime.Kubernetes.ExcludeNodes,
+			},
 		},
 		Remediation: RemediationConfig{
 			Enabled:      boolOr(raw.Remediation.Enabled, false),
@@ -1099,6 +1160,23 @@ func applyDefaults(c *Config) {
 	}
 	if c.Runtime.EvidenceDir == "" {
 		c.Runtime.EvidenceDir = defaultEvidenceDir
+	}
+	rk := &c.Runtime.Kubernetes
+	for _, d := range []struct {
+		value *string
+		def   string
+	}{
+		{&rk.Namespace, defaultRuntimeNamespace}, {&rk.SensorDaemonSet, defaultRuntimeSensorDaemonSet},
+		{&rk.RelayDaemonSet, defaultRuntimeRelayDaemonSet}, {&rk.TLSServerName, defaultRuntimeRelayServerName},
+		{&rk.CAFile, defaultRuntimeRelayCAFile}, {&rk.TokenFile, defaultRuntimeRelayTokenFile},
+	} {
+		if *d.value == "" {
+			*d.value = d.def
+		}
+	}
+	if rk.StoreDir == "" {
+		// Beside the state file, on the volume that outlives the Pod.
+		rk.StoreDir = filepath.Join(filepath.Dir(c.State.Path), "node-evidence")
 	}
 	if c.Remediation.StorageDir == "" {
 		c.Remediation.StorageDir = defaultRemediationStorageDir
@@ -1294,17 +1372,76 @@ func validate(c *Config) error {
 		return fmt.Errorf("config: environment.name: %w", err)
 	}
 	if c.Runtime.Enabled {
-		if c.Kubernetes.Enabled {
-			return fmt.Errorf("config: runtime.enabled is not supported with kubernetes.enabled")
-		}
 		if !filepath.IsAbs(c.Runtime.EvidenceDir) {
 			return fmt.Errorf("config: runtime.evidence_dir %q must be an absolute path", c.Runtime.EvidenceDir)
+		}
+		if c.Kubernetes.Enabled {
+			if err := validateRuntimeKubernetes(c.Runtime.Kubernetes); err != nil {
+				return err
+			}
 		}
 	}
 	if err := validateRegistries(c.Registries); err != nil {
 		return err
 	}
 	return validateRemediation(c)
+}
+
+// validateRuntimeKubernetes checks where the evidence of a cluster's nodes is
+// fetched from. The names go into requests to the API and the files are read
+// every cycle, so a mistake shows when the settings are loaded.
+func validateRuntimeKubernetes(rk RuntimeKubernetesConfig) error {
+	if !namespacePattern.MatchString(rk.Namespace) {
+		return fmt.Errorf("config: runtime.kubernetes.namespace %q must be a namespace name", rk.Namespace)
+	}
+	for _, n := range []struct{ key, value string }{
+		{"sensor_daemonset", rk.SensorDaemonSet}, {"relay_daemonset", rk.RelayDaemonSet},
+	} {
+		if !inventory.ValidDNS1123Subdomain(n.value) {
+			return fmt.Errorf("config: runtime.kubernetes.%s %q is not a Kubernetes object name", n.key, n.value)
+		}
+	}
+	if rk.SensorDaemonSet == rk.RelayDaemonSet {
+		return fmt.Errorf("config: runtime.kubernetes.sensor_daemonset and relay_daemonset are both %q", rk.SensorDaemonSet)
+	}
+	if rk.RelayPort < 1 || rk.RelayPort > 65535 {
+		return fmt.Errorf("config: runtime.kubernetes.relay_port %d is out of range", rk.RelayPort)
+	}
+	if !validDNSName(rk.TLSServerName) {
+		return fmt.Errorf("config: runtime.kubernetes.tls_server_name %q is not a DNS name", rk.TLSServerName)
+	}
+	for _, f := range []struct{ key, value string }{
+		{"ca_file", rk.CAFile}, {"token_file", rk.TokenFile}, {"store_dir", rk.StoreDir},
+	} {
+		if !filepath.IsAbs(f.value) {
+			return fmt.Errorf("config: runtime.kubernetes.%s %q must be an absolute path", f.key, f.value)
+		}
+	}
+	seen := map[string]bool{}
+	for _, n := range rk.ExcludeNodes {
+		if !inventory.ValidDNS1123Subdomain(n) {
+			return fmt.Errorf("config: runtime.kubernetes.exclude_nodes: %q is not the name of a node", n)
+		}
+		if seen[n] {
+			return fmt.Errorf("config: runtime.kubernetes.exclude_nodes names %q twice", n)
+		}
+		seen[n] = true
+	}
+	return nil
+}
+
+// validDNSName says whether s is a DNS name a certificate can carry: a DNS
+// subdomain each of whose labels is at most 63 bytes.
+func validDNSName(s string) bool {
+	if !inventory.ValidDNS1123Subdomain(s) {
+		return false
+	}
+	for _, label := range strings.Split(s, ".") {
+		if len(label) > 63 {
+			return false
+		}
+	}
+	return true
 }
 
 // validateRemediation checks the remediation section. Limits, storage and
@@ -1342,8 +1479,17 @@ func validatePackageRemoval(c *Config) error {
 	case !c.Runtime.Enabled:
 		return fmt.Errorf("config: remediation.package_removal.enabled requires runtime.enabled")
 	}
+	// On Kubernetes apk runs in a namespace named after the work namespace,
+	// and that name has to be a namespace's too.
+	if ns := c.Remediation.Worker.Kubernetes.Namespace; c.Kubernetes.Enabled && ns != "" && !namespacePattern.MatchString(ns+OfflineWorkNamespaceSuffix) {
+		return fmt.Errorf("config: remediation.worker.kubernetes.namespace %q is too long: with remediation.package_removal.enabled, apk runs in the namespace %q", ns, ns+OfflineWorkNamespaceSuffix)
+	}
 	return nil
 }
+
+// OfflineWorkNamespaceSuffix is what the name of the work namespace is given
+// to name the namespace whose work Pods have no network.
+const OfflineWorkNamespaceSuffix = "-offline"
 
 func validateRemediation(c *Config) error {
 	r := &c.Remediation

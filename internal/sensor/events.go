@@ -663,7 +663,32 @@ func (s *Session) finalizeRoutedItem(g *generationState, outcome eventRouteOutco
 	case 2:
 		target.markCoveragePartial()
 	case 3:
+		if s.cgroupRoute.checkRoot != "" {
+			s.settleUnplacedLoss(item.ev.CgroupID, uint32(item.ev.MountNamespaceID), 1, item.receivedAt)
+			return
+		}
 		s.recordUnclassifiedEventLoss(1)
+	}
+}
+
+// settleUnplacedLoss closes, on a Kubernetes node, the account of events of
+// a cgroup that no discovery pass could place, a pass that began after they
+// arrived included. The cgroup was not shown to lie outside this node's
+// hierarchy (one whose reported path says so is dropped earlier, without
+// coming here), so it may have been a container's own that came and went
+// between two passes: the loss is held against every generation it could
+// belong to, and against any that is found later and had already started.
+//
+// A cgroup the walk of the whole hierarchy did not find is gone, or never was
+// of this hierarchy (on a node that runs as a container the kernel also
+// reports what other nodes and the machine itself run, and those were there
+// before any path could be read). Either way its number names no container
+// of this node from now on: having been accounted for once, what it still
+// sends is dropped.
+func (s *Session) settleUnplacedLoss(cgroupID uint64, mntNSID uint32, delta int64, lostSince time.Time) {
+	s.applyForcedGapEviction(mntNSID, delta, lostSince)
+	if _, known := s.cgroupRoute.lookup(cgroupID); !known && cgroupID != 0 {
+		s.cgroupRoute.set(cgroupID, outsidePath, "")
 	}
 }
 
@@ -1460,6 +1485,12 @@ func (s *Session) retryPendingLossDeltas(now time.Time) {
 	s.pendingLossDeltas = nil
 	for _, item := range pending {
 		g, outcome := s.resolveEventGeneration(item.cgroupID, 0, 0, 0)
+		if outcome == routeDiscard && s.cgroupRoute.checkRoot != "" {
+			// The cgroup turned out to be no container's (a Pod's own
+			// directory, a cgroup of the host, one of another hierarchy):
+			// what was lost in it was nothing of a container's.
+			continue
+		}
 		routeItem := pendingRouteEvent{ev: ebpf.Event{CgroupID: item.cgroupID}, receivedAt: item.receivedAt}
 		target, tier, ready := s.classifyUnattributedExpiry(g, outcome, routeItem)
 		if !ready {
@@ -1472,6 +1503,10 @@ func (s *Session) retryPendingLossDeltas(now time.Time) {
 		case 2:
 			target.markCoveragePartial()
 		case 3:
+			if s.cgroupRoute.checkRoot != "" {
+				s.settleUnplacedLoss(item.cgroupID, 0, item.delta, item.lostSince)
+				continue
+			}
 			s.recordUnclassifiedEventLoss(item.delta)
 		}
 	}

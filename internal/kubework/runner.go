@@ -38,8 +38,19 @@ const (
 
 // Config is what a Runner needs.
 type Config struct {
-	API            API
-	Namespace      string
+	API       API
+	Namespace string
+	// NoNetwork marks the runner of the namespace set apart for the apk
+	// simulation. Only such a runner runs the simulation, and it runs
+	// nothing else. What keeps the simulation from the network is the work
+	// program itself, which gives up making sockets before it runs apk; the
+	// namespace's network policy, where the cluster enforces policies, is a
+	// second layer around it.
+	NoNetwork bool
+	// Binding is the name of the binding that applies the admission policy
+	// to Namespace; empty is BindingName, the one of deploy/kubernetes/work.
+	// A refusal is taken for the policy's only when it names this binding.
+	Binding        string
 	ServiceAccount string
 	PriorityClass  string
 	// Arch is the architecture of the nodes the Pods run on and the main
@@ -233,10 +244,13 @@ func unavailable(manual bool, reason, format string, args ...any) *workexec.Unav
 // RunJob runs one job in a work Pod and returns its result as the plain result
 // block the update stage decodes. The Pod is deleted whatever happens.
 func (r *Runner) RunJob(ctx context.Context, spec workexec.JobSpec) (res workexec.JobResult, err error) {
-	if rt, isRuntime := worker.RuntimeFromID(spec.Runtime); isRuntime && rt.Kind == worker.KindApk {
-		// The apk simulation needs a container with no network, which a work
-		// Pod of this layout is not.
-		return workexec.JobResult{}, unavailable(true, ReasonApkUnsupported, "the apk simulation is not supported in a Kubernetes work Pod")
+	if rt, isRuntime := worker.RuntimeFromID(spec.Runtime); isRuntime && (rt.Kind == worker.KindApk) != r.cfg.NoNetwork {
+		// The apk simulation runs where nothing can be reached, and nothing
+		// else does: a runner serves one kind of namespace.
+		if r.cfg.NoNetwork {
+			return workexec.JobResult{}, fmt.Errorf("the runtime %q is not run in the namespace without network", spec.Runtime)
+		}
+		return workexec.JobResult{}, unavailable(true, ReasonApkUnsupported, "the apk simulation is not run in a work Pod that has a network")
 	}
 	image, ok := r.cfg.Images[spec.Runtime]
 	if !ok && r.cfg.ImageFor != nil {
@@ -392,7 +406,7 @@ func (r *Runner) createFailed(ctx context.Context, p Params, err error) error {
 			r.removeIfOurs(p)
 			return unavailable(false, ReasonPodLimit, "a Pod of the same name existed and was removed; the job is tried again later")
 		}
-		if refusedByImageRule(err) {
+		if r.refusedByImageRule(err) {
 			return fmt.Errorf("create the Pod: the policy of the work namespace does not allow the work image: workRepositories of its parameters must list %s: %w", repositoryOf(p.WorkImage), err)
 		}
 		return fmt.Errorf("create the Pod: %w", err)

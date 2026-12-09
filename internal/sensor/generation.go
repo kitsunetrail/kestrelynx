@@ -177,6 +177,13 @@ type generationState struct {
 	// a worker (sampleJob carries its own copy of the slice header, which
 	// is enough: neither side ever appends to or writes through it).
 	pendingProcesses []InitProcess
+	// maxParseFailures bounds parseFailed when it is not zero (on a
+	// Kubernetes node; a Docker host keeps every failure, as it always has).
+	maxParseFailures int
+	// scopePath is the path of the container's own cgroup in the hierarchy of a
+	// Kubernetes node (empty on a Docker host): a process is read as the
+	// container's only while its own view of its cgroup names it.
+	scopePath string
 
 	eventsCoverage evidence.EventsCoverage
 	// mntNsID is this generation's own mount namespace's numeric inode,
@@ -1186,6 +1193,21 @@ func (g *generationState) shouldSkipForBackoff(input, path, dev string, inode ui
 }
 
 func (g *generationState) recordParseFailure(input, path, dev string, inode uint64, size int64, now time.Time, interval time.Duration) {
+	if g.maxParseFailures > 0 && len(g.parseFailed) >= g.maxParseFailures {
+		known := false
+		for _, pf := range g.parseFailed {
+			known = known || (pf.Input == input && pf.Path == path)
+		}
+		if !known {
+			// A container can keep putting new files that fail in the
+			// place of old ones, and every one would be held, copied and
+			// written from then on. Past the bound a failure is not held;
+			// that there was one more is, as a read of the container that
+			// was cut short.
+			g.truncated = true
+			return
+		}
+	}
 	recordParseFailure(&g.parseFailed, input, path, dev, inode, size, now, interval)
 }
 

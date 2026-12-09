@@ -1,0 +1,31 @@
+# What the KestreLynx Pod may do in the namespace: make its work Pods, hand
+# them their input, read what they print and remove them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kestrelynx-work
+  namespace: kestrelynx-work-offline
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/attach"]
+    verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kestrelynx-work
+  namespace: kestrelynx-work-offline
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kestrelynx-work
+subjects:
+  - kind: ServiceAccount
+    name: kestrelynx
+    namespace: kestrelynx

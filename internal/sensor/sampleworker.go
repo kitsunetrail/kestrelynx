@@ -63,13 +63,16 @@ func sameMountBasis(a, b mountBasis) bool {
 // Called both from a sample worker's own goroutine (runSampleWorker, once
 // per sample) and from the dbworker goroutine (handleBuildJob, once per
 // build) — never from loop, which must never read procfs/rootfs directly.
-func openRootWithBasis(init InitProcess) (r *rootfs.Reader, basis mountBasis) {
+func openRootWithBasis(init InitProcess, scopePath string) (r *rootfs.Reader, basis mountBasis) {
 	h, err := procfs.Open(init.PID)
 	if err != nil {
 		return nil, mountBasis{}
 	}
 	defer h.Close()
 	if h.Starttime() != init.Starttime {
+		return nil, mountBasis{}
+	}
+	if !stillInScope(h, scopePath) {
 		return nil, mountBasis{}
 	}
 	// A zombie or already-dead task still reports its own original,
@@ -97,6 +100,21 @@ func openRootWithBasis(init InitProcess) (r *rootfs.Reader, basis mountBasis) {
 	return rootfs.Open(rootFD), mountBasis{mntNS: mnt, rootDev: formatDevForCompare(st.Dev), rootIno: st.Ino, ok: true}
 }
 
+// stillInScope says whether the process behind h is, right now, in the
+// container whose own cgroup the host holds at scopePath. An empty scopePath asks
+// nothing: on a Docker host a process is placed by the scan alone. On a
+// Kubernetes node the scan placed the process a moment ago from the host's
+// lists, and the kernel is asked again through the very process that is
+// about to be read: one that left the container since is not the
+// container's, whatever its number and start time still say.
+func stillInScope(h *procfs.Handle, scopePath string) bool {
+	if scopePath == "" {
+		return true
+	}
+	data, err := h.Cgroup()
+	return err == nil && procfs.UnderScope(data, scopePath)
+}
+
 // sampleJob is the sole, immutable input a sample worker goroutine receives.
 // It carries every fact the worker needs (the process list already carries
 // each entry's own starttime, guarding against a PID discovery reported
@@ -104,8 +122,11 @@ func openRootWithBasis(init InitProcess) (r *rootfs.Reader, basis mountBasis) {
 // use to reach back into shared state: a sample worker never sends an IPC
 // request and never holds a pointer any other goroutine also holds.
 type sampleJob struct {
-	genKey     string
-	init       InitProcess
+	genKey string
+	init   InitProcess
+	// scopePath is the path of the container's own cgroup on a Kubernetes
+	// node; see stillInScope.
+	scopePath  string
 	processes  []InitProcess
 	indexReady bool
 	ownUserNS  string
@@ -264,7 +285,7 @@ func runSampleWorker(job sampleJob) sampleResult {
 	// then contributes nothing to lastAliveNs, exactly as if basis.ok were
 	// false, rather than reporting a wrong instant.
 	preBasisNs, nsErr := bootNsNow()
-	root, basis := openRootWithBasis(job.init)
+	root, basis := openRootWithBasis(job.init, job.scopePath)
 	if root != nil {
 		defer root.Close()
 	}
@@ -289,6 +310,16 @@ func runSampleWorker(job sampleJob) sampleResult {
 			// The PID discovery reported has since been reused by an
 			// unrelated process; this is not the process this sample meant
 			// to read at all.
+			h.Close()
+			continue
+		}
+		if !stillInScope(h, job.scopePath) {
+			// The process is no longer where discovery placed it. Nothing
+			// is read of it, and what it does elsewhere is not this
+			// container's; but a container whose processes come and go
+			// between its cgroup and another's was not watched whole.
+			res.incomplete = true
+			res.reasons.add("sample_left_container", fmt.Sprintf("pid=%d", proc.PID))
 			h.Close()
 			continue
 		}
@@ -344,6 +375,14 @@ func runSampleWorker(job sampleJob) sampleResult {
 		if err := h.Recheck(); err != nil {
 			// The process behind this pid changed identity mid-read:
 			// discard everything just read for it.
+			h.Close()
+			continue
+		}
+		if !stillInScope(h, job.scopePath) {
+			// It left the container while it was being read: what was read
+			// is not attributed to the container.
+			res.incomplete = true
+			res.reasons.add("sample_left_container", fmt.Sprintf("pid=%d", proc.PID))
 			h.Close()
 			continue
 		}

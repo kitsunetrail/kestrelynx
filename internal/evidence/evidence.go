@@ -21,6 +21,15 @@ import "time"
 // data.
 const Schema = 1
 
+// SchemaKubernetes is the format a Sensor on a Kubernetes node writes. It is
+// the format above with what tells one node's file from another's: the node
+// the Sensor ran on, the boot the process and cgroup numbers belong to, the
+// Sensor's own Pod, a number that grows with every write of a session, and
+// the Pod of every container. A reader takes a file only in the format it
+// was set up to read; what a file of the other format would add is, in a
+// file of this one, a key the format does not have, and is ignored.
+const SchemaKubernetes = 2
+
 // Snapshot is one Sensor evidence file's full decoded content: the Sensor's
 // own self-report (Sensor) plus every container generation it currently
 // knows about (Generations). It is the unit Write and Read exchange, and
@@ -128,4 +137,25 @@ type SensorInfo struct {
 	Isolation        Isolation    `json:"isolation"`
 	Status           SensorStatus `json:"status"`
 	Events           EventsInfo   `json:"events"`
+	// Node and Seq are set in a Kubernetes file and absent from any other.
+	// Seq starts at 1 with a session and grows by one with every file the
+	// session writes: of two files of one session, the larger is the later.
+	Node *NodeInfo `json:"node,omitempty"`
+	Seq  uint64    `json:"seq,omitempty"`
+}
+
+// NodeInfo is where a Kubernetes Sensor ran, as the Sensor itself can tell:
+// the name of its node and the UID of its own Pod, both handed to it by the
+// kubelet, and the boot ID of the kernel. Every PID, start time and cgroup
+// number of the file is a value of that boot. The UID of the Node object is
+// not here: only the reader, which asks the API, knows it.
+type NodeInfo struct {
+	Name   string `json:"name"`
+	BootID string `json:"boot_id"`
+	PodUID string `json:"pod_uid"`
+	// ContainerID is the ID of the container the Sensor itself runs in, as
+	// it found it in the host's cgroups. A Pod's container gets a new ID
+	// every time it is started: the ID tells one run of the Sensor from the
+	// next in the same Pod, which nothing else in the file does.
+	ContainerID string `json:"container_id"`
 }

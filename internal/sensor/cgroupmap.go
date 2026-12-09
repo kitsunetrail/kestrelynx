@@ -86,6 +86,32 @@ const maxCgroupRouteEntries = 65_536
 // (nothing calls pruneContainer for a container ID that was never one),
 // relying on maxCgroupRouteEntries as its own bound instead.
 type cgroupRoute struct {
+	// idOf reads a cgroup path for the container it lies in, the way the
+	// platform lays containers out. nil reads it as a Docker host's.
+	idOf func(path string) (string, bool)
+	// checkRoot, when set, is where the hierarchy is mounted, and a path
+	// the kernel reports for a new cgroup is used only if the directory at
+	// that path under it is that very cgroup. The kernel names a cgroup by
+	// its path from the root of the whole hierarchy, which is the mounted
+	// root only when the node is not itself inside a cgroup of its own (a
+	// node that runs as a container is). A path taken as it is from such a
+	// node would be looked up under the wrong directories and find nothing
+	// but the root, which is no container's: the new container's cgroup
+	// would be recorded as one outside every container, and what happens in
+	// it dropped without a trace.
+	checkRoot string
+	// prefix is what the kernel's path of a cgroup has in front of the
+	// cgroup's path under checkRoot, once it has been found out
+	// (prefixKnown): empty on a node whose hierarchy starts at the kernel's
+	// root, the node's own cgroup on a node that runs as a container. It is
+	// taken from the first reported cgroup that is found, by its number, at
+	// some end of its reported path. From then on a reported path is read
+	// without looking the cgroup up: one that starts with the prefix lies in
+	// this hierarchy at what follows, and any other lies outside it and is
+	// no container's of this node.
+	prefix      string
+	prefixKnown bool
+
 	idToContainer   map[uint64]string
 	pathToContainer map[string]string
 	// insertOrder is every (cgroup ID, path, container ID) ever inserted, in
@@ -109,6 +135,14 @@ type cgroupRouteEntry struct {
 	id          uint64
 	path        string
 	containerID string
+}
+
+// containerIDOf reads a cgroup path for the container it lies in.
+func (r *cgroupRoute) containerIDOf(path string) (string, bool) {
+	if r.idOf != nil {
+		return r.idOf(path)
+	}
+	return procfs.ContainerIDFromCgroup([]byte(path))
 }
 
 // lookup returns what this table currently knows about cgroupID: known is
@@ -194,6 +228,18 @@ func (r *cgroupRoute) evictIfNeeded() {
 // own cgroup tree: ok is only warranted once this table's own initial build
 // has actually succeeded.
 func scanCgroupTree(root string) (rt cgroupRoute, truncated, failed bool) {
+	return scanCgroupTreeOf(root, nil, false)
+}
+
+// scanCgroupTreeOf is scanCgroupTree for a platform that tells its containers
+// from their cgroup paths with idOf. checkPaths has every path the kernel
+// later reports for a new cgroup checked against the hierarchy at root (see
+// cgroupRoute.checkRoot).
+func scanCgroupTreeOf(root string, idOf func(path string) (string, bool), checkPaths bool) (rt cgroupRoute, truncated, failed bool) {
+	rt.idOf = idOf
+	if checkPaths {
+		rt.checkRoot = root
+	}
 	visited := 0
 	var walk func(dir, relPath, inherited string)
 	walk = func(dir, relPath, inherited string) {
@@ -205,7 +251,7 @@ func scanCgroupTree(root string) (rt cgroupRoute, truncated, failed bool) {
 
 		containerID := inherited
 		if containerID == "" {
-			if id, ok := procfs.ContainerIDFromCgroup([]byte(relPath)); ok {
+			if id, ok := rt.containerIDOf(relPath); ok {
 				containerID = id
 			}
 		}
@@ -277,7 +323,27 @@ func (r *cgroupRoute) applyCgroupMkdir(cgroupID uint64, path string) (containerI
 	if path == "" {
 		return "", false
 	}
-	if id, ok := procfs.ContainerIDFromCgroup([]byte(path)); ok {
+	if r.checkRoot != "" {
+		rel, inside, ok := r.underRoot(cgroupID, path)
+		if !ok {
+			// Where the reported path starts is not known yet and the
+			// cgroup was not found at any end of it (it is gone again, or
+			// it is not of this hierarchy): it stays unclassified, and a
+			// discovery pass classifies it by where it finds its number.
+			return "", false
+		}
+		if !inside {
+			// A cgroup of another hierarchy than this node's: nothing in
+			// it is a container of this node.
+			r.set(cgroupID, outsidePath, "")
+			return "", true
+		}
+		path = rel
+		if path == "" {
+			return "", false
+		}
+	}
+	if id, ok := r.containerIDOf(path); ok {
 		r.set(cgroupID, path, id)
 		return id, true
 	}
@@ -286,6 +352,43 @@ func (r *cgroupRoute) applyCgroupMkdir(cgroupID uint64, path string) (containerI
 		return id, true
 	}
 	return "", false
+}
+
+// outsidePath is the path every cgroup of another hierarchy is recorded
+// under. No cgroup of this hierarchy has it: a real path starts with "/" or
+// is empty.
+const outsidePath = "\x00outside"
+
+// underRoot turns the path the kernel reports for a cgroup into the cgroup's
+// path under checkRoot. inside is false for a cgroup that does not lie under
+// it. ok is false while the prefix is not known and this cgroup does not
+// reveal it.
+func (r *cgroupRoute) underRoot(cgroupID uint64, path string) (rel string, inside, ok bool) {
+	if !r.prefixKnown {
+		// The cgroup's own path under the root is some end of the reported
+		// path that starts at a "/": the one end at which the directory
+		// found there carries the cgroup's number.
+		for i := 0; i < len(path); i++ {
+			if path[i] != '/' {
+				continue
+			}
+			if ino, err := statDirInode(r.checkRoot + path[i:]); err == nil && ino == cgroupID {
+				r.prefix, r.prefixKnown = path[:i], true
+				break
+			}
+		}
+		if !r.prefixKnown {
+			return "", false, false
+		}
+	}
+	if !strings.HasPrefix(path, r.prefix) {
+		return "", false, true
+	}
+	rel = path[len(r.prefix):]
+	if rel != "" && rel[0] != '/' {
+		return "", false, true
+	}
+	return rel, true, true
 }
 
 // pruneContainer removes every entry recorded for containerID from both

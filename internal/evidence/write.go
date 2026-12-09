@@ -23,6 +23,10 @@ func encodeWithTrailer(snap Snapshot) ([]byte, error) {
 	return append(body, []byte(trailer)...), nil
 }
 
+// Encode returns the bytes of an evidence file that holds snap: the JSON body
+// and the trailer that states its length and checksum.
+func Encode(snap Snapshot) ([]byte, error) { return encodeWithTrailer(snap) }
+
 // WriteTo serializes snap and writes it to f as the evidence file format (see
 // encodeWithTrailer).
 //

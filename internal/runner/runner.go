@@ -124,6 +124,10 @@ type Runner struct {
 	// every PackageGroup.Runtime stay at their zero value, which is what
 	// keeps a disabled deployment's notifications byte-identical.
 	Evidence evidence.Provider
+	// NodeEvidence collects the evidence of every node of a Kubernetes
+	// cluster. When set it is used in place of Evidence, Inspector and
+	// BootTime, which belong to a Docker host's one Sensor.
+	NodeEvidence func(ctx context.Context) (analyze.KubeView, error)
 	// Inspector reads a container's current identity/exposure by ID. Only
 	// consulted when Evidence is set; nil with Evidence set means no
 	// container can be corroborated (every group judges
@@ -276,7 +280,7 @@ func (r Runner) RunOnce(ctx context.Context) error {
 	report.GenericWebhookConfigured = r.GenericWebhookConfigured
 	report.NewRelease = newRelease
 	var view *analyze.RuntimeView
-	if r.Evidence != nil {
+	if r.Evidence != nil || r.NodeEvidence != nil {
 		view = r.attachRuntime(ctx, &report, containers)
 		if r.MuteUnfixableNotInUse {
 			analyze.ApplyMuting(&report, r.now())
@@ -451,6 +455,35 @@ func (r Runner) triage(ctx context.Context, scans []scanner.ImageScan) analyze.T
 // tolerates.
 func (r Runner) attachRuntime(ctx context.Context, report *analyze.Report, containers []inventory.Container) *analyze.RuntimeView {
 	log := r.log()
+
+	if r.NodeEvidence != nil {
+		// Every node has evidence of its own, and each container is judged
+		// against its node's. A cycle that could not even list the nodes
+		// has no evidence for any of them.
+		view, err := r.NodeEvidence(ctx)
+		if err != nil {
+			log.Warn("runtime evidence of the nodes unavailable", "err", err)
+			view = analyze.KubeView{}
+		}
+		for _, n := range view.Nodes {
+			if n.State != "adopted" && n.State != "excluded" {
+				log.Warn("runtime: node evidence not collected", "node", n.Name, "state", n.State, "detail", n.Detail)
+			}
+		}
+		// The containers were listed before the scans, and the evidence was
+		// collected just now. They are listed once more, so that a container
+		// that was replaced in between is not judged from evidence that no
+		// longer describes it. A listing that fails leaves nothing to
+		// compare with, and nothing is then taken as unchanged.
+		view.Rechecked, view.Listed = true, containers
+		if running, err := r.Lister.RunningContainers(ctx); err == nil {
+			view.Running = running
+		} else {
+			log.Warn("runtime: the containers could not be listed again; no container is judged from this cycle's evidence", "err", err)
+		}
+		analyze.AttachRuntimeNodes(report, view, r.now())
+		return &analyze.RuntimeView{Nodes: &view}
+	}
 
 	snap, err := r.Evidence.Load(ctx)
 	rt := analyze.RuntimeInfo{Sensor: snap.Sensor}

@@ -15,6 +15,16 @@ type RuntimeView struct {
 	Info     RuntimeInfo
 	Snapshot evidence.Snapshot
 	Inspect  GenerationInspect
+	// Nodes is set on Kubernetes, where every node has evidence of its own;
+	// the three fields above are then unused.
+	Nodes *KubeView
+}
+
+func (v RuntimeView) source() runtimeSource {
+	if v.Nodes != nil {
+		return newKubeSource(*v.Nodes)
+	}
+	return dockerSource{rt: v.Info, snap: v.Snapshot, insp: v.Inspect}
 }
 
 // PackageID names an installed OS package.
@@ -61,6 +71,12 @@ type ObservedContainer struct {
 
 	gen evidence.Generation
 	idx *osIndex
+	// What held for the Sensor that observes the container when it was
+	// read: whether its own state rules out "not observed", whether its
+	// heartbeat was stale, and its sampling interval.
+	forced      bool
+	sensorStale bool
+	interval    int
 }
 
 // osIndex answers for any OS package what one generation says of it, the way
@@ -111,43 +127,44 @@ type OSObservation struct {
 	Unavailable bool
 	Containers  []ObservedContainer
 
-	forced      bool
-	sensorStale bool
-	interval    int
-	now         time.Time
+	now time.Time
 }
 
 // ObserveOS reads the view for the containers of one image. Every container
 // is listed, the excluded and the unmatched ones too: a caller that needs
 // all of them to agree must see the ones that cannot.
 func ObserveOS(subject inventory.ImageSubject, containers []inventory.Container, view RuntimeView, now time.Time) OSObservation {
-	rt := view.Info
-	o := OSObservation{now: now, interval: view.Snapshot.Sensor.IntervalSeconds}
-	if rt.LoadFailed || rt.NotReporting {
-		o.Unavailable = true
-	}
-	forcedReason, forced, stale := sensorWideStatus(rt, now)
-	o.forced, o.sensorStale = forced, stale
+	src := view.source()
+	o := OSObservation{now: now}
+	wholeReason, whole := src.unusable()
+	o.Unavailable = whole
 	for _, c := range containers {
 		oc := ObservedContainer{ID: c.ID, Name: c.Name, Excluded: c.RuntimeExcluded}
-		insp, _ := view.Inspect.inspect(c.ID)
-		oc.Start = insp.Start
-		if o.Unavailable {
-			oc.Reason = rt.unavailableReason()
+		st := src.sight(c, subject)
+		oc.Start = st.start
+		if whole {
+			oc.Reason = wholeReason
 			o.Containers = append(o.Containers, oc)
 			continue
 		}
-		gen, reason, ok := matchGeneration(view.Snapshot.Generations, c.ID, insp, subject, view.Inspect.BootTime)
-		if !ok {
-			oc.Reason = reason
+		// Each container is held to the Sensor that observes it: its
+		// trouble, its heartbeat and its sampling interval.
+		forcedReason, forced, stale := sensorWideStatus(st.rt, now)
+		if !forced && st.distrust != "" {
+			forcedReason, forced = st.distrust, true
+		}
+		oc.forced, oc.sensorStale, oc.interval = forced, stale, st.interval
+		if !st.matched {
+			oc.Reason = st.reason
 			if forced {
 				oc.Reason = forcedReason
 			}
 			o.Containers = append(o.Containers, oc)
 			continue
 		}
+		gen := st.gen
 		oc.Matched, oc.gen, oc.idx = true, gen, newOSIndex(gen)
-		oc.StartedAt, oc.InitPID, oc.InitStarttime = insp.StartedAt, int(gen.Init.PID), uint64(gen.Init.Starttime)
+		oc.StartedAt, oc.InitPID, oc.InitStarttime = st.startedAt, int(gen.Init.PID), uint64(gen.Init.Starttime)
 		oc.SinceStart = gen.EventsCoverage == evidence.CoverageSinceStart
 		// A generation that does not say when its observation began gives no
 		// time to count from: the container's own start does not stand in
@@ -156,8 +173,8 @@ func ObserveOS(subject inventory.ImageSubject, containers []inventory.Container,
 		if known {
 			oc.GenerationSince = gen.StartedAt
 			oc.ObservedSince = gen.StartedAt
-			if insp.StartedAt.After(oc.ObservedSince) {
-				oc.ObservedSince = insp.StartedAt
+			if st.startedAt.After(oc.ObservedSince) {
+				oc.ObservedSince = st.startedAt
 			}
 		}
 		for _, p := range gen.OSPackages {
@@ -169,7 +186,7 @@ func ObserveOS(subject inventory.ImageSubject, containers []inventory.Container,
 			oc.Reason = forcedReason
 		case !eligible:
 			oc.Reason = why
-		case stale || !evidence.GenerationFresh(gen, now, o.interval):
+		case stale || !evidence.GenerationFresh(gen, now, st.interval):
 			oc.Reason = evidence.ReasonSensorStale
 		case !known:
 			oc.Reason = evidence.ReasonSensorStale
@@ -204,7 +221,7 @@ func (o OSObservation) Usage(name, version string) evidence.Usage {
 		switch u := c.idx.usage(id); {
 		case u == evidence.UsageInUse:
 			return evidence.UsageInUse
-		case u != evidence.UsageNotObserved, !c.Supports, o.forced, o.sensorStale, !evidence.GenerationFresh(c.gen, o.now, o.interval):
+		case u != evidence.UsageNotObserved, !c.Supports, c.forced, c.sensorStale, !evidence.GenerationFresh(c.gen, o.now, c.interval):
 			unavailable = true
 		}
 	}

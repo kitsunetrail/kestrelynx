@@ -420,8 +420,20 @@ type StartSettings struct {
 	// it is kept to resolve the names the settings above mention and is
 	// never logged or sent anywhere.
 	Env []string
-	// Oversize is set when the settings were larger than is read; the fields
-	// above are then empty and say nothing.
+	// EnvUnknown are the names of variables the container has whose values
+	// are not known here (on Kubernetes, values taken from a Secret, a
+	// ConfigMap or a field of the Pod). They are not in Env.
+	EnvUnknown []string
+	// EnvOpen says the container may have variables that are neither in Env
+	// nor in EnvUnknown (on Kubernetes, the ones a whole ConfigMap or Secret
+	// supplies): a name that is in neither is not known to be unset.
+	EnvOpen bool
+	// Execs are command lines the runtime runs inside the container besides
+	// its main process and its health check. Docker has none; Kubernetes
+	// runs the commands of exec probes and of lifecycle hooks.
+	Execs [][]string
+	// Oversize is set when the settings were larger than is read, or could
+	// not be told; the fields above are then empty and say nothing.
 	Oversize bool
 }
 

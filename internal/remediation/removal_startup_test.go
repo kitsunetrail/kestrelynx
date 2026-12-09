@@ -234,3 +234,70 @@ func TestStartupOwners_EveryContainerMustBeFollowable(t *testing.T) {
 		t.Errorf("kept = %v, ok = %v, want the owners of both", keptNames(kept), ok)
 	}
 }
+
+// A shell reads the file BASH_ENV or ENV names before anything else, with no
+// command line naming it: a container that sets one, or has one whose value
+// is not known, is not followed.
+func TestStartupOwners_ShellStartupVariables(t *testing.T) {
+	db, files := startupImage()
+	plain := startupContainer("app-run")
+	if _, ok := startupOwners(db, files, []RemovalContainer{plain}); !ok {
+		t.Fatal("the plain container is not followed")
+	}
+	for _, name := range []string{"BASH_ENV", "ENV"} {
+		set := startupContainer("app-run")
+		set.Env = append(set.Env, name+"=/etc/profile.d/x.sh")
+		if _, ok := startupOwners(db, files, []RemovalContainer{set}); ok {
+			t.Errorf("%s set: the container was followed", name)
+		}
+		unknown := startupContainer("app-run")
+		unknown.EnvUnknown = []string{"OTHER", name}
+		if _, ok := startupOwners(db, files, []RemovalContainer{unknown}); ok {
+			t.Errorf("%s of unknown value: the container was followed", name)
+		}
+		empty := startupContainer("app-run")
+		empty.Env = append(empty.Env, name+"=")
+		if _, ok := startupOwners(db, files, []RemovalContainer{empty}); !ok {
+			t.Errorf("%s set to nothing: the container was not followed", name)
+		}
+	}
+	// A container that may have variables that do not show: the two must be
+	// set here, to nothing, to be known to be unset.
+	open := startupContainer("app-run")
+	open.EnvOpen = true
+	if _, ok := startupOwners(db, files, []RemovalContainer{open}); ok {
+		t.Error("a container that may have variables that do not show was followed")
+	}
+	open.Env = append(open.Env, "BASH_ENV=", "ENV=")
+	if _, ok := startupOwners(db, files, []RemovalContainer{open}); !ok {
+		t.Error("with both set to nothing the container was not followed")
+	}
+	other := startupContainer("app-run")
+	other.EnvUnknown = []string{"DB_PASSWORD"}
+	if _, ok := startupOwners(db, files, []RemovalContainer{other}); !ok {
+		t.Error("another variable of unknown value: the container was not followed")
+	}
+}
+
+// The commands the runtime runs besides the main process are followed like
+// the main command line.
+func TestStartupOwners_FurtherCommandLines(t *testing.T) {
+	db, files := startupImage()
+	c := startupContainer("app-run")
+	base, ok := startupOwners(db, files, []RemovalContainer{c})
+	if !ok {
+		t.Fatal("the plain container is not followed")
+	}
+	c.Execs = [][]string{{"/bin/sh", "-c", "exec $APP --check"}}
+	if _, ok := startupOwners(db, files, []RemovalContainer{c}); ok {
+		t.Fatal("a further command line that names a variable the container does not set was followed")
+	}
+	c.Env = append(c.Env, "APP=/opt/app/bin/run")
+	kept, ok := startupOwners(db, files, []RemovalContainer{c})
+	if !ok {
+		t.Fatal("a further command line was not followed")
+	}
+	if len(kept) <= len(base) || !kept["busybox"] {
+		t.Errorf("kept = %v with the further line, %v without", keptNames(kept), keptNames(base))
+	}
+}

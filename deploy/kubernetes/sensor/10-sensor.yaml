@@ -1,0 +1,95 @@
+# The Sensor: one Pod on every node, which watches the processes of the
+# node's containers and writes what it sees to a directory of the node.
+#
+# Before it is applied, every node needs
+#   - /var/lib/kestrelynx-runtime, owned by 65532:65532 with mode 0750
+#   - the seccomp profile deploy/docker/sensor-seccomp.json at
+#     <kubelet root>/seccomp/kestrelynx/sensor-seccomp-v1.json
+# A node without them does not start the Sensor.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kestrelynx-sensor
+  namespace: kestrelynx-runtime
+  labels:
+    app.kubernetes.io/name: kestrelynx-sensor
+    app.kubernetes.io/part-of: kestrelynx
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kestrelynx-sensor
+  # One Sensor observes a node: the old Pod is gone before the new one
+  # starts. The Sensor also locks its directory, so a second one that starts
+  # anyway does not observe.
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kestrelynx-sensor
+        app.kubernetes.io/part-of: kestrelynx
+        io.kestrelynx.runtime.exclude: "true"
+    spec:
+      hostPID: true
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: sensor
+          image: ghcr.io/kitsunetrail/kestrelynx:latest
+          command: ["/usr/local/bin/kestrelynx-sensor"]
+          args: ["sensor", "--platform", "kubernetes", "--evidence-dir", "/var/lib/kestrelynx-runtime", "--host-cgroup-root", "/host/cgroup"]
+          env:
+            - name: KESTRELYNX_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: KESTRELYNX_POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            runAsNonRoot: true
+            privileged: false
+            readOnlyRootFilesystem: true
+            # The program takes its four capabilities from its own file when
+            # it is started, which "false" here would prevent; it then sets
+            # no_new_privs on itself before it observes anything.
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["SYS_PTRACE", "DAC_READ_SEARCH", "BPF", "PERFMON"]
+            seccompProfile:
+              type: Localhost
+              localhostProfile: kestrelynx/sensor-seccomp-v1.json
+            # Under the runtime's default AppArmor profile the threads of the
+            # program may not signal each other on some nodes, and the
+            # program does not start.
+            appArmorProfile:
+              type: Unconfined
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: host-cgroup
+              mountPath: /host/cgroup
+              readOnly: true
+            - name: evidence
+              mountPath: /var/lib/kestrelynx-runtime
+      volumes:
+        - name: host-cgroup
+          hostPath:
+            path: /sys/fs/cgroup
+            type: Directory
+        - name: evidence
+          hostPath:
+            path: /var/lib/kestrelynx-runtime
+            type: Directory

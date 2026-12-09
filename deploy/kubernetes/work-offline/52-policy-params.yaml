@@ -1,0 +1,18 @@
+# The parameters of the admission policy for this namespace: its work Pods
+# run the official Alpine image and nothing else.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kestrelynx-work-policy
+  namespace: kestrelynx-work-offline
+data:
+  serviceAccount: kestrelynx-work
+  priorityClass: kestrelynx-work
+  receiverRepository: ghcr.io/kitsunetrail/kestrelynx
+  workRepositories: docker.io/library/alpine
+  arch: amd64
+  maxDeadlineSeconds: "4200"
+  maxVolume: 512Mi
+  maxCPU: "4"
+  maxMemory: 4Gi
+  maxEphemeral: 1Gi

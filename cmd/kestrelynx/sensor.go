@@ -171,6 +171,10 @@ func runSensorCommand(args []string) {
 	ringBufferBytes := fs.Uint64("ring-buffer-bytes", uint64(ebpf.DefaultRingBufferBytes), "size, in bytes, of the eBPF kl_events ring buffer; must be a multiple of the page size and a power of two. Verification/testing only — changing the default is not recommended for production use")
 	var excludeIDs stringListFlag
 	fs.Var(&excludeIDs, "exclude-id", "a container ID prefix (at least 12 hex characters) to never observe (repeatable)")
+	platform := fs.String("platform", string(sensor.PlatformDocker), "what runs the containers to observe: docker, or kubernetes (a node whose Pods run with containerd)")
+	hostCgroupRoot := fs.String("host-cgroup-root", sensor.DefaultHostCgroupRoot, "with --platform kubernetes: where the host's cgroup v2 hierarchy is mounted, read-only, for this process")
+	nodeName := fs.String("node-name", os.Getenv("KESTRELYNX_NODE_NAME"), "with --platform kubernetes: the name of the node (the Pod's spec.nodeName); defaults to $KESTRELYNX_NODE_NAME")
+	podUID := fs.String("pod-uid", os.Getenv("KESTRELYNX_POD_UID"), "with --platform kubernetes: the UID of this Sensor's own Pod (metadata.uid); defaults to $KESTRELYNX_POD_UID")
 	fs.Parse(args)
 
 	if *execChildTarget != "" {
@@ -199,6 +203,10 @@ func runSensorCommand(args []string) {
 			ExcludeIDs:       excludeIDs,
 			RequireIsolation: *requireIsolation,
 			RingBufferBytes:  *ringBufferBytes,
+			Platform:         sensor.Platform(*platform),
+			HostCgroupRoot:   *hostCgroupRoot,
+			NodeName:         *nodeName,
+			PodUID:           *podUID,
 		})
 		return
 	}
@@ -255,6 +263,10 @@ type sensorDaemonConfig struct {
 	ExcludeIDs       []string
 	RequireIsolation bool
 	RingBufferBytes  uint64
+	Platform         sensor.Platform
+	HostCgroupRoot   string
+	NodeName         string
+	PodUID           string
 }
 
 // minSensorInterval and maxSensorInterval bound --interval, matching the
@@ -289,6 +301,11 @@ func runSensorDaemon(cfg sensorDaemonConfig) {
 		os.Exit(2)
 	}
 
+	if err := sensor.ValidatePlatform(cfg.Platform, cfg.HostCgroupRoot, cfg.NodeName, cfg.PodUID); err != nil {
+		fmt.Fprintf(os.Stderr, "kestrelynx sensor: %v\n", err)
+		os.Exit(2)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -298,6 +315,10 @@ func runSensorDaemon(cfg sensorDaemonConfig) {
 		ExcludeIDs:       cfg.ExcludeIDs,
 		RequireIsolation: cfg.RequireIsolation,
 		RingBufferBytes:  uint32(cfg.RingBufferBytes),
+		Platform:         cfg.Platform,
+		HostCgroupRoot:   cfg.HostCgroupRoot,
+		NodeName:         cfg.NodeName,
+		PodUID:           cfg.PodUID,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "kestrelynx sensor: %v\n", err)

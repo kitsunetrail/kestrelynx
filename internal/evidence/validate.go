@@ -5,6 +5,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/kitsunetrail/kestrelynx/internal/inventory"
 )
 
 // generationKey is the identity assigned to a container generation
@@ -42,8 +44,20 @@ type generationKey struct {
 // snap is mutated in place: the string-filtered slices replace the
 // originals.
 func validateSnapshot(snap *Snapshot, now time.Time) error {
-	if snap.Schema != Schema {
+	if snap.Schema != Schema && snap.Schema != SchemaKubernetes {
 		return fmt.Errorf("%w: unknown schema %d", ErrInvalid, snap.Schema)
+	}
+	wantRuntime := RuntimeDocker
+	if snap.Schema == SchemaKubernetes {
+		wantRuntime = RuntimeContainerd
+		if err := validateNode(snap.Sensor); err != nil {
+			return err
+		}
+	} else {
+		// The keys of a Kubernetes file mean nothing in this format, like
+		// any key the format does not have: whatever they hold is dropped
+		// and read by nobody.
+		snap.Sensor.Node, snap.Sensor.Seq = nil, 0
 	}
 	if !validString(snap.Sensor.SessionID) {
 		return fmt.Errorf("%w: sensor.session_id is malformed", ErrInvalid)
@@ -90,16 +104,21 @@ func validateSnapshot(snap *Snapshot, now time.Time) error {
 	for i := range snap.Generations {
 		gen := &snap.Generations[i]
 
-		// Docker is the only runtime this format currently carries an ID
-		// shape for. Requiring the literal value (rather than special-casing
-		// just "docker" inside validContainerID's caller) means an empty or
-		// unrecognized Runtime can never skip ID validation by falling
-		// through as "not docker, so not checked".
-		if gen.Container.Runtime != "docker" {
+		// Each format carries the containers of one runtime. Requiring the
+		// literal value means an empty or unrecognized Runtime can never skip
+		// the checks of the ID by falling through as "not checked".
+		if gen.Container.Runtime != wantRuntime {
 			return fmt.Errorf("%w: unsupported container runtime %q", ErrInvalid, gen.Container.Runtime)
 		}
 		if !validContainerID(gen.Container.ID) {
 			return fmt.Errorf("%w: malformed container id %q", ErrInvalid, gen.Container.ID)
+		}
+		if snap.Schema == SchemaKubernetes {
+			if !validPodUID(gen.Container.PodUID) {
+				return fmt.Errorf("%w: malformed pod uid", ErrInvalid)
+			}
+		} else {
+			gen.Container.PodUID = ""
 		}
 		key := generationKey{id: gen.Container.ID, pid: gen.Init.PID, starttime: gen.Init.Starttime}
 		if seen[key] {
@@ -230,7 +249,7 @@ func filterKinds(kinds map[EvidenceKind]KindObservation) (map[EvidenceKind]KindO
 	if !dropped {
 		return kinds, false
 	}
-	out := make(map[EvidenceKind]KindObservation, len(kinds))
+	out := make(map[EvidenceKind]KindObservation, len(validRecordedKinds))
 	for k, v := range kinds {
 		if validRecordedKinds[k] {
 			out[k] = v
@@ -326,8 +345,84 @@ func validString(s string) bool {
 	return true
 }
 
-// validContainerID checks the "64-hex" shape a Docker container ID must
-// have.
+// validateNode checks what a Kubernetes file says of where it was written.
+// None of it belongs to one record that could be dropped instead, so a value
+// that is missing or malformed rejects the file.
+func validateNode(si SensorInfo) error {
+	n := si.Node
+	switch {
+	case n == nil:
+		return fmt.Errorf("%w: sensor.node is missing", ErrInvalid)
+	case !validNodeName(n.Name):
+		return fmt.Errorf("%w: sensor.node.name is malformed", ErrInvalid)
+	case !validBootID(n.BootID):
+		return fmt.Errorf("%w: sensor.node.boot_id is malformed", ErrInvalid)
+	case !validPodUID(n.PodUID):
+		return fmt.Errorf("%w: sensor.node.pod_uid is malformed", ErrInvalid)
+	case !validContainerID(n.ContainerID):
+		return fmt.Errorf("%w: sensor.node.container_id is malformed", ErrInvalid)
+	case si.Seq == 0:
+		return fmt.Errorf("%w: sensor.seq is missing", ErrInvalid)
+	case si.SessionID == "":
+		// The order of a node's files rests on these two: a file without
+		// them cannot be placed before or after another.
+		return fmt.Errorf("%w: sensor.session_id is missing", ErrInvalid)
+	case si.SessionStartedAt.IsZero():
+		return fmt.Errorf("%w: sensor.session_started_at is missing", ErrInvalid)
+	case si.HeartbeatAt.Before(si.SessionStartedAt):
+		return fmt.Errorf("%w: sensor.heartbeat_at is before the session started", ErrInvalid)
+	}
+	return nil
+}
+
+// validNodeName checks the shape of a Node name: a DNS subdomain, as the
+// names of Kubernetes objects are.
+func validNodeName(s string) bool { return inventory.ValidDNS1123Subdomain(s) }
+
+// validBootID checks the shape the kernel gives a boot ID: 36 characters of
+// lower case hex in five groups.
+func validBootID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, r := range s {
+		if i == 8 || i == 13 || i == 18 || i == 23 {
+			if r != '-' {
+				return false
+			}
+			continue
+		}
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// validPodUID checks the shapes a Pod's cgroup gives its UID: the UID of the
+// API (36 characters as a boot ID has) or, for a static Pod, the 32 hex
+// digits of the hash of its definition.
+func validPodUID(s string) bool {
+	if validBootID(s) {
+		return true
+	}
+	if len(s) != 32 {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidNodeName and ValidPodUID are the checks a Kubernetes file's node name
+// and Pod UIDs pass, for whoever writes one.
+func ValidNodeName(s string) bool { return validNodeName(s) }
+func ValidPodUID(s string) bool   { return validPodUID(s) }
+
+// validContainerID checks the "64-hex" shape a container ID must have.
 func validContainerID(id string) bool {
 	if len(id) != 64 {
 		return false

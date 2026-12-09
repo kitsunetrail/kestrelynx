@@ -82,11 +82,19 @@ type RemovalContainer struct {
 	InitStarttime uint64
 	// The settings the container starts with. StartOversize is set when
 	// they were larger than is read.
-	Entrypoint    []string
-	Cmd           []string
-	Healthcheck   []string
-	WorkingDir    string
-	Env           []string
+	Entrypoint  []string
+	Cmd         []string
+	Healthcheck []string
+	WorkingDir  string
+	Env         []string
+	// EnvUnknown are the names of variables the container has whose values
+	// are not known; they are not in Env.
+	EnvUnknown []string
+	// EnvOpen says the container may have variables that are in neither.
+	EnvOpen bool
+	// Execs are further command lines the runtime runs in the container
+	// (the commands of exec probes and lifecycle hooks on Kubernetes).
+	Execs         [][]string
 	StartOversize bool
 	// InUse are the OS packages the record of the container names as used.
 	InUse []apkremoval.Ref

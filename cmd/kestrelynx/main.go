@@ -54,6 +54,11 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "sensor-relay" {
+		runSensorRelayCommand(os.Args[2:])
+		return
+	}
+
 	// `kestrelynx receive` is the init container of a work Pod (see receive.go);
 	// like sensor it is dispatched before the flag set parses os.Args.
 	if len(os.Args) > 1 && os.Args[1] == "receive" {
@@ -162,17 +167,23 @@ func main() {
 	}
 	r.Scanner = withUnscored(r.Scanner.(scanner.Trivy), unscored)
 	if cfg.Runtime.Enabled {
-		r.Evidence = evidence.NewFileProvider(cfg.Runtime.EvidenceDir)
 		r.MuteUnfixableNotInUse = cfg.Runtime.MuteUnfixableNotInUse
-		// Config validation already rejects runtime.enabled alongside
-		// kubernetes.enabled, so lister is always the Docker adapter here;
-		// the type assertion just avoids widening ContainerLister itself
-		// with an Inspect method every other adapter would also need to
-		// implement.
-		if dc, ok := lister.(*docker.Client); ok {
-			r.Inspector = dc
-		} else {
+		switch client := lister.(type) {
+		case *kubernetes.Client:
+			// Every node has a Sensor of its own: its evidence is fetched
+			// from the relay Pod on that node every cycle.
+			collect, err := buildNodeEvidence(cfg, client)
+			if err != nil {
+				log.Error("runtime: the evidence of the nodes cannot be collected", "err", err)
+				os.Exit(1)
+			}
+			r.NodeEvidence = collect
+		case *docker.Client:
+			r.Evidence = evidence.NewFileProvider(cfg.Runtime.EvidenceDir)
+			r.Inspector = client
+		default:
 			log.Warn("runtime.enabled is set but the current runtime adapter cannot inspect containers; runtime usage will show as unavailable")
+			r.Evidence = evidence.NewFileProvider(cfg.Runtime.EvidenceDir)
 		}
 	}
 
@@ -206,12 +217,22 @@ func main() {
 		}
 		if pr := cfg.Remediation.PackageRemoval; pr.Enabled && imageReader != nil {
 			// Config validation has made sure of pull requests and of the
-			// Sensor's evidence, and so of Docker as the runtime.
+			// Sensor's evidence. apk runs where the other jobs do: in the
+			// work containers of a Docker host, or in work Pods of a
+			// namespace without network on a cluster.
+			apkSetup := dockerApkJobs(workSetup)
+			if cfg.Kubernetes.Enabled {
+				apkSetup = kubernetesApkJobsOnce(cfg, log)
+			}
 			r.Plan.Removal = &runner.RemovalConfig{
 				ObservationDays: pr.ObservationDays, Keep: pr.Keep, Files: imageReader,
-				Simulator: newApkSimulator(workSetup),
+				Simulator: newApkSimulator(apkSetup),
 			}
-			if jobs, problem := workSetup(); problem != nil {
+			if cfg.Kubernetes.Enabled {
+				if _, problem := apkSetup(); problem != nil {
+					log.Warn("package removal: apk cannot be run, so no removal is proposed", "reason", problem.reason, "detail", problem.detail, "err", problem.err)
+				}
+			} else if jobs, problem := workSetup(); problem != nil {
 				log.Warn("package removal: apk cannot be run, so no removal is proposed", "reason", problem.reason, "detail", problem.detail, "err", problem.err)
 			} else if r.Plan.Language == nil || r.Plan.Language.BeforeCycle == nil {
 				// The update stage, when it runs, brings the clients up to

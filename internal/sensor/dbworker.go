@@ -55,8 +55,10 @@ type dbJob struct {
 	// records at the moment loop decided to (re)try — the dbworker applies
 	// the exact same per-file backoff rule (shouldSkipForBackoff) loop
 	// itself would, without needing to share loop's own state at all.
-	rootPID       int
-	starttime     int64
+	rootPID   int
+	starttime int64
+	// scopePath is the generation's own (see generationState.scopePath).
+	scopePath     string
 	knownFailures []evidence.ParseFailure
 	interval      time.Duration
 	now           time.Time
@@ -236,7 +238,7 @@ func handleBuildJob(sockFD int, job dbJob) dbResult {
 	// the real read) could let a chroot/unshare happening in between mean
 	// this build's own result got attributed to a different root than the
 	// one it was actually read from.
-	r, basis := openRootWithBasis(init)
+	r, basis := openRootWithBasis(init, job.scopePath)
 	if !basis.ok {
 		return dbResult{kind: dbJobBuild, genKey: job.genKey, noChange: true}
 	}
@@ -254,7 +256,7 @@ func handleBuildJob(sockFD int, job dbJob) dbResult {
 	// itself wrong — but this result is not reported as usable unless the
 	// same identity is confirmed once more right after finishing.
 	h2, err := procfs.Open(job.rootPID)
-	same := err == nil && h2.Starttime() == job.starttime
+	same := err == nil && h2.Starttime() == job.starttime && stillInScope(h2, job.scopePath)
 	if err == nil {
 		h2.Close()
 	}

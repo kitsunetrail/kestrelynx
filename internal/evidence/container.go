@@ -2,18 +2,22 @@ package evidence
 
 import "time"
 
-// ContainerRef names one container. Runtime says which of the
-// runtime-specific fields is populated; "docker" is the only runtime value
-// this schema currently accepts (Namespace/Pod/Container exist so a future
-// Kubernetes Sensor can share this shape without a breaking schema change,
-// but nothing populates or accepts them yet).
+// ContainerRef names one container. Runtime says which runtime gave it its
+// ID: "docker" in a file of the Docker format, "containerd" in a Kubernetes
+// one. PodUID is the Pod the container belongs to as its cgroup names it, set
+// in a Kubernetes file alone; for a static Pod that is the hash of its
+// definition, not the UID of the mirror Pod the API shows.
 type ContainerRef struct {
-	Runtime   string `json:"runtime"`             // "docker" (only value written so far)
-	ID        string `json:"id,omitempty"`        // Docker: 64-hex container ID
-	Namespace string `json:"namespace,omitempty"` // Kubernetes only
-	Pod       string `json:"pod,omitempty"`       // Kubernetes only
-	Container string `json:"container,omitempty"` // Kubernetes only
+	Runtime string `json:"runtime"`
+	ID      string `json:"id,omitempty"` // 64 hex digits
+	PodUID  string `json:"pod_uid,omitempty"`
 }
+
+// The runtimes a ContainerRef names.
+const (
+	RuntimeDocker     = "docker"
+	RuntimeContainerd = "containerd"
+)
 
 // InitProcess identifies a container generation's init process: the
 // process that belongs to the container's cgroup, whose parent does not, and

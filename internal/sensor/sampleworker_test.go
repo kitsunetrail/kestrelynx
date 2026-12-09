@@ -100,7 +100,7 @@ func TestOpenRootWithBasis_ReaderMatchesItsOwnReportedBasis(t *testing.T) {
 	pid := os.Getpid()
 	starttime := mustStarttime(t, pid)
 
-	r, basis := openRootWithBasis(InitProcess{PID: pid, Starttime: starttime})
+	r, basis := openRootWithBasis(InitProcess{PID: pid, Starttime: starttime}, "")
 	if r == nil {
 		t.Fatalf("openRootWithBasis(self) returned a nil reader")
 	}
@@ -153,7 +153,7 @@ func TestOpenRootWithBasis_RejectsZombie(t *testing.T) {
 		t.Fatalf("test's own precondition failed: state = %q, want 'Z' (zombie)", string(rune(state)))
 	}
 
-	r, basis := openRootWithBasis(InitProcess{PID: pid, Starttime: starttime})
+	r, basis := openRootWithBasis(InitProcess{PID: pid, Starttime: starttime}, "")
 	if r != nil {
 		r.Close()
 	}

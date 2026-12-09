@@ -210,7 +210,7 @@ func (c *Client) RunningContainers(ctx context.Context) ([]inventory.Container, 
 	if err != nil {
 		return nil, err
 	}
-	containers := c.mapContainers(l.pods, l.platformByNode, l.rsByKey, l.jobByKey)
+	containers := c.mapContainers(l.pods, l.platformByNode, l.nodeUIDByNode, l.rsByKey, l.jobByKey)
 	sortContainers(containers)
 	return containers, nil
 }
@@ -224,7 +224,7 @@ func (c *Client) Observe(ctx context.Context) ([]inventory.Container, []remediat
 	if err != nil {
 		return nil, nil, err
 	}
-	containers := c.mapContainers(l.pods, l.platformByNode, l.rsByKey, l.jobByKey)
+	containers := c.mapContainers(l.pods, l.platformByNode, l.nodeUIDByNode, l.rsByKey, l.jobByKey)
 	sortContainers(containers)
 	return containers, bindingsOf(l, time.Now().UTC()), nil
 }
@@ -235,6 +235,7 @@ func (c *Client) Observe(ctx context.Context) ([]inventory.Container, []remediat
 type listing struct {
 	pods           []podRaw
 	platformByNode map[string]inventory.Platform
+	nodeUIDByNode  map[string]string
 	rsByKey        map[string]replicaSetRaw
 	jobByKey       map[string]jobRaw
 	idx            markerIndexes
@@ -289,6 +290,7 @@ func (c *Client) list(ctx context.Context, markers bool) (listing, error) {
 	l := listing{
 		pods:           pods,
 		platformByNode: indexPlatforms(nodes),
+		nodeUIDByNode:  indexNodeUIDs(nodes),
 		rsByKey:        indexReplicaSets(replicaSets),
 		jobByKey:       indexJobs(jobs),
 	}

@@ -3,6 +3,7 @@ package remediation
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/kitsunetrail/kestrelynx/internal/apkremoval"
@@ -323,6 +324,11 @@ func (s *startupReader) commandLine(argv []string, workdir string, env map[strin
 	return s.tries <= maxStartupResolves
 }
 
+// shellStartupVars are the variables that name a file a shell reads when it
+// starts: bash when it is not interactive, and sh and the shells that follow
+// it when they are.
+var shellStartupVars = []string{"BASH_ENV", "ENV"}
+
 // startupOwners returns the packages that hold a file the containers' start
 // settings name, which a removal must leave alone whatever was observed: a
 // script a shell reads is never seen executing. ok is false when a setting
@@ -365,6 +371,16 @@ func startupOwners(db *apkremoval.DB, files RemovalFiles, containers []RemovalCo
 		if !set || pathVar == "" {
 			return nil, false
 		}
+		// A shell reads the file one of these names before it runs
+		// anything, without the file being named on any command line. A
+		// container that sets one, has one whose value is not known, or may
+		// have one without it showing here, is not followed.
+		for _, name := range shellStartupVars {
+			value, set := env[name]
+			if value != "" || slices.Contains(c.EnvUnknown, name) || (c.EnvOpen && !set) {
+				return nil, false
+			}
+		}
 		searchPath := strings.Split(pathVar, ":")
 		workdir := c.WorkingDir
 		if workdir == "" {
@@ -396,6 +412,11 @@ func startupOwners(db *apkremoval.DB, files RemovalFiles, containers []RemovalCo
 					return nil, false
 				}
 			default:
+				return nil, false
+			}
+		}
+		for _, line := range c.Execs {
+			if !s.commandLine(line, workdir, env, searchPath) {
 				return nil, false
 			}
 		}

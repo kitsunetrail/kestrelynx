@@ -25,7 +25,7 @@ func simulationRequest(series int) remediation.ApkSimulationRequest {
 // the answer that the series has no runtime.
 func TestApkSimulator_SetupProblemIsAnError(t *testing.T) {
 	problem := &workProblem{reason: remediation.ReasonWorkImageNotConfigured, detail: "no work program is set up"}
-	sim := newApkSimulator(func() (*dockerJobs, *workProblem) { return nil, problem })
+	sim := newApkSimulator(func() (*apkJobs, *workProblem) { return nil, problem })
 	_, err := sim.SimulateRemoval(context.Background(), simulationRequest(3))
 	if err == nil {
 		t.Fatal("no error for a setup that failed")
@@ -43,7 +43,7 @@ func TestApkSimulator_SetupProblemIsAnError(t *testing.T) {
 func TestApkSimulator_NoWorkProgramIsAnError(t *testing.T) {
 	cfg := workTestConfig(t)
 	cfg.Remediation.Worker.ProgramDir = t.TempDir() // an empty directory
-	sim := newApkSimulator(dockerJobsOnce(cfg, quietLog()))
+	sim := newApkSimulator(dockerApkJobs(dockerJobsOnce(cfg, quietLog())))
 	_, err := sim.SimulateRemoval(context.Background(), simulationRequest(3))
 	if err == nil || errors.Is(err, remediation.ErrApkSeriesUnsupported) {
 		t.Errorf("err = %v, want a setup error", err)
@@ -53,7 +53,7 @@ func TestApkSimulator_NoWorkProgramIsAnError(t *testing.T) {
 func TestApkSimulator_SeriesWithoutARuntimeIsUnsupported(t *testing.T) {
 	cfg := workTestConfig(t)
 	withProgramDir(t, &cfg, "program")
-	sim := newApkSimulator(dockerJobsOnce(cfg, quietLog()))
+	sim := newApkSimulator(dockerApkJobs(dockerJobsOnce(cfg, quietLog())))
 	_, err := sim.SimulateRemoval(context.Background(), simulationRequest(9))
 	if !errors.Is(err, remediation.ErrApkSeriesUnsupported) {
 		t.Errorf("err = %v, want ErrApkSeriesUnsupported for a series the table has no row for", err)
@@ -66,7 +66,7 @@ func TestApkSimulator_SeriesWithoutARuntimeIsUnsupported(t *testing.T) {
 func TestApkSimulator_SeriesIsSupportedOnlyWhereTheRowIsTested(t *testing.T) {
 	cfg := workTestConfig(t)
 	withProgramDir(t, &cfg, "program")
-	sim := newApkSimulator(dockerJobsOnce(cfg, quietLog()))
+	sim := newApkSimulator(dockerApkJobs(dockerJobsOnce(cfg, quietLog())))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/kitsunetrail/kestrelynx/internal/analyze"
 	"github.com/kitsunetrail/kestrelynx/internal/apkremoval"
+	"github.com/kitsunetrail/kestrelynx/internal/docker"
 	"github.com/kitsunetrail/kestrelynx/internal/evidence"
 	"github.com/kitsunetrail/kestrelynx/internal/imagefs"
 	"github.com/kitsunetrail/kestrelynx/internal/inventory"
@@ -209,15 +210,27 @@ func (r Runner) attachRemoval(inputs []remediation.ImageInput, containers []inve
 		// observed is held once: every reference shares it.
 		seen, done := observed[scan.Subject.Key]
 		if !done {
+			kubeOf := map[string]*inventory.KubeContainer{}
+			for _, c := range own {
+				if c.Kube != nil {
+					kubeOf[c.Name] = c.Kube
+				}
+			}
 			seen.obs = analyze.ObserveOS(scan.Subject, own, *view, now)
 			for _, c := range seen.obs.Containers {
 				oc := remediation.RemovalContainer{
 					ID: c.ID, Name: c.Name, Excluded: c.Excluded, Supports: c.Supports, Reason: string(c.Reason), SinceStart: c.SinceStart,
 					ObservedSince: c.ObservedSince, GenerationSince: c.GenerationSince,
 					StartedAt: c.StartedAt, InitPID: c.InitPID, InitStarttime: c.InitStarttime,
-					Entrypoint: c.Start.Entrypoint, Cmd: c.Start.Cmd, Healthcheck: c.Start.Healthcheck, WorkingDir: c.Start.WorkingDir, Env: c.Start.Env,
-					StartOversize: c.Start.Oversize,
 				}
+				// What a Pod starts a container with is the image's own
+				// settings with the Pod's put over them.
+				start := c.Start
+				if kc, isKube := kubeOf[c.Name]; isKube {
+					start = kubeStartSettings(scan, kc.Start)
+				}
+				oc.Entrypoint, oc.Cmd, oc.Healthcheck, oc.WorkingDir, oc.Env = start.Entrypoint, start.Cmd, start.Healthcheck, start.WorkingDir, start.Env
+				oc.EnvUnknown, oc.EnvOpen, oc.Execs, oc.StartOversize = start.EnvUnknown, start.EnvOpen, start.Execs, start.Oversize
 				for _, p := range c.InUse {
 					oc.InUse = append(oc.InUse, apkremoval.Ref{Name: p.Name, Version: p.Version})
 				}
@@ -254,4 +267,81 @@ func (r Runner) attachRemoval(inputs []remediation.ImageInput, containers []inve
 			return apkremoval.UsageUnavailable
 		}
 	}
+}
+
+// kubeStartSettings are the settings a Kubernetes container starts with: the
+// image's own, with what the Pod spec sets put over them the way the kubelet
+// does. A command replaces the image's entrypoint and, unless arguments are
+// given too, leaves no arguments; arguments alone replace the image's.
+//
+// What cannot be told is left out rather than guessed. A variable whose value
+// comes from elsewhere (a Secret, a ConfigMap, a field of the Pod) or refers
+// to another variable is not set here and is named as unknown, so anything
+// that needs it is not followed; with variables taken from a whole ConfigMap
+// or Secret, any variable the spec does not set itself may have another value
+// than the image gives it, and only the spec's own are kept. A command, an
+// argument or the command of a probe or hook that refers to a variable in the
+// form the kubelet expands leaves the whole of the settings unknown.
+func kubeStartSettings(scan scanner.ImageScan, ks inventory.KubeStart) docker.StartSettings {
+	unknown := docker.StartSettings{Oversize: true}
+	if ks.Oversize || scan.ConfigStartOversize || scan.ConfigEnvTruncated {
+		return unknown
+	}
+	out := docker.StartSettings{Entrypoint: scan.ConfigEntrypoint, Cmd: scan.ConfigCmd, WorkingDir: scan.ConfigWorkingDir, Execs: ks.Execs, EnvOpen: ks.EnvFrom}
+	if len(ks.Command) > 0 {
+		out.Entrypoint, out.Cmd = ks.Command, nil
+	}
+	if len(ks.Args) > 0 {
+		out.Cmd = ks.Args
+	}
+	// The kubelet replaces $(NAME) in a command, in arguments and in the
+	// command of an exec probe with the value of the Pod's variable.
+	for _, words := range append([][]string{ks.Command, ks.Args}, ks.Execs...) {
+		for _, w := range words {
+			if strings.Contains(w, "$(") {
+				return unknown
+			}
+		}
+	}
+	if ks.WorkingDir != "" {
+		out.WorkingDir = ks.WorkingDir
+	}
+	var names []string
+	values := map[string]string{}
+	set := func(name, value string) {
+		if _, had := values[name]; !had {
+			names = append(names, name)
+		}
+		values[name] = value
+	}
+	if !ks.EnvFrom {
+		for _, e := range scan.ConfigEnv {
+			if name, value, ok := strings.Cut(e, "="); ok {
+				set(name, value)
+			}
+		}
+	}
+	unknownNames := map[string]bool{}
+	for _, e := range ks.Env {
+		if e.Indirect || strings.Contains(e.Value, "$(") {
+			delete(values, e.Name)
+			unknownNames[e.Name] = true
+			continue
+		}
+		delete(unknownNames, e.Name)
+		set(e.Name, e.Value)
+	}
+	for _, e := range ks.Env {
+		if unknownNames[e.Name] {
+			out.EnvUnknown = append(out.EnvUnknown, e.Name)
+			delete(unknownNames, e.Name)
+		}
+	}
+	for _, name := range names {
+		if value, ok := values[name]; ok {
+			out.Env = append(out.Env, name+"="+value)
+			delete(values, name)
+		}
+	}
+	return out
 }

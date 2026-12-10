@@ -3,8 +3,8 @@ package sandbox
 import "golang.org/x/sys/unix"
 
 // Probe is one denied-syscall check from the observer's self-check: a
-// syscall that should be unreachable once the container-wide profile and
-// the observer's own filter are both active. Err is the error the attempt
+// syscall that should be unreachable once BaseFilter and the observer's own
+// filter are both active. Err is the error the attempt
 // actually returned (nil on unexpected success).
 type Probe struct {
 	Name string
@@ -12,8 +12,8 @@ type Probe struct {
 }
 
 // Denied reports whether the probe's attempt was rejected specifically by a
-// permission check — errno EPERM, the action both ObserverFilter and the
-// distributed container profile use for every denial in this package. It
+// permission check — errno EPERM, the action BaseFilter and ObserverFilter
+// use for every denial in this package. It
 // deliberately does not treat any other error as "denied": an invalid
 // argument (EINVAL), a target that does not exist (ENOENT), or a bad file
 // descriptor (EBADF) all mean the attempt failed for some reason other than

@@ -118,8 +118,8 @@ func Run(cfg Config) error {
 
 // waitReadable blocks until cfg.SocketFD has data to read, an EOF/hangup to
 // report, or timeout elapses, using poll(2) — not setsockopt(SO_RCVTIMEO):
-// setsockopt is excluded from the Sensor's distributed container-wide
-// seccomp profile entirely (it has no legitimate use for a process that
+// setsockopt is refused by the Sensor's base seccomp filter, which the
+// parser inherits (it has no legitimate use for a process that
 // never touches a socket option after the observer creates the
 // socketpair), so a parser that tried to set a receive timeout that way
 // would fail before ever reporting its self-check, regardless of what its

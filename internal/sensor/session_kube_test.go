@@ -340,10 +340,10 @@ func TestCapListenersKeepsAFileReadable(t *testing.T) {
 	if o := back.Generations[1]; o.Truncated || len(o.OSPackages) != 1 || len(o.Executables) != 1 {
 		t.Fatalf("the other container's generation was changed: %+v", o)
 	}
-	// A Docker snapshot is left as it is.
+	// A Docker snapshot is cut the same way: its reader counts the same.
 	dockerSnap := evidence.Snapshot{Schema: evidence.Schema, Generations: []evidence.Generation{{ParseFailed: failures[:maxWrittenParseFailures+1]}}}
-	if fitSnapshot(&dockerSnap) || len(dockerSnap.Generations[0].ParseFailed) != maxWrittenParseFailures+1 {
-		t.Fatalf("a Docker snapshot was cut")
+	if !fitSnapshot(&dockerSnap) || len(dockerSnap.Generations[0].ParseFailed) != maxWrittenParseFailures || !dockerSnap.Generations[0].Truncated {
+		t.Fatalf("a Docker snapshot was not cut")
 	}
 	if len(failures) != evidence.MaxArrayElements+1 {
 		t.Fatalf("the session's own list was cut")

@@ -3,8 +3,9 @@
 # from the node's directory and does nothing else: it does not share the
 # node's PID namespace, has no capability and cannot write the directory.
 #
-# Before it is applied the namespace needs two Secrets (make-relay-secrets.sh
-# creates them together with the one the KestreLynx Pod mounts):
+# It mounts two Secrets of the namespace, which the Job kestrelynx-relay-secrets
+# creates together with the one the KestreLynx Pod mounts (the relay Pods start
+# once they exist):
 #   - kestrelynx-relay-tls: tls.crt and tls.key, a certificate for the name
 #     kestrelynx-relay
 #   - kestrelynx-relay-token: token, and during a change of token also
@@ -94,7 +95,7 @@ spec:
         - name: evidence
           hostPath:
             path: /var/lib/kestrelynx-runtime
-            type: Directory
+            type: DirectoryOrCreate
         - name: tls
           secret:
             secretName: kestrelynx-relay-tls

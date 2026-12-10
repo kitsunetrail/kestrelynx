@@ -13,8 +13,9 @@ import (
 
 // A file of the Docker format is read exactly as it was read before the
 // Kubernetes format existed. The keys that format added are, in a Docker
-// file, keys the format does not have: they are skipped whatever they hold,
-// as any unknown key is, and never fail the file. The three keys below that
+// file, keys the format does not have: what they hold is not read, as with
+// any unknown key, and only the bounds on how much a file may hold apply to
+// it. The three keys below that
 // name a Kubernetes object were reserved in the Docker format from its start
 // and keep their type there.
 //
@@ -59,13 +60,12 @@ func (d dockerSnapshot) snapshot() Snapshot {
 	return snap
 }
 
-// maxCountedValues is how many counted values a Kubernetes file may hold in
-// all: the elements of its arrays and the entries of its "kinds" objects,
+// maxCountedValues is how many counted values a file may hold in all: the elements of its arrays and the entries of its "kinds" objects,
 // which are what a file can make many of at little cost in bytes. A file is
 // bounded in bytes, but an element can be two bytes long and take hundreds
 // once it is read into a record: this bound, with the bounds on single
 // arrays and objects, is what bounds the memory reading a file takes. It is
-// far above what a node's evidence holds.
+// far above what the evidence of a host or a node holds.
 const (
 	maxCountedValues = 2_000_000
 	// maxKindsEntries bounds one "kinds" object. A Sensor writes at most the

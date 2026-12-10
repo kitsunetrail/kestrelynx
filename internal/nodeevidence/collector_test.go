@@ -634,6 +634,34 @@ func TestCollectChecksTheRelayCertificateAgainstTheConfiguredName(t *testing.T) 
 	}
 }
 
+// A CA file may hold several certificates, as while the CA of the relays is
+// being replaced; the relay's certificate may chain to any of them.
+func TestCollectTrustsEveryCertificateOfTheCAFile(t *testing.T) {
+	r := newRelay(t)
+	now := t0.Add(time.Minute)
+	r.body.Store(file(t, "node-a", "s1", t0, 1))
+	unrelated := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: mustSelfSigned(t)})
+	relayCA := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: r.srv.Certificate().Raw})
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	os.WriteFile(tokenFile, []byte(goodToken), 0o600)
+	for name, bundle := range map[string][]byte{
+		"the matching one last":  append(append([]byte(nil), unrelated...), relayCA...),
+		"the matching one first": append(append([]byte(nil), relayCA...), unrelated...),
+	} {
+		caFile := filepath.Join(t.TempDir(), "ca.crt")
+		if err := os.WriteFile(caFile, bundle, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := New(Config{StoreDir: t.TempDir(), Port: r.port(t), ServerName: "example.com", CAFile: caFile, TokenFile: tokenFile, Now: func() time.Time { return now }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res := collect(t, c, lister(oneNode())); res[0].State != StateAdopted {
+			t.Fatalf("%s: %+v", name, res[0])
+		}
+	}
+}
+
 func TestStoreIgnoresWhatDoesNotCheckOut(t *testing.T) {
 	r := newRelay(t)
 	now := t0.Add(time.Minute)

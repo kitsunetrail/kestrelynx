@@ -7,8 +7,8 @@ import (
 )
 
 // This file is a tiny, label-based classic-BPF (cBPF) assembler for
-// building seccomp programs by hand. Both filters this package installs
-// (ObserverFilter, ParserFilter) are small enough (well under BPF_MAXINSNS)
+// building seccomp programs by hand. The filters this package installs
+// (BaseFilter, ObserverFilter, ParserFilter) are small enough (well under BPF_MAXINSNS)
 // that computing raw relative jump offsets by hand would be error-prone and
 // hard to check by eye; a label lets each instruction be written next to the
 // condition it tests instead of next to an offset arithmetic comment.
@@ -142,12 +142,17 @@ func loadArgHigh(i int) insn { return stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, 
 // jeq/jset are the two comparisons these filters need against the
 // accumulator: equality, and "any of these bits set" (via AND then JNE 0,
 // expressed here directly as BPF_JSET so callers don't have to spell out
-// the AND step themselves).
+// the AND step themselves). jge below is the third.
 func jeq(k uint32, jt, jf string) insn {
 	return condJump(unix.BPF_JMP|unix.BPF_JEQ|unix.BPF_K, k, jt, jf)
 }
 func jset(k uint32, jt, jf string) insn {
 	return condJump(unix.BPF_JMP|unix.BPF_JSET|unix.BPF_K, k, jt, jf)
+}
+
+// jge tests "accumulator >= k", unsigned.
+func jge(k uint32, jt, jf string) insn {
+	return condJump(unix.BPF_JMP|unix.BPF_JGE|unix.BPF_K, k, jt, jf)
 }
 
 func ret(action uint32) insn { return stmt(unix.BPF_RET|unix.BPF_K, action) }

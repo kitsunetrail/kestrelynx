@@ -20,7 +20,7 @@ const openWriteFlagsMask = uint32(unix.O_WRONLY | unix.O_RDWR | unix.O_CREAT | u
 // process has already opened its evidence file, created its eBPF objects,
 // dropped CAP_BPF/CAP_PERFMON, and spawned the parser over a socketpair.
 // From that point on this filter denies every remaining way the observer
-// could write, execute, signal another process, or open a new
+// could write, execute, signal another process, lock a file, or open a new
 // communication channel — leaving it able to read (procfs, package DBs it
 // hands off to the parser as fds), pwrite/ftruncate/fsync its one evidence
 // fd, and operate the BPF maps it already holds open.
@@ -62,7 +62,9 @@ func ObserverFilter(selfPID int32) ([]unix.SockFilter, error) {
 		labeled("l9", jeq(uint32(unix.SYS_SOCKETPAIR), "deny", "l10")),
 		labeled("l10", jeq(uint32(unix.SYS_OPENAT), "check_openat", "l11")),
 		labeled("l11", jeq(uint32(unix.SYS_TGKILL), "check_tgkill", "l12")),
-		labeled("l12", jeq(uint32(unix.SYS_BPF), "check_bpf", "allow")),
+		labeled("l12", jeq(uint32(unix.SYS_BPF), "check_bpf", "l13")),
+		labeled("l13", jeq(uint32(unix.SYS_FLOCK), "deny", "l14")),
+		labeled("l14", jeq(uint32(unix.SYS_FCNTL), "check_fcntl", "allow")),
 
 		// check_openat: deny if the flags argument (arg 2) has any of the
 		// simple write-ish bits set (any-of test, jset), OR if it is an
@@ -95,6 +97,20 @@ func ObserverFilter(selfPID int32) ([]unix.SockFilter, error) {
 		labeled("bpf2", jeq(bpfMapUpdateElem, "allow", "bpf3")),
 		labeled("bpf3", jeq(bpfMapDeleteElem, "allow", "bpf4")),
 		labeled("bpf4", jeq(bpfMapGetNextKey, "allow", "deny")),
+
+		// check_fcntl: deny the commands that put a lock or a lease on a
+		// file. The observer opens the files of other containers to read
+		// them, and a lock it held on one would keep the container that
+		// owns it from taking its own. The one lock the Sensor takes, on a
+		// file of its own directory, is taken before this filter exists.
+		labeled("check_fcntl", loadArgHigh(1)),
+		jeq(0, "check_fcntl_low", "deny"),
+		labeled("check_fcntl_low", loadArgLow(1)),
+		jeq(uint32(unix.F_SETLK), "deny", "fcntl2"),
+		labeled("fcntl2", jeq(uint32(unix.F_SETLKW), "deny", "fcntl3")),
+		labeled("fcntl3", jeq(uint32(unix.F_OFD_SETLK), "deny", "fcntl4")),
+		labeled("fcntl4", jeq(uint32(unix.F_OFD_SETLKW), "deny", "fcntl5")),
+		labeled("fcntl5", jeq(uint32(unix.F_SETLEASE), "deny", "allow")),
 
 		labeled("allow", ret(unix.SECCOMP_RET_ALLOW)),
 		labeled("deny", ret(unix.SECCOMP_RET_ERRNO|uint32(unix.EPERM))),

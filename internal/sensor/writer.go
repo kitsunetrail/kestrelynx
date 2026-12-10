@@ -211,10 +211,10 @@ const (
 const maxWrittenListeners = 1024
 
 // maxWrittenParseFailures is how many failed inputs of one generation's
-// package database a Kubernetes file names, for the same reason.
+// package database a file names, for the same reason.
 const maxWrittenParseFailures = 1024
 
-// capListeners cuts the lists of a Kubernetes file that nothing else bounds
+// capListeners cuts the lists of a file that nothing else bounds
 // (the listening sockets of a process, the failed inputs of a generation) to
 // what a file names of them, in copies: the records are shared with the
 // session. A generation with a list that was cut is marked truncated.
@@ -270,15 +270,15 @@ func capListeners(gens []evidence.Generation) bool {
 }
 
 // fitSnapshot brings a snapshot within what its reader takes, and says
-// whether anything was cut. For a Kubernetes file the lists nothing else
-// bounds are cut first, before anything is measured: measuring encodes every
-// generation whole, and what one container piled up must not use up the
-// room of the node's other containers.
+// whether anything was cut. The lists nothing else bounds are cut first,
+// before anything is measured: measuring encodes every generation whole, and
+// what one container piled up must not use up the room of the other
+// containers. The reader counts the values of a file of either format before
+// it reads it, so a file of either format is kept within the same bounds.
 func fitSnapshot(snap *evidence.Snapshot) bool {
-	kube := snap.Schema == evidence.SchemaKubernetes
-	capped := kube && capListeners(snap.Generations)
+	capped := capListeners(snap.Generations)
 	gens, modified := enforceWriteLimits(snap.Generations)
-	if kube && trimToValueBudget(&gens, evidence.MaxCountedValues-valueBudgetMargin) {
+	if trimToValueBudget(&gens, evidence.MaxCountedValues-valueBudgetMargin) {
 		modified = true
 	}
 	snap.Generations = gens
@@ -286,10 +286,10 @@ func fitSnapshot(snap *evidence.Snapshot) bool {
 }
 
 // valueBudgetMargin is how far under the reader's bound on counted values a
-// Kubernetes file is kept.
+// file is kept.
 const valueBudgetMargin = 100_000
 
-// trimToValueBudget keeps what a Kubernetes file holds under the number of
+// trimToValueBudget keeps what a file holds under the number of
 // values its reader counts before it reads a file: a file over that bound
 // would be refused whole, by the main body and by the next session of this
 // Sensor alike. Generations that have ended go first, the oldest first. Then

@@ -60,3 +60,50 @@ func (p *FileProvider) Load(_ context.Context) (Snapshot, error) {
 	p.prev = &snap
 	return snap, nil
 }
+
+// SourceProvider reads the evidence from a function that returns the bytes of
+// the file, such as one that fetches it from a container, through the same
+// Reader as FileProvider and with the same last-snapshot fallback.
+type SourceProvider struct {
+	source func(ctx context.Context) ([]byte, error)
+	// RetryDelay is how long a read waits before its one retry on a
+	// torn write; NewSourceProvider sets the production default.
+	RetryDelay time.Duration
+	// Now, when set, replaces time.Now (tests only).
+	Now func() time.Time
+	// Identity, when set, names what the source reads from (a container ID,
+	// say). The last snapshot is dropped when the name differs from the one of
+	// the previous Load, so a value read from one container never stands in for
+	// the evidence of another.
+	Identity func(ctx context.Context) string
+
+	prev   *Snapshot
+	lastID string
+}
+
+// NewSourceProvider builds a SourceProvider that reads the evidence file's
+// bytes with source.
+func NewSourceProvider(source func(ctx context.Context) ([]byte, error)) *SourceProvider {
+	return &SourceProvider{source: source, RetryDelay: time.Second}
+}
+
+// Load reads and validates the current snapshot; ctx is handed to the source.
+func (p *SourceProvider) Load(ctx context.Context) (Snapshot, error) {
+	now := time.Now
+	if p.Now != nil {
+		now = p.Now
+	}
+	if p.Identity != nil {
+		if id := p.Identity(ctx); id != p.lastID {
+			p.prev = nil
+			p.lastID = id
+		}
+	}
+	r := Reader{RetryDelay: p.RetryDelay, Source: func() ([]byte, error) { return p.source(ctx) }}
+	snap, err := r.Read(now(), p.prev)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	p.prev = &snap
+	return snap, nil
+}

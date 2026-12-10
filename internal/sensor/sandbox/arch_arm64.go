@@ -33,3 +33,14 @@ const currentAuditArch uint32 = 0xC00000B7
 func legacySyscallsToDeny() []uint32 {
 	return nil
 }
+
+// baseNumberGuard contributes nothing on arm64: there is no second syscall
+// table reached under the same audit architecture. (A 32-bit caller reads as
+// AUDIT_ARCH_ARM, which the architecture check already denies.)
+func baseNumberGuard(string) []insn { return nil }
+
+// baseDeniedArch is empty on arm64: rename, link, symlink, unlink, mkdir,
+// rmdir, mknod, chmod, chown, lchown, utime, utimes and futimesat have no
+// number of their own here, for the reason legacySyscallsToDeny gives for
+// open and creat. Their *at forms are in BaseFilter's shared list.
+func baseDeniedArch() []DeniedSyscall { return nil }

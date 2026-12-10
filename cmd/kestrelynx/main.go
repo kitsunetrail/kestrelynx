@@ -59,6 +59,16 @@ func main() {
 		return
 	}
 
+	if len(os.Args) > 1 && os.Args[1] == "sensor-evidence-dir" {
+		runSensorEvidenceDirCommand(os.Args[2:])
+		return
+	}
+
+	if len(os.Args) > 1 && os.Args[1] == "sensor-relay-secrets" {
+		runSensorRelaySecretsCommand(os.Args[2:])
+		return
+	}
+
 	// `kestrelynx receive` is the init container of a work Pod (see receive.go);
 	// like sensor it is dispatched before the flag set parses os.Args.
 	if len(os.Args) > 1 && os.Args[1] == "receive" {
@@ -179,12 +189,14 @@ func main() {
 			}
 			r.NodeEvidence = collect
 		case *docker.Client:
-			r.Evidence = evidence.NewFileProvider(cfg.Runtime.EvidenceDir)
+			configureDockerRuntime(cfg.Runtime.EvidenceDir, dockerSocket, log, &r)
 			r.Inspector = client
 		default:
 			log.Warn("runtime.enabled is set but the current runtime adapter cannot inspect containers; runtime usage will show as unavailable")
 			r.Evidence = evidence.NewFileProvider(cfg.Runtime.EvidenceDir)
 		}
+	} else if _, ok := lister.(*docker.Client); ok {
+		removeManagedSensor(dockerSocket, log)
 	}
 
 	if cfg.Remediation.Enabled {

@@ -150,8 +150,8 @@ type ledgerEntry struct {
 // whatever went wrong building the index, but never the index's own ledger
 // or path->owner mapping — a real image's ledger can hold hundreds of
 // packages, and returning it all in one message risks exceeding the
-// response's own size budget (this container's distributed seccomp profile
-// excludes setsockopt entirely, so neither side can ever raise the
+// response's own size budget (the Sensor's base seccomp filter
+// refuses setsockopt entirely, so neither side can ever raise the
 // underlying AF_UNIX socket's send buffer past its default size, quite
 // aside from the byte budget this package enforces on top of that). A
 // caller that needs the ledger pages through it afterward with "ledger"

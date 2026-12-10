@@ -1,0 +1,462 @@
+# Runs the KestreLynx Sensor in a Kubernetes cluster: the namespace of the
+# Sensor and the relay, the Job (and the CronJob that renews its result) that
+# makes the Secrets the relay and the KestreLynx Pod share with the rights it
+# needs, the Sensor and the relay on every node, and the network policy of the
+# namespace. Apply it to the cluster as it is; nothing has to be prepared on
+# the nodes.
+#
+# It is the files of deploy/kubernetes/sensor joined in the order of their
+# names by scripts/kubernetes_manifest.sh. In the repository, change those
+# files and run the script; a downloaded copy can be edited as it is.
+---
+# The namespace of the Sensor and of the relay that hands its evidence on.
+# Both mount a directory of the node, and the Sensor shares the node's PID
+# namespace and adds capabilities, so the namespace is exempt from the
+# baseline Pod Security level. No container in it is privileged.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kestrelynx-runtime
+  labels:
+    app.kubernetes.io/part-of: kestrelynx
+    pod-security.kubernetes.io/enforce: privileged
+---
+# What the Job that makes the relay's Secrets (06-secrets-job.yaml) may do: in
+# each of the two namespaces, create Secrets (a create cannot be limited by
+# name), and read and replace the ones it keeps by name. It cannot list Secrets or read any other.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kestrelynx-relay-secrets
+  namespace: kestrelynx
+  labels:
+    app.kubernetes.io/name: kestrelynx-relay-secrets
+    app.kubernetes.io/part-of: kestrelynx
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kestrelynx-relay-secrets
+  namespace: kestrelynx
+  labels:
+    app.kubernetes.io/part-of: kestrelynx
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["kestrelynx-relay-ca", "kestrelynx-relay-client"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kestrelynx-relay-secrets
+  namespace: kestrelynx
+  labels:
+    app.kubernetes.io/part-of: kestrelynx
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kestrelynx-relay-secrets
+subjects:
+  - kind: ServiceAccount
+    name: kestrelynx-relay-secrets
+    namespace: kestrelynx
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kestrelynx-relay-secrets
+  namespace: kestrelynx-runtime
+  labels:
+    app.kubernetes.io/part-of: kestrelynx
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["kestrelynx-relay-tls", "kestrelynx-relay-token"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kestrelynx-relay-secrets
+  namespace: kestrelynx-runtime
+  labels:
+    app.kubernetes.io/part-of: kestrelynx
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kestrelynx-relay-secrets
+subjects:
+  - kind: ServiceAccount
+    name: kestrelynx-relay-secrets
+    namespace: kestrelynx
+---
+# Keeps the Secrets the relay and the KestreLynx Pod share: a CA (stored in
+# the kestrelynx namespace and reused), the relay's certificate it signs and
+# the bearer token (see the command's own usage). The Job runs once when the
+# file is applied; the CronJob runs the same command each day and writes only
+# what is missing, no longer fits or has less than 30 days left, so a renewed
+# certificate reaches the Pod without a change of the CA it trusts.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kestrelynx-relay-secrets
+  namespace: kestrelynx
+  labels:
+    app.kubernetes.io/name: kestrelynx-relay-secrets
+    app.kubernetes.io/part-of: kestrelynx
+spec:
+  ttlSecondsAfterFinished: 300
+  backoffLimit: 4
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kestrelynx-relay-secrets
+        app.kubernetes.io/part-of: kestrelynx
+        io.kestrelynx.runtime.exclude: "true"
+    spec:
+      serviceAccountName: kestrelynx-relay-secrets
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: relay-secrets
+          image: ghcr.io/kitsunetrail/kestrelynx:latest
+          command: ["/usr/local/bin/kestrelynx"]
+          args: ["sensor-relay-secrets"]
+          securityContext:
+            privileged: false
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: kestrelynx-relay-secrets-renew
+  namespace: kestrelynx
+  labels:
+    app.kubernetes.io/name: kestrelynx-relay-secrets
+    app.kubernetes.io/part-of: kestrelynx
+spec:
+  schedule: "17 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 300
+      backoffLimit: 4
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: kestrelynx-relay-secrets
+            app.kubernetes.io/part-of: kestrelynx
+            io.kestrelynx.runtime.exclude: "true"
+        spec:
+          serviceAccountName: kestrelynx-relay-secrets
+          restartPolicy: OnFailure
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: relay-secrets
+              image: ghcr.io/kitsunetrail/kestrelynx:latest
+              command: ["/usr/local/bin/kestrelynx"]
+              args: ["sensor-relay-secrets"]
+              securityContext:
+                privileged: false
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+---
+# The Sensor: one Pod on every node, which watches the processes of the
+# node's containers and writes what it sees to a directory of the node.
+#
+# The directory of the node it writes to, /var/lib/kestrelynx-runtime, is
+# created by the kubelet when it is absent. The init container below, which
+# runs as root with two capabilities, makes it owned by 65532:65532 with mode
+# 0750 before the Sensor starts, and the Sensor does not start on a directory
+# that is anything else. Nothing has to be prepared on the nodes.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kestrelynx-sensor
+  namespace: kestrelynx-runtime
+  labels:
+    app.kubernetes.io/name: kestrelynx-sensor
+    app.kubernetes.io/part-of: kestrelynx
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kestrelynx-sensor
+  # One Sensor observes a node: the old Pod is gone before the new one
+  # starts. The Sensor also locks its directory, so a second one that starts
+  # anyway does not observe.
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kestrelynx-sensor
+        app.kubernetes.io/part-of: kestrelynx
+        io.kestrelynx.runtime.exclude: "true"
+    spec:
+      hostPID: true
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        - name: evidence-dir
+          image: ghcr.io/kitsunetrail/kestrelynx:latest
+          command: ["/usr/local/bin/kestrelynx"]
+          args: ["sensor-evidence-dir", "--path", "/var/lib/kestrelynx-runtime"]
+          securityContext:
+            runAsUser: 0
+            privileged: false
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["CHOWN", "FOWNER"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: evidence
+              mountPath: /var/lib/kestrelynx-runtime
+      containers:
+        - name: sensor
+          image: ghcr.io/kitsunetrail/kestrelynx:latest
+          command: ["/usr/local/bin/kestrelynx-sensor"]
+          args: ["sensor", "--platform", "kubernetes", "--evidence-dir", "/var/lib/kestrelynx-runtime", "--host-cgroup-root", "/host/cgroup"]
+          env:
+            - name: KESTRELYNX_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: KESTRELYNX_POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            runAsNonRoot: true
+            privileged: false
+            readOnlyRootFilesystem: true
+            # The program takes its four capabilities from its own file when
+            # it is started, which "false" here would prevent; it then sets
+            # no_new_privs on itself before it observes anything.
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["SYS_PTRACE", "DAC_READ_SEARCH", "BPF", "PERFMON"]
+            seccompProfile:
+              type: RuntimeDefault
+            # Under the runtime's default AppArmor profile the threads of the
+            # program may not signal each other on some nodes, and the
+            # program does not start.
+            appArmorProfile:
+              type: Unconfined
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: host-cgroup
+              mountPath: /host/cgroup
+              readOnly: true
+            - name: evidence
+              mountPath: /var/lib/kestrelynx-runtime
+      volumes:
+        - name: host-cgroup
+          hostPath:
+            path: /sys/fs/cgroup
+            type: Directory
+        - name: evidence
+          hostPath:
+            path: /var/lib/kestrelynx-runtime
+            type: DirectoryOrCreate
+---
+# The relay: one Pod on every node the Sensor runs on, which hands the
+# Sensor's evidence file to the KestreLynx Pod over TLS. It reads the file
+# from the node's directory and does nothing else: it does not share the
+# node's PID namespace, has no capability and cannot write the directory.
+#
+# It mounts two Secrets of the namespace, which the Job kestrelynx-relay-secrets
+# creates together with the one the KestreLynx Pod mounts (the relay Pods start
+# once they exist):
+#   - kestrelynx-relay-tls: tls.crt and tls.key, a certificate for the name
+#     kestrelynx-relay
+#   - kestrelynx-relay-token: token, and during a change of token also
+#     previous-token
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kestrelynx-relay
+  namespace: kestrelynx-runtime
+  labels:
+    app.kubernetes.io/name: kestrelynx-relay
+    app.kubernetes.io/part-of: kestrelynx
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kestrelynx-relay
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kestrelynx-relay
+        app.kubernetes.io/part-of: kestrelynx
+        io.kestrelynx.runtime.exclude: "true"
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        # Another user than the Sensor's, in the Sensor's group: the file is
+        # readable by the group, and the relay cannot touch the Sensor's
+        # processes or write its directory.
+        runAsUser: 65533
+        runAsGroup: 65532
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: relay
+          image: ghcr.io/kitsunetrail/kestrelynx:latest
+          command: ["/usr/local/bin/kestrelynx"]
+          args:
+            - sensor-relay
+            - --evidence-dir=/var/lib/kestrelynx-runtime
+            - --listen=:8443
+            - --tls-cert-file=/etc/kestrelynx-relay/tls/tls.crt
+            - --tls-key-file=/etc/kestrelynx-relay/tls/tls.key
+            - --token-file=/etc/kestrelynx-relay/token/token
+            - --previous-token-file=/etc/kestrelynx-relay/token/previous-token
+          ports:
+            - name: evidence
+              containerPort: 8443
+          securityContext:
+            privileged: false
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: evidence
+              scheme: HTTPS
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: evidence
+              mountPath: /var/lib/kestrelynx-runtime
+              readOnly: true
+            # Mounted whole, not by subPath: a Secret that is changed then
+            # reaches the Pod without a restart.
+            - name: tls
+              mountPath: /etc/kestrelynx-relay/tls
+              readOnly: true
+            - name: token
+              mountPath: /etc/kestrelynx-relay/token
+              readOnly: true
+      volumes:
+        - name: evidence
+          hostPath:
+            path: /var/lib/kestrelynx-runtime
+            type: DirectoryOrCreate
+        - name: tls
+          secret:
+            secretName: kestrelynx-relay-tls
+        - name: token
+          secret:
+            secretName: kestrelynx-relay-token
+---
+# What may reach the Pods of this namespace, where the cluster's network
+# plugin enforces NetworkPolicy: the relay is reached on its one port from the
+# KestreLynx Pod, the Sensor is reached by nothing, and neither opens a
+# connection of its own. (The Sensor cannot in any case: its seccomp profile
+# refuses the system calls.) Traffic from a Pod's own node is always let
+# through by Kubernetes, and a policy on the KestreLynx Pod's namespace that
+# limits what it may reach has to let it reach the relays.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kestrelynx-runtime
+  namespace: kestrelynx-runtime
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kestrelynx-relay
+  namespace: kestrelynx-runtime
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kestrelynx-relay
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kestrelynx
+          podSelector:
+            matchLabels:
+              app: kestrelynx
+      ports:
+        - protocol: TCP
+          port: 8443

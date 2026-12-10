@@ -322,6 +322,20 @@ func (c *Client) listContainers(ctx context.Context) ([]inventory.Container, err
 		return nil, fmt.Errorf("list containers: %w", err)
 	}
 
+	// The Sensor container this process keeps is created from the ID of this
+	// container's image, so the daemon lists it under that ID where every
+	// other container has the name it was started from. It is the same image
+	// as this container's and is listed under this container's reference, so
+	// that the two are one image to scan and to report.
+	var self container
+	if c.selfID != "" {
+		for _, ct := range raw {
+			if ct.ID == c.selfID {
+				self = ct
+			}
+		}
+	}
+
 	containers := make([]inventory.Container, 0, len(raw))
 	for _, ct := range raw {
 		if isWorkContainer(ct) {
@@ -329,6 +343,9 @@ func (c *Client) listContainers(ctx context.Context) ([]inventory.Container, err
 			// short-lived job, not a workload: it is never scanned, notified
 			// about or observed.
 			continue
+		}
+		if ct.Labels[labelManaged] == managedSensor && self.Image != "" && ct.ImageID != "" && ct.ImageID == self.ImageID {
+			ct.Image = self.Image
 		}
 		img := inventory.RunningImage{Ref: ct.Image}
 		if d, ok := inventory.ParseDigest(inventory.DigestConfig, ct.ImageID); ok {

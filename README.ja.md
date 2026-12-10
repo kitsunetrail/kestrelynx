@@ -240,7 +240,8 @@ docker compose logs -f
 
 ### Dockerソケットへのアクセス
 
-- **対象取得**：`GET /containers/json`による稼働中コンテナの一覧取得、`runtime.enabled: true`では本体が`GET /containers/{id}/json`も使用
+- **対象取得**：`GET /containers/json`による稼働中コンテナの一覧取得
+- **使用状況**：`runtime.enabled: true`では本体が`GET /containers/{id}/json`を使い、Sensorのコンテナを作成・起動・削除し、そのコンテナから証拠ファイルを取得する
 - **イメージ読み取り**：TrivyからDocker APIへのアクセス
 - **コンテナ操作**：修正PR有効時に、言語パッケージ更新用の所有する作業用コンテナを作成・起動・削除し、監視対象のアプリケーションコンテナは変更しない
 - **作業用コンテナの制限**：非root、全capabilityの削除、no-new-privileges、資源と時間の上限

@@ -404,9 +404,9 @@ Containers with the label `io.kestrelynx.runtime.exclude=true` are excluded from
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `runtime.enabled` | `false` | Read Sensor evidence and include runtime usage in notifications. Leave disabled when no Sensor is installed. |
+| `runtime.enabled` | `false` | Read Sensor evidence and include runtime usage in notifications. On Docker, the main agent starts the Sensor container. |
 | `runtime.mute_unfixable_not_in_use` | `false` | Mute eligible findings with no fix and no observed use for 7+ days in Slack. Requires `runtime.enabled: true`; priority is unchanged and all findings remain in the generic webhook. |
-| `runtime.evidence_dir` | `/var/lib/kestrelynx-runtime` | On Docker, set the absolute mount path of the Sensor evidence volume to match the Sensor's `--evidence-dir`. |
+| `runtime.evidence_dir` | `/var/lib/kestrelynx-runtime` | Absolute path where the evidence volume of a manually started Docker Sensor is mounted in the main container. |
 
 On Kubernetes, the main Pod uses the following settings to fetch and store observations from each node.
 

@@ -12,3 +12,7 @@ package main
 // observerFilter() can call probeLegacyOpenCreat() unconditionally without
 // a build tag of its own.
 func probeLegacyOpenCreat() {}
+
+// probeArchBaseFilter has nothing to try on arm64: BaseFilter refuses no
+// call there that it does not refuse everywhere.
+func probeArchBaseFilter() {}

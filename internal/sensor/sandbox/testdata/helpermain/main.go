@@ -40,6 +40,7 @@ import (
 	"os/exec"
 	"runtime"
 	"time"
+	"unsafe"
 
 	"github.com/kitsunetrail/kestrelynx/internal/sensor/sandbox"
 	"golang.org/x/sys/unix"
@@ -70,6 +71,8 @@ func main() {
 		parserLonglived()
 	case "self-check-full":
 		selfCheckFull()
+	case "base-filter":
+		baseFilter()
 	default:
 		fmt.Fprintf(os.Stderr, "unknown role %q (set KL_SANDBOX_HELPER)\n", role)
 		os.Exit(2)
@@ -195,6 +198,21 @@ func observerFilter() {
 	tid := unix.Gettid()
 	errTgkillSelf := unix.Tgkill(os.Getpid(), tid, unix.Signal(0))
 	result("tgkill_self", errTgkillSelf)
+
+	// A file opened to be read, as the files of other containers are, takes
+	// no lock and no lease.
+	if lockFD, err := unix.Open("/etc/hostname", unix.O_RDONLY|unix.O_CLOEXEC, 0); err == nil {
+		result("flock_shared", unix.Flock(lockFD, unix.LOCK_SH|unix.LOCK_NB))
+		readLock := unix.Flock_t{Type: unix.F_RDLCK, Whence: 0}
+		result("fcntl_setlk", unix.FcntlFlock(uintptr(lockFD), unix.F_SETLK, &readLock))
+		result("fcntl_ofd_setlk", unix.FcntlFlock(uintptr(lockFD), unix.F_OFD_SETLK, &readLock))
+		_, errLease := unix.FcntlInt(uintptr(lockFD), unix.F_SETLEASE, unix.F_RDLCK)
+		result("fcntl_setlease", errLease)
+		_, errGetfl := unix.FcntlInt(uintptr(lockFD), unix.F_GETFL, 0)
+		result("fcntl_getfl", errGetfl)
+	} else {
+		die("open /etc/hostname", err)
+	}
 	errTgkillOther := unix.Tgkill(os.Getpid()+1, tid, unix.Signal(0))
 	result("tgkill_other", errTgkillOther)
 	runtime.UnlockOSThread()
@@ -607,4 +625,159 @@ func selfCheckFull() {
 	}
 	fmt.Println(string(enc))
 	os.Exit(0)
+}
+
+// baseFilter installs BaseFilter the way the observer does at the start of
+// a session and tries what it refuses and what it has to leave alone. With
+// KL_SANDBOX_SELF_CHECK=1 it goes on to run the observer's own self-check
+// probes under BaseFilter and ObserverFilter together, the two filters a
+// real observer runs under when no profile was handed to the container
+// runtime.
+func baseFilter() {
+	active, err := sandbox.RuntimeFilterActive()
+	if err != nil {
+		die("RuntimeFilterActive", err)
+	}
+	fmt.Printf("runtime_filter_active_before=%t\n", active)
+
+	if err := sandbox.SetNoNewPrivsAll(); err != nil {
+		die("SetNoNewPrivsAll", err)
+	}
+	if err := sandbox.InstallBaseFilter(); err != nil {
+		die("InstallBaseFilter", err)
+	}
+	active, err = sandbox.RuntimeFilterActive()
+	if err != nil {
+		die("RuntimeFilterActive after install", err)
+	}
+	fmt.Printf("filter_active_after=%t\n", active)
+
+	if os.Getenv("KL_SANDBOX_SELF_CHECK") == "1" {
+		// Started under BaseFilter, which the child inherits; it then puts
+		// ObserverFilter on itself.
+		unsafeProbes, err := sandbox.RunUnsafeProbesInSubprocess()
+		if err != nil {
+			die("RunUnsafeProbesInSubprocess", err)
+		}
+		filter, err := sandbox.ObserverFilter(int32(os.Getpid()))
+		if err != nil {
+			die("ObserverFilter", err)
+		}
+		if err := sandbox.InstallFilter(filter); err != nil {
+			die("InstallFilter", err)
+		}
+		for _, p := range sandbox.RunProbes() {
+			result(p.Name, p.Err)
+		}
+		for _, p := range unsafeProbes {
+			result(p.Name, p.Err)
+		}
+		os.Exit(0)
+	}
+
+	_, errSocket := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+	result("socket_unix", errSocket)
+	_, errSocketInet := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
+	result("socket_inet", errSocketInet)
+
+	_, errPairDgram := unix.Socketpair(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
+	result("socketpair_dgram", errPairDgram)
+	_, errPairStream := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	result("socketpair_stream", errPairStream)
+	// A protocol other than 0: without the filter the kernel answers
+	// EPROTONOSUPPORT (an ERROR line).
+	_, errPairProto := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 1)
+	result("socketpair_seqpacket_protocol", errPairProto)
+	_, _, errnoMsg := unix.Syscall(unix.SYS_MSGGET, 0, 0, 0)
+	result("msgget", errnoOrNil(errnoMsg))
+	_, _, errnoSem := unix.Syscall(unix.SYS_SEMGET, 0, 1, 0)
+	result("semget", errnoOrNil(errnoSem))
+	_, _, errnoShm := unix.Syscall(unix.SYS_SHMGET, 0, 4096, 0)
+	result("shmget", errnoOrNil(errnoShm))
+	_, _, errnoMq := unix.Syscall(unix.SYS_MQ_UNLINK, 0, 0, 0)
+	result("mq_unlink", errnoOrNil(errnoMq))
+	// Who is signalled about a descriptor, and with what: asked of the
+	// process itself, which the kernel would allow.
+	_, errSetown := unix.FcntlInt(0, unix.F_SETOWN, os.Getpid())
+	result("fcntl_setown", errSetown)
+	// struct f_owner_ex { int type; pid_t pid; } with F_OWNER_PID (1).
+	ownerEx := struct{ Type, Pid int32 }{1, int32(os.Getpid())}
+	_, _, errnoOwnEx := unix.Syscall(unix.SYS_FCNTL, 0, uintptr(unix.F_SETOWN_EX), uintptr(unsafe.Pointer(&ownerEx)))
+	result("fcntl_setown_ex", errnoOrNil(errnoOwnEx))
+	_, errSetsig := unix.FcntlInt(0, unix.F_SETSIG, 0)
+	result("fcntl_setsig", errSetsig)
+	_, errGetfl := unix.FcntlInt(0, unix.F_GETFL, 0)
+	result("fcntl_getfl", errGetfl)
+	// The limits of the parent, a process of the same user, and its own.
+	var lim unix.Rlimit
+	result("prlimit_other", unix.Prlimit(os.Getppid(), unix.RLIMIT_NOFILE, nil, &lim))
+	result("prlimit_self", unix.Prlimit(0, unix.RLIMIT_NOFILE, nil, &lim))
+	result("setpriority", unix.Setpriority(unix.PRIO_PROCESS, 0, 0))
+	var cpus unix.CPUSet
+	cpus.Set(0)
+	result("sched_setaffinity", unix.SchedSetaffinity(0, &cpus))
+	fds, errPairSeq := unix.Socketpair(unix.AF_UNIX, unix.SOCK_SEQPACKET|unix.SOCK_CLOEXEC, 0)
+	result("socketpair_seqpacket", errPairSeq)
+	if errPairSeq == nil {
+		// The pair that is allowed is used with sendmsg and recvmsg, which
+		// stay; sendto on it is one of the calls refused.
+		result("sendmsg_on_pair", unix.Sendmsg(fds[0], []byte("x"), nil, nil, 0))
+		buf := make([]byte, 1)
+		_, _, _, _, errRecv := unix.Recvmsg(fds[1], buf, nil, 0)
+		result("recvmsg_on_pair", errRecv)
+		result("sendto_on_pair", unix.Sendto(fds[0], []byte("x"), 0, nil))
+	}
+
+	h := unix.NewFileHandle(0, make([]byte, 8))
+	_, errHandle := unix.OpenByHandleAt(unix.AT_FDCWD, h, unix.O_RDONLY)
+	result("open_by_handle_at", errHandle)
+
+	// A path that is not there: without the filter these fail with ENOENT
+	// (an ERROR line), with it they are refused before the path is read.
+	const missing = "/tmp/kl-sandbox-base-filter-no-such-entry"
+	result("unlinkat", unix.Unlinkat(unix.AT_FDCWD, missing, 0))
+	result("mkdirat", unix.Mkdirat(unix.AT_FDCWD, missing+"/sub", 0o700))
+	result("renameat2", unix.Renameat2(unix.AT_FDCWD, missing, unix.AT_FDCWD, missing+"2", 0))
+	result("fchmodat", unix.Fchmodat(unix.AT_FDCWD, missing, 0o600, 0))
+	result("fchownat", unix.Fchownat(unix.AT_FDCWD, missing, os.Getuid(), os.Getgid(), 0))
+	result("truncate", unix.Truncate(missing, 0))
+	result("setxattr", unix.Setxattr(missing, "user.kl", []byte("x"), 0))
+
+	_, _, errnoIoctl := unix.Syscall(unix.SYS_IOCTL, 0, uintptr(unix.TCGETS), 0)
+	result("ioctl", errnoOrNil(errnoIoctl))
+	_, _, errnoUring := unix.Syscall(unix.SYS_IO_URING_SETUP, 0, 0, 0)
+	result("io_uring_setup", errnoOrNil(errnoUring))
+	_, _, errnoPerf := unix.Syscall6(unix.SYS_PERF_EVENT_OPEN, 0, 0, 0, 0, 0, 0)
+	result("perf_event_open", errnoOrNil(errnoPerf))
+	_, _, errnoVM := unix.Syscall6(unix.SYS_PROCESS_VM_READV, uintptr(os.Getpid()), 0, 0, 0, 0, 0)
+	result("process_vm_readv", errnoOrNil(errnoVM))
+
+	probeArchBaseFilter()
+
+	// What the observer still does after this filter and before its own:
+	// open the evidence file for writing, write through the descriptor,
+	// start the parser.
+	// mkdirat is refused by now: the directory comes from the test.
+	path := os.Getenv("KL_SANDBOX_DIR") + "/evidence"
+	fd, errOpen := unix.Openat(unix.AT_FDCWD, path, unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC, 0o640)
+	result("openat_rdwr_creat", errOpen)
+	if errOpen == nil {
+		_, errWrite := unix.Pwrite(fd, []byte("x"), 0)
+		result("pwrite", errWrite)
+		result("ftruncate", unix.Ftruncate(fd, 0))
+		result("fsync", unix.Fsync(fd))
+		result("flock", unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB))
+	}
+	_, errRead := unix.Openat(unix.AT_FDCWD, "/proc/self/status", unix.O_RDONLY, 0)
+	result("openat_rdonly", errRead)
+	result("exec_child", exec.Command("/bin/true").Run())
+
+	os.Exit(0)
+}
+
+func errnoOrNil(errno unix.Errno) error {
+	if errno == 0 {
+		return nil
+	}
+	return errno
 }

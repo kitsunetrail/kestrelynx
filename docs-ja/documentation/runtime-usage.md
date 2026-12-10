@@ -22,6 +22,8 @@ Kubernetesの導入手順は別のページ「[KubernetesでのSensorの導入](
 
 ## 使用状況の意味
 
+通知に表示される3つの値が、パッケージの使用について何を示すかを次の表にまとめます。
+
 | 使用状況 | 意味 |
 | --- | --- |
 | `in_use` | 以下の判定方法で使用を確認できた状態です。 |
@@ -69,7 +71,7 @@ Webhookのフィールドは[稼働時のフィールド](webhook-runtime-refere
 DockerホストにはDockerとcgroup v2が必要です。
 Kubernetesの動作要件は[KubernetesでのSensorの導入](runtime-usage-kubernetes.md)を参照してください。
 
-配布のComposeファイルでは、Sensorは非rootのUID 65532で、次の設定で動作します。
+本体が起動するSensorコンテナは、非rootのUID 65532で、次の設定で動作します。
 
 - `pid: host`
 - `cgroup: host`
@@ -78,21 +80,7 @@ Kubernetesの動作要件は[KubernetesでのSensorの導入](runtime-usage-kube
 - `read_only: true`
 - `cap_drop: [ALL]`
 - `cap_add: [SYS_PTRACE, DAC_READ_SEARCH, BPF, PERFMON]`
-- 配布のseccompプロファイル
-
-`cgroup: host`が必要なのは、Sensorが自身のcgroup名前空間で動作すると、
-他のコンテナの`/proc/<pid>/cgroup`のパスをその名前空間のルートからの相対パスとして読み、
-どのコンテナにも対応付けられなくなるためです。cgroup v2のホストでこの設定がない場合、
-Sensorは起動時に次のエラーを標準エラーに出力し、終了コード1で終了します。
-`docker run`では`--cgroupns host`を指定します。
-
-```text
-kestrelynx sensor: sensor: this container is not in the host's cgroup namespace; run it with `cgroup: host` (compose) or `--cgroupns host` (docker run)
-```
-
-`userns_mode: host`は、Dockerデーモンでuserns-remapが有効な場合に必要です。
-指定しないと、ホストのPID名前空間の共有が拒否されます。
-それ以外の環境では、この設定は既定値と同じです。
+- 本体がコンテナの作成時に渡すseccompプロファイル
 
 短命なプロセスを観測するeBPFには、BTFのあるカーネルが必要です。
 BPF・PERFMONがない場合、BTFがない場合、cgroup v1のホストでは、
@@ -112,61 +100,35 @@ AppArmor有効のホストでは、unconfined・privilegedのコンテナのフ�
 
 ## Sensorの導入
 
-### Sensorの起動
-
-リポジトリの`deploy/docker/`にある
-[`docker-compose.sensor.yml`](https://github.com/kitsunetrail/kestrelynx/blob/main/deploy/docker/docker-compose.sensor.yml)と
-[`sensor-seccomp.json`](https://github.com/kitsunetrail/kestrelynx/blob/main/deploy/docker/sensor-seccomp.json)を
-同じディレクトリに置き、そのディレクトリで起動します。
-
-```bash
-docker compose -f docker-compose.sensor.yml up -d
-```
-
-Sensorは本体と同じイメージ`ghcr.io/kitsunetrail/kestrelynx`を、
-`kestrelynx-sensor`という別のentrypointで動かします。
-証拠ボリュームの名前は`kestrelynx-runtime`に固定しています。
-Sensorは自身のコンテナを観測しないため、本体がそのコンテナを使用状況の判定から外すよう、
-Sensorのコンテナには`io.kestrelynx.runtime.exclude: "true"`のラベルが付いています。
-
-### 証拠ボリュームのマウント
-
-本体のComposeファイルに、Sensorの証拠ボリュームを読み取り専用で追加します。
-
-```yaml
-services:
-  kestrelynx:
-    volumes:
-      - kestrelynx-runtime:/var/lib/kestrelynx-runtime:ro
-volumes:
-  kestrelynx-runtime:
-    external: true
-```
-
 ### 使用状況の有効化
 
-本体の`config.yml`に次の設定を追加します。
+本体の設定を変更して再起動するだけで、使用状況を有効にできます。
 
-```yaml
-runtime:
-  enabled: true
-```
+1. 本体の`config.yml`に次の設定を追加します
 
-本体のComposeディレクトリでコンテナを作り直します。
+    ```yaml
+    runtime:
+      enabled: true
+    ```
 
-```bash
-docker compose up -d
-```
+2. 本体のComposeディレクトリで次のコマンドを実行します
 
-`runtime.evidence_dir`の既定値は`/var/lib/kestrelynx-runtime`です。
-変更する場合は絶対パスを指定し、Sensorの`--evidence-dir`と一致させます。
-Sensorを置かない場合は`runtime.enabled`を`false`のままにします。
-本体は証拠ディレクトリを開かず、通知に稼働時の情報を追加しません。
-設定項目は[設定](configuration.md)に記載しています。
+    ```bash
+    docker compose restart
+    ```
+
+本体はDocker APIで自身と同じイメージから`kestrelynx-sensor`コンテナを作って起動し、使用状況の判定から外すために`io.kestrelynx.runtime.exclude: "true"`のラベルを付けます。
+Sensorは名前付きボリューム`kestrelynx-runtime`に証拠を保存します。
+
+更新したイメージで本体を起動すると、本体はSensorコンテナも同じイメージで作り直します。
+本体は起動時とスキャンの前に、自身が作ったSensorコンテナが停止していれば起動します。
 
 本体を再起動した直後のスキャンでは、Sensorがまだ新しいコンテナを観測していないため、
 そのイメージが一時的に`container not observed`になることがあります。
 次のスキャンで解消します。
+
+`runtime.enabled`を`false`に戻して本体を再起動すると、本体は自身が作ったSensorコンテナを削除します。
+証拠ボリューム`kestrelynx-runtime`は残ります。
 
 ### 修正版がない所見の通知オフ {#muting-findings-without-a-fix}
 
@@ -205,9 +167,57 @@ EOLは常に通知します。
 Slackの表示と件数は[通知オフの表示](slack-runtime-display.md#muted-display)、ほかの変化と同時に起きた場合の判定順は[通常のパッケージの変化](diff-logic.md#normal-changes)を参照してください。
 汎用Webhookには通知オフの所見も全件残り、追加フィールドは[パッケージ](webhook-reference.md#package-fields)と[通常のパッケージの変化](webhook-diff-reference.md#new-fields)に記載しています。
 
+### Sensorを手動で起動する場合 {#manual-sensor}
+
+観測のオプションを指定したい場合や、以前の手順でSensorを導入済みの場合は、配布のComposeファイルを使えます。
+
+1. `deploy/docker/`の[`docker-compose.sensor.yml`](https://github.com/kitsunetrail/kestrelynx/blob/main/deploy/docker/docker-compose.sensor.yml)と[`sensor-seccomp.json`](https://github.com/kitsunetrail/kestrelynx/blob/main/deploy/docker/sensor-seccomp.json)を同じディレクトリに置き、そこでSensorを起動します
+
+    ```bash
+    docker compose -f docker-compose.sensor.yml up -d
+    ```
+
+2. 本体のComposeファイルに、Sensorの証拠ボリュームを読み取り専用で追加します
+
+    ```yaml
+    services:
+      kestrelynx:
+        volumes:
+          - kestrelynx-runtime:/var/lib/kestrelynx-runtime:ro
+    volumes:
+      kestrelynx-runtime:
+        external: true
+    ```
+
+3. 本体の`config.yml`で`runtime.enabled`を`true`にし、本体のComposeディレクトリでコンテナを作り直します
+
+    ```bash
+    docker compose up -d
+    ```
+
+`runtime.evidence_dir`の既定値は`/var/lib/kestrelynx-runtime`です。
+変更する場合は絶対パスを指定し、Sensorの`--evidence-dir`と一致させます。
+
+`runtime.evidence_dir`に証拠ボリュームがマウントされていれば、本体はSensorを作らず、そこから証拠ファイルを読みます。
+マウントがなく、本体が作っていない`kestrelynx-sensor`コンテナがある場合、本体はそのコンテナから証拠ファイルを取得するだけで、起動・作り直し・削除はしません。
+
+`cgroup: host`が必要なのは、Sensorが自身のcgroup名前空間で動作すると、
+他のコンテナの`/proc/<pid>/cgroup`のパスをその名前空間のルートからの相対パスとして読み、
+どのコンテナにも対応付けられなくなるためです。cgroup v2のホストでこの設定がない場合、
+Sensorは起動時に次のエラーを標準エラーに出力し、終了コード1で終了します。
+`docker run`では`--cgroupns host`を指定します。
+
+```text
+kestrelynx sensor: sensor: this container is not in the host's cgroup namespace; run it with `cgroup: host` (compose) or `--cgroupns host` (docker run)
+```
+
+`userns_mode: host`は、Dockerデーモンでuserns-remapが有効な場合に必要です。
+指定しないと、ホストのPID名前空間の共有が拒否されます。
+それ以外の環境では、この設定は既定値と同じです。
+
 ### 観測のオプション
 
-SensorのComposeの`command`には、次のオプションを指定できます。
+手動で起動するSensorに限り、Composeファイルの`command`に次のオプションを指定できます。
 
 | オプション | 既定値 | 説明 |
 | --- | --- | --- |
@@ -218,8 +228,14 @@ SensorのComposeの`command`には、次のオプションを指定できます�
 `io.kestrelynx.runtime.exclude=true`のラベルを持つコンテナは、使用状況の判定から外します。
 値は小文字の`true`だけが該当します。
 
-使用状況が有効な場合、本体はDocker APIの`GET /containers/json`に加えて
-`GET /containers/{id}/json`も使用します。
+使用状況が有効で本体がSensorを起動する場合、本体は次のDocker APIを使います。
+
+- `GET /containers/json`
+- `GET /containers/{id}/json`
+- `POST /containers/create`
+- `POST /containers/{id}/start`
+- `DELETE /containers/{id}`
+- `GET /containers/{id}/archive`
 
 ## Sensorの状態 {#sensor-status}
 
@@ -259,14 +275,16 @@ Sensorは、ホストのすべてのコンテナのプロセス情報と、コ�
 - ネットワーク、Dockerソケット、`config.yml`なし
 - ルートファイルシステムは読み取り専用で、書き込み先はSensor自身の証拠ボリュームのみ
 - 起動時にno-new-privilegesとdumpableの解除を自身で設定
-- 配布のseccompプロファイルで、書き込みのためのファイルのオープン、ptrace、他のプロセスのメモリの読み書き、ソケットの作成などを拒否
+- seccompプロファイルとSensor自身が起動時に追加するフィルタで、書き込みのためのファイルのオープン、ptrace、他のプロセスのメモリの読み書き、ソケットの作成などを拒否
 - 他のコンテナのパッケージのデータベースは、Landlockとseccompで書き込み・ネットワーク・execのできない子プロセスで解析
 
-Composeでno-new-privilegesを付けないのは、イメージのfile capabilityを
+コンテナの設定でno-new-privilegesを付けないのは、イメージのfile capabilityを
 起動時に有効にするためです。AppArmor有効のホストでは、
 確認した危険な操作25件がすべて拒否されました。
 
 ### 証拠ファイル
+
+本体がSensorを起動した場合、本体はDocker APIでSensorコンテナから証拠ファイルを取得します。
 
 本体は証拠ファイルを読むだけで、形式・上限・値の集合の検証を通らないファイルは使いません。
 証拠はSensorのボリューム内の`procfs.json`に保存します。
@@ -279,4 +297,3 @@ Composeでno-new-privilegesを付けないのは、イメージのfile capabilit
 - Sensorが一度も見つけないまま終了した、ごく短時間のコンテナは観測の対象外
 - データファイルの読み取りは使用の根拠の対象外
 - 実行環境による言語パッケージの判定はエコシステム全体が対象で、関数の呼び出しやモジュールの読み込みは未判定
-

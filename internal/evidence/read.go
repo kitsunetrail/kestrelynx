@@ -56,6 +56,10 @@ var ErrTorn = errTornWrite
 // is trusted.
 type Reader struct {
 	Dir string
+	// Source, when set, supplies the bytes of the evidence file in place of
+	// the file of Dir: they are checked, retried and decoded the same way.
+	// Nil reads Dir with ReadFileBytes.
+	Source func() ([]byte, error)
 	// RetryDelay is how long Read waits before its one retry on a
 	// torn-write failure. NewReader sets the production default (1s); the
 	// zero value skips the wait, which is what tests want.
@@ -120,7 +124,11 @@ func (r Reader) Read(now time.Time, prev *Snapshot) (Snapshot, error) {
 
 // readOnce performs exactly one open-validate-parse pass.
 func (r Reader) readOnce(now time.Time) (Snapshot, error) {
-	data, err := ReadFileBytes(r.Dir)
+	read := r.Source
+	if read == nil {
+		read = func() ([]byte, error) { return ReadFileBytes(r.Dir) }
+	}
+	data, err := read()
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -219,14 +227,14 @@ func Decode(data []byte, now time.Time, schema int) (Snapshot, error) {
 	if head.Schema != schema {
 		return Snapshot{}, fmt.Errorf("%w: schema %d where %d is read", ErrInvalid, head.Schema, schema)
 	}
+	// A file is the Sensor's to shape, and a Sensor is not trusted. How much
+	// memory reading it takes is settled before it is read into anything:
+	// the number of values it holds, not only its size.
+	if err := checkShape(body); err != nil {
+		return Snapshot{}, err
+	}
 	var snap Snapshot
 	if schema == SchemaKubernetes {
-		// A file fetched from a node is the node's to shape. How much
-		// memory reading it takes is settled before it is read into
-		// anything: the number of values it holds, not only its size.
-		if err := checkShape(body); err != nil {
-			return Snapshot{}, err
-		}
 		if err := json.Unmarshal(body, &snap); err != nil {
 			return Snapshot{}, fmt.Errorf("%w: parse %s: %v", ErrInvalid, FileName, err)
 		}

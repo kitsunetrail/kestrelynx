@@ -41,3 +41,33 @@ func errnoAsError(errno unix.Errno) error {
 	}
 	return errno
 }
+
+// probeArchBaseFilter tries what BaseFilter refuses on amd64 only: the
+// path-based calls that have a number of their own here, and a call made
+// through the x32 table (getpid under its x32 number, which a kernel without
+// x32 answers with ENOSYS and one with x32 answers with the pid).
+func probeArchBaseFilter() {
+	missing, err := unix.BytePtrFromString("/tmp/kl-sandbox-base-filter-no-such-entry")
+	if err != nil {
+		die("BytePtrFromString", err)
+	}
+	p := uintptr(unsafe.Pointer(missing))
+	_, _, errno := unix.Syscall(unix.SYS_UNLINK, p, 0, 0)
+	result("raw_unlink", errnoAsError(errno))
+	_, _, errno = unix.Syscall(unix.SYS_MKDIR, p, 0o700, 0)
+	result("raw_mkdir", errnoAsError(errno))
+	_, _, errno = unix.Syscall(unix.SYS_RENAME, p, p, 0)
+	result("raw_rename", errnoAsError(errno))
+	_, _, errno = unix.Syscall(unix.SYS_CHMOD, p, 0o600, 0)
+	result("raw_chmod", errnoAsError(errno))
+
+	const x32SyscallBit = 0x40000000
+	_, _, errno = unix.Syscall(x32SyscallBit|unix.SYS_GETPID, 0, 0, 0)
+	result("x32_getpid", errnoAsError(errno))
+	// The x32 numbers that carry no x32 bit; without the filter the kernel
+	// answers ENOSYS (an ERROR line).
+	_, _, errno = unix.Syscall(512, 0, 0, 0)
+	result("x32_only_number_first", errnoAsError(errno))
+	_, _, errno = unix.Syscall(547, 0, 0, 0)
+	result("x32_only_number_last", errnoAsError(errno))
+}

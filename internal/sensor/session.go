@@ -481,8 +481,14 @@ func (s *Session) run(ctx context.Context) error {
 	s.capSysPtraceOK = caps["CAP_SYS_PTRACE"].RaisedEffective
 	s.capDacReadSearchOK = caps["CAP_DAC_READ_SEARCH"].RaisedEffective
 
-	// --- 2. NO_NEW_PRIVS + non-dumpable on every thread.
+	// --- 2. NO_NEW_PRIVS + non-dumpable on every thread, and the base
+	// filter: from here on, and in every process started from here on, the
+	// calls the Sensor has no use for are refused. Whether the container
+	// runtime started this process under a seccomp profile of its own is
+	// read first, while the answer is still the runtime's alone.
 	nnpErr := sandbox.SetNoNewPrivsAll()
+	runtimeFiltered, runtimeFilterErr := sandbox.RuntimeFilterActive()
+	baseErr := sandbox.InstallBaseFilter()
 	dumpableErr := sandbox.SetNonDumpable()
 
 	// --- 3. Open the evidence file (fixed name, read/write, created if
@@ -642,7 +648,9 @@ func (s *Session) run(ctx context.Context) error {
 		// the moment applyEvent runs at all, which never happens without a
 		// live s.ebpfHandle to read events from in the first place.
 		s.pathIdx.onEvict = s.deletePathSeenKey
-		go runEventReader(s.ebpfHandle, s.eventCh)
+		// The goroutine that reads the events starts after the self-check
+		// (step 8): what the programs record until then waits in the ring
+		// buffer, and none of it is decoded before the isolation is in place.
 	} else {
 		// Whether Load itself failed (s.ebpfHandle already nil), or it
 		// succeeded but a later check (the cgroup scan, or bootTicksNow)
@@ -682,7 +690,7 @@ func (s *Session) run(ctx context.Context) error {
 	s.isolation = evidence.Isolation{
 		NoNewPrivs:  nnpErr == nil,
 		NonDumpable: dumpableErr == nil,
-		Seccomp:     filterErr == nil,
+		Seccomp:     baseErr == nil && filterErr == nil,
 		LandlockABI: landlockABI,
 	}
 
@@ -690,9 +698,13 @@ func (s *Session) run(ctx context.Context) error {
 	switch {
 	case parserErr != nil || scErr != nil || !scReport.OK() && len(scReport.Failed) > 0:
 		status = evidence.SensorIsolationFailed
-	case unsafeErr != nil || nnpErr != nil || dumpableErr != nil || filterErr != nil || dropErr != nil:
+	case unsafeErr != nil || nnpErr != nil || dumpableErr != nil || baseErr != nil || filterErr != nil || dropErr != nil:
 		status = evidence.SensorIsolationDegraded
 	case len(scReport.Degraded) > 0:
+		status = evidence.SensorIsolationDegraded
+	case runtimeFilterErr != nil || !runtimeFiltered:
+		// The base filter refuses a list of calls and counts on the
+		// container runtime's default profile for the rest.
 		status = evidence.SensorIsolationDegraded
 	case !parserReport.LandlockApplied:
 		// The parser's own self-check reported Landlock either unsupported
@@ -707,6 +719,18 @@ func (s *Session) run(ctx context.Context) error {
 	// Every step that reaches all threads is done.
 	disarmStartLimit()
 
+	if status != evidence.SensorOK {
+		for _, reason := range isolationReasons(isolationFindings{
+			parserErr: parserErr, selfCheckErr: scErr, report: scReport,
+			unsafeErr: unsafeErr, nnpErr: nnpErr, dumpableErr: dumpableErr,
+			baseErr: baseErr, filterErr: filterErr, dropErr: dropErr,
+			runtimeFiltered: runtimeFiltered, runtimeFilterErr: runtimeFilterErr,
+			landlockApplied: parserErr == nil && parserReport.LandlockApplied,
+		}) {
+			fmt.Fprintf(os.Stderr, "kestrelynx sensor: isolation %s: %s\n", isolationWord(status), reason)
+		}
+	}
+
 	s.isolationStatus = status
 	if status == evidence.SensorIsolationFailed || (status == evidence.SensorIsolationDegraded && s.cfg.RequireIsolation) {
 		// A failed self-check never starts observation regardless of any
@@ -719,14 +743,72 @@ func (s *Session) run(ctx context.Context) error {
 		return nil
 	}
 
-	// --- 9. Read the previous evidence file (after the isolation sequence
-	// above, per the startup order: only now does untrusted input get
-	// touched).
+	// --- 9. Read the previous evidence file and start reading the events,
+	// after the isolation sequence above: what a container wrote into a file
+	// or made the kernel record is decoded only from here on. (The names of
+	// the host's cgroup directories were read before it, to find this process
+	// and the containers.)
 	s.loadPreviousEvidence()
+	if s.eventsStatus == evidence.EventsOK {
+		go runEventReader(s.ebpfHandle, s.eventCh)
+	}
 
 	go runDBWorker(parserFD, s.dbJobCh, s.dbResultCh)
 
 	return s.loop(ctx, status)
+}
+
+// isolationFindings is what the start of a session found out about its own
+// containment, kept together so that the reasons behind a status other than
+// ok can be written out.
+type isolationFindings struct {
+	parserErr, selfCheckErr        error
+	report                         sandbox.SelfCheckReport
+	unsafeErr, nnpErr, dumpableErr error
+	baseErr, filterErr, dropErr    error
+	runtimeFiltered                bool
+	runtimeFilterErr               error
+	landlockApplied                bool
+}
+
+// isolationReasons says, one line each, what kept the isolation status from
+// being ok. The status itself is all the evidence file carries; these lines
+// go to the Sensor's own log, where whoever runs it looks next.
+func isolationReasons(f isolationFindings) []string {
+	var out []string
+	add := func(what string, err error) {
+		if err != nil {
+			out = append(out, what+": "+err.Error())
+		}
+	}
+	add("the parser did not start", f.parserErr)
+	add("the self-check could not run", f.selfCheckErr)
+	out = append(out, f.report.Failed...)
+	add("the unsafe probes could not run", f.unsafeErr)
+	add("no_new_privs", f.nnpErr)
+	add("non-dumpable", f.dumpableErr)
+	add("the base seccomp filter", f.baseErr)
+	add("the observer's seccomp filter", f.filterErr)
+	add("dropping CAP_BPF and CAP_PERFMON", f.dropErr)
+	out = append(out, f.report.Degraded...)
+	switch {
+	case f.runtimeFilterErr != nil:
+		add("the container runtime's seccomp profile could not be checked", f.runtimeFilterErr)
+	case !f.runtimeFiltered:
+		out = append(out, "the container was started without a seccomp profile of the container runtime (seccomp unconfined); run it with the runtime's default profile")
+	}
+	if f.parserErr == nil && !f.landlockApplied {
+		out = append(out, "Landlock is not applied to the parser")
+	}
+	return out
+}
+
+// isolationWord is the word the log lines use for an isolation status.
+func isolationWord(status evidence.SensorStatus) string {
+	if status == evidence.SensorIsolationFailed {
+		return "failed"
+	}
+	return "degraded"
 }
 
 // closeEBPFHandle releases s.ebpfHandle's own links, ring buffer and maps

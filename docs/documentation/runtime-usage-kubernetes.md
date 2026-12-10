@@ -1,5 +1,5 @@
 ---
-description: "Set up the KestreLynx Sensor and relay on each Kubernetes node, enable runtime usage in notifications, and check Sensor status and observation limits."
+description: "Deploy KestreLynx Sensor and relay per Kubernetes node. See usage in alerts, Sensor status, Pod permissions, cert and token auto-renewal and observation limits."
 ---
 
 # Sensor setup on Kubernetes
@@ -9,7 +9,7 @@ description: "Set up the KestreLynx Sensor and relay on each Kubernetes node, en
     Sensor (runtime usage) is an experimental feature.
     Its configuration, display, and evidence formats may change, and the feature may be frozen.
 
-On Kubernetes, separate DaemonSets run a Sensor Pod and a relay Pod on each node, and the main KestreLynx Pod fetches each node’s observations from its relay.
+On Kubernetes, separate DaemonSets run a Sensor Pod and a relay Pod on each node, and the main KestreLynx Pod fetches each node's observations from its relay.
 For the meaning of runtime usage, muting conditions, and shared observation limits, see [Runtime usage](runtime-usage.md).
 
 ## Architecture
@@ -26,13 +26,14 @@ flowchart LR
     M["Main KestreLynx Pod"] -->|TLS on TCP 8443 with a token| R
 ```
 
-The Pods in the diagram have the following locations and roles.
+The table lists the Pods and the Job that provides the relay Secrets.
 
 | Component | Location | Role |
 | --- | --- | --- |
 | Sensor | Each node | Observes containers with `--platform kubernetes` and writes the results to the node. |
 | Relay | Each node | Reads observations on its node and serves them to the main Pod. |
-| Main Pod | `kestrelynx` namespace | Uses each node’s observations to report package usage. |
+| Main Pod | `kestrelynx` namespace | Uses each node's observations to report package usage. |
+| Job and CronJob for Secrets | `kestrelynx` namespace | The Job creates the relay certificate and token Secrets, and the CronJob checks them daily. |
 
 ## Requirements
 
@@ -41,7 +42,6 @@ The cluster and its nodes must meet the following requirements.
 - The cluster allows DaemonSets that use `hostPID` and `hostPath`.
 - The nodes use cgroup v2.
 - The container runtime is containerd.
-- You can create a directory and install a seccomp profile as root on each node.
 
 The following table lists the environments checked.
 
@@ -54,65 +54,42 @@ The following table lists the environments checked.
 
 ## Installation
 
+If you installed the main Deployment with a v0.10.0 or earlier manifest, first reapply the main manifest so the Deployment mounts the `kestrelynx-relay-client` Secret.
+
+```sh
+kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes.yaml
+```
+
+If you edited `kubernetes.yaml` during installation, specify a file with the same edits in place of the URL.
+
 Follow these steps to add the Sensor and relay to a cluster where KestreLynx is already running.
 
-1. Go to the root of the KestreLynx repository containing `deploy/kubernetes/sensor/`.
-
-    If you do not have a local copy, clone the repository and enter it.
+1. Run the following command to install the Sensor and relay.
 
     ```sh
-    git clone https://github.com/kitsunetrail/kestrelynx.git
-    cd kestrelynx
+    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-sensor.yaml
     ```
 
-2. Copy `deploy/docker/sensor-seccomp.json` to each node and run these commands as root in the directory containing the copy.
-
-    If you changed the kubelet root on a node, substitute the configured root in the second command.
+    If you pin the main image tag, use the following command to download the manifest instead of running the command above.
 
     ```sh
-    install -d -o 65532 -g 65532 -m 0750 /var/lib/kestrelynx-runtime
-    install -D -m 0644 sensor-seccomp.json /var/lib/kubelet/seccomp/kestrelynx/sensor-seccomp-v1.json
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-sensor.yaml
     ```
 
-3. From the root of your local repository, create the namespace for the Sensor and relay.
+    Set every `image` tag in `kubernetes-sensor.yaml` to match the main image tag and apply the edited file.
 
     ```sh
-    kubectl apply -f deploy/kubernetes/sensor/00-namespace.yaml
+    kubectl apply -f kubernetes-sensor.yaml
     ```
 
-4. With `openssl` and `kubectl` available, check that the main Pod’s namespace exists and create the three Secrets for the certificates and token.
-
-    ```sh
-    kubectl get namespace kestrelynx
-    deploy/kubernetes/sensor/make-relay-secrets.sh
-    ```
-
-5. Apply the Sensor and relay DaemonSets and the NetworkPolicy manifests.
-
-    If you pin the main image tag, set the same tag on the `image` references in `10-sensor.yaml` and `20-relay.yaml` before applying them.
-
-    ```sh
-    kubectl apply -f deploy/kubernetes/sensor/10-sensor.yaml
-    kubectl apply -f deploy/kubernetes/sensor/20-relay.yaml
-    kubectl apply -f deploy/kubernetes/sensor/30-networkpolicy.yaml
-    ```
-
-6. Compare the node list with the `NODE` column and check that each node has one `Running` Sensor Pod and one `Running` relay Pod.
+2. Compare the node list with the `NODE` column and check that each node has one `Running` Sensor Pod and one `Running` relay Pod.
 
     ```sh
     kubectl get nodes
     kubectl get pods -n kestrelynx-runtime -o wide
     ```
 
-7. Run the following command from the repository root to update the main Deployment so it mounts the `kestrelynx-relay-client` Secret.
-
-    If you edited `kubernetes.yaml` during installation, for example to change the image tag or storage settings, make the same edits to `deploy/kubernetes.yaml` before applying it.
-
-    ```sh
-    kubectl apply -f deploy/kubernetes.yaml
-    ```
-
-8. Add the following setting to `config.yml` in the working directory.
+3. Add the following setting to `config.yml` in the working directory.
 
     ```yaml
     runtime:
@@ -129,15 +106,19 @@ Follow these steps to add the Sensor and relay to a cluster where KestreLynx is 
     kubectl rollout restart -n kestrelynx deployment/kestrelynx
     ```
 
-9. At the destination configured in `config.yml`, check the next scan notification for [Slack usage labels](slack-runtime-display.md#usage-labels) or [webhook runtime usage](webhook-runtime-reference.md#finding-runtime).
+At the destination configured in `config.yml`, check the next scan notification for [Slack usage labels](slack-runtime-display.md#usage-labels) or [webhook runtime usage](webhook-runtime-reference.md#finding-runtime).
 
-!!! warning "If you applied the DaemonSets before preparing the nodes"
+## Migrating an existing Sensor installation
 
-    If you run step 5 before step 2, Pods can stay in `ContainerCreating` even after the nodes are ready. Once step 2 is complete, delete the pending Pods so the DaemonSets recreate them.
+If you installed the Sensor using the v0.11.0 procedure, you can migrate with your existing certificates and token.
 
-    ```sh
-    kubectl delete pods -n kestrelynx-runtime -l app.kubernetes.io/part-of=kestrelynx --field-selector=status.phase=Pending
-    ```
+Run the command from step 1 of the installation procedure.
+
+```sh
+kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-sensor.yaml
+```
+
+After migration, you can remove the seccomp profile installed under `/var/lib/kubelet/seccomp/kestrelynx` on each node because the Sensor no longer uses it.
 
 ## Configuration
 
@@ -176,21 +157,40 @@ The distributed manifests give the Sensor and relay the following permissions.
 | `hostPID` | `true` | `false` |
 | Capabilities | Drops `ALL` and adds `SYS_PTRACE`, `DAC_READ_SEARCH`, `BPF`, and `PERFMON`. | None |
 | `allowPrivilegeEscalation` | `true` | `false` |
-| seccomp | `Localhost` (`kestrelynx/sensor-seccomp-v1.json`) | `RuntimeDefault` |
+| seccomp | `RuntimeDefault` | `RuntimeDefault` |
 | AppArmor | `Unconfined` | Unspecified |
 | Root filesystem | Read-only | Read-only |
 | Node directories | Read/write observations and read-only `/sys/fs/cgroup` | Read-only observations |
 | ServiceAccount token | No mount | No mount |
 
+The following permissions cover Sensor startup, evidence directory setup, and access to the relay Secrets.
+
+- At startup, the Sensor applies its own seccomp filter in addition to `RuntimeDefault`.
+- The kubelet creates `/var/lib/kestrelynx-runtime`, and the Sensor Pod's init container runs as root with only `CHOWN` and `FOWNER` to set the directory owner and group to `65532:65532` and its mode to `0750`.
+- The Job's ServiceAccount can only create Secrets in the two namespaces and get or update the four relay Secrets.
+
 Where the cluster enforces NetworkPolicy, the policies allow incoming Pod traffic to the relay only from the main Pod on TCP 8443, deny incoming Pod traffic to the Sensor, and deny outgoing connections from the Sensor and relay.
-If the main Pod’s namespace restricts outgoing traffic, allow TCP 8443 from the main Pod to the relays.
+If the main Pod's namespace restricts outgoing traffic, allow TCP 8443 from the main Pod to the relays.
 
 The `kestrelynx-runtime` namespace enforces the `privileged` Pod Security level, and the Sensor and relay containers each set `privileged: false`.
 
 ## Renewing certificates and tokens
 
-Rerun `make-relay-secrets.sh` from step 4 to replace the `kestrelynx-relay-tls`, `kestrelynx-relay-token`, and `kestrelynx-relay-client` Secrets together.
-Certificates are valid for 825 days by default. Set the `DAYS` environment variable when running the script to change the validity period.
+The `kestrelynx-relay-secrets` Job creates the relay CA, server certificate, and token and stores them in four Secrets.
+The `kestrelynx-relay-secrets-renew` CronJob checks them daily and updates them automatically as needed.
+
+The table lists the Secrets stored in each namespace.
+
+| Namespace | Secrets |
+| --- | --- |
+| `kestrelynx-runtime` | `kestrelynx-relay-tls`, `kestrelynx-relay-token` |
+| `kestrelynx` | `kestrelynx-relay-client`, `kestrelynx-relay-ca` |
+
+The CronJob renews certificates and replaces tokens under the following conditions.
+
+- The server certificate is valid for 825 days and is reissued under the same CA when 30 days or less remain.
+- The CA is valid for 10 years, and as expiry approaches, the CronJob distributes the new CA certificate to the main Pod before switching the relay's server certificate to the new CA.
+- The CronJob replaces the token only if a Secret that holds it is missing or its contents are invalid.
 
 ## Observation limits
 

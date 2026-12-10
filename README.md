@@ -240,7 +240,8 @@ docker compose logs -f
 
 ### Docker socket access
 
-- **Discovery**: running-container listing through `GET /containers/json`; the main agent also uses `GET /containers/{id}/json` when `runtime.enabled: true`
+- **Discovery**: running-container listing through `GET /containers/json`
+- **Runtime usage**: when `runtime.enabled: true`, the main agent uses `GET /containers/{id}/json`, creates, starts, and removes the Sensor container, and retrieves evidence files from it
 - **Image access**: Docker API reads by Trivy
 - **Container operations**: creation, startup, and removal of owned work containers for language-package updates when remediation pull requests are enabled, without modifying monitored application containers
 - **Work-container restrictions**: non-root user, all capabilities dropped, no-new-privileges, and resource and time limits

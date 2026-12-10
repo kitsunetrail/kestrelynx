@@ -13,8 +13,8 @@ import "golang.org/x/sys/unix"
 //     recvmsg, sendmsg
 //
 //   - waiting for the next request with a bounded timeout: ppoll. Not
-//     setsockopt(SO_RCVTIMEO): setsockopt is excluded from the Sensor's
-//     distributed container-wide seccomp profile entirely, so a parser
+//     setsockopt(SO_RCVTIMEO): setsockopt is refused by BaseFilter,
+//     which the parser inherits, so a parser
 //     that depended on it to bound a receive would fail before ever
 //     reporting its own self-check, regardless of this allow-list.
 //     golang.org/x/sys/unix.Poll calls ppoll(2) on Linux on both

@@ -155,16 +155,12 @@ release_check:
   enabled: true
 
 runtime:
-  # Show which packages an optional, experimental, separately-privileged Sensor companion
-  # process (`kestrelynx sensor`, deploy/docker/docker-compose.sensor.yml)
-  # actually observed running, alongside the ordinary vulnerability
-  # findings. Requires deploying the Sensor and sharing its evidence volume
-  # with this container (read-only) — see the Sensor compose file's own
-  # comments for both steps. With no Sensor deployed, leave this false: the
-  # main body never opens evidence_dir and every notification is unaffected.
+  # Show package usage observed by the experimental Sensor in notifications.
+  # On Docker, enabling runtime usage makes the main agent start the Sensor container.
+  # On Kubernetes, apply deploy/kubernetes-sensor.yaml before enabling runtime usage.
+  # If left disabled, the main agent skips Sensor setup and evidence collection.
   enabled: false
-  # Where the Sensor's evidence volume is mounted into this container. Must
-  # match the Sensor's own --evidence-dir (same default on both sides).
+  # Absolute mount path in the main container for a manually started Sensor's evidence volume.
   evidence_dir: "/var/lib/kestrelynx-runtime"
   # Once runtime evidence is available, additionally hide from Slack (rows
   # only — the generic webhook always keeps every finding, with an added
@@ -177,7 +173,7 @@ runtime:
   # enabled above is also true.
   mute_unfixable_not_in_use: false
   # On Kubernetes the main Pod fetches observations from each node's relay.
-  # The defaults match deploy/kubernetes/sensor/ and deploy/kubernetes.yaml.
+  # The defaults match deploy/kubernetes-sensor.yaml and deploy/kubernetes.yaml.
   # kubernetes:
   #   namespace: "kestrelynx-runtime"
   #   sensor_daemonset: "kestrelynx-sensor"

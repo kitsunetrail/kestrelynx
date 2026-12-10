@@ -17,9 +17,8 @@ type SelfCheckReport struct {
 	// effect at all: the process should not start observing.
 	Failed []string
 	// Degraded lists every check whose result means containment is
-	// incomplete but not absent (e.g. the distributed container-wide
-	// seccomp profile was not applied): observing can continue, reported
-	// as degraded.
+	// incomplete but not absent (e.g. BaseFilter is not installed):
+	// observing can continue, reported as degraded.
 	Degraded []string
 }
 

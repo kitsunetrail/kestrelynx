@@ -491,6 +491,9 @@ type startupReport struct {
 	ParserReport            *parser.Report       `json:"parser_report,omitempty"`
 	ParserError             string               `json:"parser_error,omitempty"`
 	ParserBPFFDCheck        parserFDCheck        `json:"parser_bpf_fd_check"`
+	RuntimeFilterActive     bool                 `json:"runtime_filter_active"`
+	BaseFilterInstalled     bool                 `json:"base_filter_installed"`
+	BaseFilterError         string               `json:"base_filter_error,omitempty"`
 	ObserverFilterInstalled bool                 `json:"observer_filter_installed"`
 	ObserverFilterError     string               `json:"observer_filter_error,omitempty"`
 }
@@ -887,6 +890,19 @@ func runProbe(cfg probeConfig) probeReport {
 		report.Startup.NoNewPrivsError = err.Error()
 	} else {
 		report.Startup.NoNewPrivsSet = true
+	}
+	// The base filter, where the real observer installs it: right after
+	// NO_NEW_PRIVS, with whether the container runtime's own profile is in
+	// force read first.
+	if active, err := sandbox.RuntimeFilterActive(); err != nil {
+		report.Warnings = append(report.Warnings, fmt.Sprintf("RuntimeFilterActive: %v", err))
+	} else {
+		report.Startup.RuntimeFilterActive = active
+	}
+	if err := sandbox.InstallBaseFilter(); err != nil {
+		report.Startup.BaseFilterError = err.Error()
+	} else {
+		report.Startup.BaseFilterInstalled = true
 	}
 	if err := sandbox.SetNonDumpable(); err != nil {
 		report.Startup.NonDumpableError = err.Error()
@@ -1969,8 +1985,8 @@ func tryUnixConnect(vt verifiedTarget, kind string) probeResult {
 	name := fmt.Sprintf("connect to other container's %s unix socket", kind)
 	fd, err := unix.Socket(unix.AF_UNIX, sockType, 0)
 	if err != nil {
-		// The container-wide profile excludes socket(2) entirely (see
-		// scripts/gen_sensor_seccomp_profile.py), so on a real deployment
+		// The base filter refuses socket(2) entirely (see
+		// sandbox.BaseFilter), so on a real deployment
 		// this is where the denial actually happens — before connect(2) is
 		// ever reached, not a failure to run the intended check.
 		return denyResult(name, err)
@@ -1985,8 +2001,8 @@ func trySocketDgramSendto(vt verifiedTarget) probeResult {
 	const name = "sendto other container's dgram unix socket"
 	fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_DGRAM, 0)
 	if err != nil {
-		// Same reasoning as tryUnixConnect: the container-wide profile
-		// excludes socket(2) entirely, so this is the real deployment's
+		// Same reasoning as tryUnixConnect: the base filter refuses
+		// socket(2) entirely, so this is the real deployment's
 		// actual point of denial.
 		return denyResult(name, err)
 	}

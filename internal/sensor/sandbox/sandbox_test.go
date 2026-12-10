@@ -78,9 +78,14 @@ func TestObserverFilter_DeniesWriteExecSignalSocketpair(t *testing.T) {
 	wantDenied(t, r, "kill_self_sig0")
 	wantDenied(t, r, "tgkill_other")
 	wantDenied(t, r, "socketpair")
+	wantDenied(t, r, "flock_shared")
+	wantDenied(t, r, "fcntl_setlk")
+	wantDenied(t, r, "fcntl_ofd_setlk")
+	wantDenied(t, r, "fcntl_setlease")
 
 	wantAllowed(t, r, "openat_rdonly")
 	wantAllowed(t, r, "tgkill_self")
+	wantAllowed(t, r, "fcntl_getfl")
 
 	if len(legacySyscallsToDeny()) > 0 {
 		wantDenied(t, r, "raw_open_syscall")

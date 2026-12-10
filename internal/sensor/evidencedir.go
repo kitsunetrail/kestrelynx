@@ -38,9 +38,21 @@ func openDockerEvidence(dir string) (int, error) {
 	// file, not its mode. The file is still only writable by the Sensor's
 	// own UID, and it carries nothing secret the way config.yml's token
 	// does.
-	fd, err := unix.Open(evidencePath, unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC, 0o644)
+	// Whatever stands under the file's name is not followed and not waited
+	// on: a link is refused by the open, and anything but a regular file
+	// with this one name is refused right after it.
+	fd, err := unix.Open(evidencePath, unix.O_RDWR|unix.O_CREAT|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0o644)
 	if err != nil {
 		return -1, fmt.Errorf("sensor: open evidence file: %w", err)
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		unix.Close(fd)
+		return -1, fmt.Errorf("sensor: stat evidence file: %w", err)
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 {
+		unix.Close(fd)
+		return -1, fmt.Errorf("sensor: %s is not a regular file with one name", evidencePath)
 	}
 	return fd, nil
 }

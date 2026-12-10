@@ -404,9 +404,9 @@ Kubernetesの導入手順は[KubernetesでのSensorの導入](runtime-usage-kube
 
 | 設定項目 | 既定値 | 説明 |
 | --- | --- | --- |
-| `runtime.enabled` | `false` | Sensorの証拠を読み、使用状況を通知に反映します。Sensorを置かない場合は無効のままにします。 |
+| `runtime.enabled` | `false` | Sensorの証拠を読み、使用状況を通知に反映します。Dockerでは本体がSensorコンテナを起動します。 |
 | `runtime.mute_unfixable_not_in_use` | `false` | 修正版がなく7日以上使用が確認されない所見のうち、条件を満たすものをSlackで通知オフにします。`runtime.enabled: true`のときだけ有効です。優先度は変えず、汎用Webhookには全件残します。 |
-| `runtime.evidence_dir` | `/var/lib/kestrelynx-runtime` | DockerでSensorの証拠ボリュームをマウントした絶対パスを指定し、Sensorの`--evidence-dir`と一致させます。 |
+| `runtime.evidence_dir` | `/var/lib/kestrelynx-runtime` | Dockerで手動で起動したSensorの証拠ボリュームを本体にマウントした絶対パスです。 |
 
 Kubernetesで本体が各ノードの観測結果を取得・保存するための設定は次のとおりです。
 

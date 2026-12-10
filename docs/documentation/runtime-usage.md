@@ -1,5 +1,5 @@
 ---
-description: "Set up the KestreLynx Sensor on a Docker host to observe package use. Learn what in_use, not_observed, and unavailable mean when interpreting the results."
+description: "Set up the KestreLynx Sensor on a Docker host and learn what in_use, not_observed, and unavailable mean in notifications. Kubernetes setup has a separate page."
 ---
 
 # Runtime usage
@@ -11,11 +11,14 @@ description: "Set up the KestreLynx Sensor on a Docker host to observe package u
 
 An optional Sensor container on a Docker host observes packages used by running programs.
 KestreLynx includes the observations in Slack and webhook notifications.
+For Kubernetes, see the separate [Sensor setup on Kubernetes](runtime-usage-kubernetes.md) page.
 
 Runtime usage does not change vulnerability priority.
 
 [Remediation plans and pull requests (experimental)](remediation.md) do not require
 the Sensor and can be used with `runtime.enabled: false`.
+
+Only [package removal PRs](remediation-removal.md#removal-requirements) use Sensor observations to select removal candidates.
 
 ## Meaning of usage
 
@@ -63,8 +66,8 @@ The executable paths described below are used only when runtime usage is enabled
 
 ## Requirements
 
-Docker and cgroup v2 are required. Runtime usage is not available on Kubernetes;
-enabling both `runtime.enabled` and `kubernetes.enabled` is a configuration error.
+Docker hosts require Docker and cgroup v2.
+For Kubernetes requirements, see [Sensor setup on Kubernetes](runtime-usage-kubernetes.md).
 
 The supplied Compose file runs the Sensor as non-root UID 65532 with these settings:
 
@@ -220,7 +223,7 @@ assessment. Only the lowercase value `true` matches.
 With runtime usage enabled, the main agent also uses Docker API
 `GET /containers/{id}/json`, in addition to `GET /containers/json`.
 
-## Sensor status
+## Sensor status {#sensor-status}
 
 See [Sensor warnings](slack-warnings-display.md#sensor-warnings) for warning text by status, and [Sensor information](webhook-runtime-reference.md#sensor-fields) for webhook fields.
 
@@ -273,7 +276,7 @@ The main agent only reads evidence files and rejects files that fail validation
 of format, limits, or allowed values. Evidence is stored as `procfs.json` in
 the Sensor volume, owned by the Sensor UID with permissions `0644`.
 
-## Observation limits
+## Observation limits {#observation-limits}
 
 - Observation begins after the Sensor starts; short-lived processes that ended earlier cannot be captured
 - `not_observed` covers only the observation window and does not establish that a package is unused, including for containers already running before the Sensor starts

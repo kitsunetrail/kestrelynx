@@ -134,8 +134,10 @@ Use `repo` and `number` together to identify a PR.
 | `replaced_by` | integer | Number of the newer PR that replaced this PR | omitted when `0` |
 | `replacing` | array of objects | Progress of [PR replacement](#pr-replacing-fields) for each older PR this PR replaces | omitted |
 | `replaced` | array of integers | Numbers of older PRs whose replacement by this PR is complete | omitted |
-| `item_key` | string | `key` of the associated element in `language_items[]` | omitted |
+| `item_key` | string | `key` of the associated element in `language_items[]` or `removal_items[]` | omitted |
 | `language` | object | [Language package update details](#pr-language-fields) | omitted |
+| `removal` | object | [Package removal details](#pr-removal-fields) | omitted |
+| `recheck` | boolean | `true` when KestreLynx has commented on a check of an open removal PR and the PR needs human review | omitted when `false` |
 
 The following fields have additional notes.
 
@@ -181,6 +183,7 @@ The following fields have additional notes.
 | `helm_values` | Updates one configured key in Helm values |
 | `dockerfile` | Updates one `FROM` in a Dockerfile |
 | `language` | Updates packages together for one dependency file directory |
+| `package_removal` | Adds instructions to remove apk packages from one Dockerfile build target stage |
 
 The values of `path` and `services` for each `kind` are as follows.
 
@@ -192,6 +195,7 @@ The values of `path` and `services` for each `kind` are as follows.
 | `helm_values` | values file | Workload keys as described in [Image name updates](webhook-diff-reference.md#reference-change-fields) |
 | `dockerfile` | Dockerfile | Names extracted from each workload key, with duplicates removed |
 | `language` | Dependency file representing the update target | Names extracted from each workload key, with duplicates removed |
+| `package_removal` | Dockerfile | Names extracted from each workload key, with duplicates removed |
 
 When `kind` is `language`, `path` identifies the following dependency file.
 
@@ -653,6 +657,30 @@ Check where the successfully updated package and the package excluded from the u
 ```
 
 See [Partial PR conditions](remediation-package-logic.md#partial-pr-selection) for adoption conditions.
+
+## Package removal details {#pr-removal-fields}
+
+When `kind` is `package_removal`, `item_key` is the `key` of the associated [package removal item](webhook-remediation-removal-reference.md#removal-items).
+`pull_requests[].removal` records the change proposed by the PR and the information used to simulate it.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `remove` | array of strings | Package names passed to `apk del` | — |
+| `keep` | array of strings | Package names passed to `apk add` first so they stay installed | omitted |
+| `removed` | array of objects | `name` and `version` of every package removed in the simulation, including dependencies | — |
+| `added` | array of strings | Dockerfile instructions to append to the build target stage, one per line | — |
+| `images` | array of objects | Running images and apk records used to simulate the removal proposed by the PR | — |
+| `runtime` | string | Identifier of the work image used for the simulation | — |
+| `apk_version` | string | Version information reported by the apk used for the simulation | — |
+
+Each element of `pull_requests[].removal.images[]` identifies an image and the package records used in the simulation.
+
+| Field | Type | Meaning | When there is no value |
+| --- | --- | --- | --- |
+| `entity` | string | Running image reference and image identity joined by a vertical bar | — |
+| `platform` | string | Running image platform | omitted |
+| `installed_sha256` | string | SHA-256 digest of the apk installed package database | — |
+| `world_sha256` | string | SHA-256 digest of the apk `world` file | — |
 
 ## PR operation event fields {#remediation-operation-fields}
 

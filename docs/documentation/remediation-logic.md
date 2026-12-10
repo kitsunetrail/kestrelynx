@@ -26,6 +26,7 @@ The following pages explain the rules for each target.
 | Rust updates and checks | [Rust](remediation-cargo-logic.md) |
 | Ruby updates and checks | [Ruby](remediation-bundler-logic.md) |
 | PHP updates and checks | [PHP](remediation-composer-logic.md) |
+| Selecting OS packages for removal | [How package removals are selected](remediation-removal-logic.md#removal-candidate-conditions) |
 | Environments for running package managers | [Work container execution](remediation-worker-logic.md#worker-execution) |
 | Managing PRs and their records | [PR management](remediation-pr-logic.md#pr-management) |
 

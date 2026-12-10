@@ -23,6 +23,8 @@ Handling in the next cycle depends on the PR's state.
 | User-modified PR | Use PRs with detected modifications to prevent duplicates, but not for automatic replacement | [Matching existing PRs](#existing-pr-matching) and [Replacing older PRs](#pr-replacement) |
 | PR recovered solely from an identification marker | Use it to prevent duplicates, but not as evidence for skipping reruns or for automatic replacement | [Record recovery](#record-recovery) |
 
+Package removal PRs have different recheck and replacement rules, described in [PR management for package removals](remediation-removal-logic.md#removal-pr-management).
+
 ### Matching existing PRs {#existing-pr-matching}
 
 Matching existing PRs prevents duplicate PRs for the same update.

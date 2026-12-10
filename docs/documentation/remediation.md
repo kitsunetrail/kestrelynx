@@ -10,31 +10,45 @@ description: "See how KestreLynx uses findings in running images to propose upda
 
 ## Overview {#overview}
 
-Remediation plans propose image and dependency updates based on findings in running images.
-Enabling fix pull requests also creates PRs for eligible updates to files in the GitHub repositories specified in your configuration.
+Remediation plans propose changes based on findings in running images. Enable fix PRs to open pull requests for eligible changes in the configured GitHub repositories.
 
-Proposals and PR states appear in the Slack “Fix plan” section.
-<span id="terms"></span>See [Terms](index.md#terms) for the terminology used on this page.
+Slack’s “Fix plan” shows proposals and PR states.
+<span id="terms"></span>See [Terms](index.md#terms) for terminology.
 
-When you run a ready-made image as provided, its published image tag is the update target.
-When you build from your own source, configure the Dockerfile base image and dependency files as update targets, whether or not you push the resulting image to a registry.
+### Features to enable {#overview-features}
 
-The table shows what each plan proposes and which files a fix PR can change when enabled.
+The table shows who does what for each feature.
 
-| Update target | Example | What the plan shows | Fix PR |
+| Enabled feature | What KestreLynx does | What you do |
+| --- | --- | --- |
+| Plans only | Reads configured sources, selects candidates, and compares image scan results | Review the proposal, pull or build the image, deploy it, and verify the deployment |
+| Fix PRs also enabled | In addition to planning, updates and checks language packages and opens and manages PRs for eligible changes | Review and merge, pull or build the image, deploy it, and verify the deployment |
+| [Package removal PRs](remediation-removal.md#removal-overview) also enabled | Opens a PR to remove vulnerable apk packages via the Dockerfile if the Sensor did not observe their use during the observation period | Check the change before merging, then build and deploy |
+
+With plans only, KestreLynx does not run package managers or write to GitHub. See [Execution scope of plans and PRs](remediation-logic.md#plan-and-pr-execution).
+
+### Targets {#overview-targets}
+
+For a ready-made image, the update target is its published tag. When building from your own source, configure the Dockerfile base image and dependency files as targets whether or not you push the image to a registry.
+
+The table shows the proposal and possible PR change for each target.
+
+| Target | Example | What the plan shows | Fix PR |
 | --- | --- | --- | --- |
-| Published image with a pinned tag | `nginx:1.27.0` | Candidate tags and scan comparisons | Tag changes in Compose files, Kubernetes manifests, Kustomize files, or Helm values |
-| Published image with a floating tag | `latest` | Guidance on pulling new content for the same tag | No PR |
-| Dockerfile base image | `FROM python:3.12.3-slim` | Base image candidates and scan comparisons | Pinned tag changes in the Dockerfile’s `FROM` |
-| Language packages (npm, pnpm, pip, uv, Go, Maven, Gradle, Rust, Ruby, PHP) | `pnpm-lock.yaml`, `pom.xml`, `Cargo.lock`, `Gemfile.lock`, `composer.lock` | Package update candidates | Dependency file changes |
+| Published image with a pinned tag | `nginx:1.27.0` | Candidate tags and scan comparisons | Tag change in Compose files, Kubernetes manifests, Kustomize, or Helm values |
+| Published image with a floating tag | `latest` | Guidance to pull new content for the same tag | No PR |
+| Dockerfile base image | `FROM python:3.12.3-slim` | Update candidates and scan comparisons | Pinned tag change in `FROM` |
+| Language packages (npm, pnpm, pip, uv, Go, Maven, Gradle, Rust, Ruby, PHP) | `pnpm-lock.yaml`, `pom.xml`, `Cargo.lock`, `Gemfile.lock`, `composer.lock` | Update candidates | Dependency file changes |
+| apk packages (Alpine, Wolfi, Chainguard) | `curl` | Removal candidate | Adds removal instructions to the Dockerfile if removal PRs are enabled |
 
-If an image contains only a binary built with ordinary `cargo build`, Trivy cannot detect its dependencies. Build it with `cargo auditable build` from cargo-auditable.
+Two limits depend on how you build or run the image.
 
-For containers started with `docker run`, fix PRs can update Dockerfiles and dependencies.
-They do not change the image tag used to start the container.
+- To include Rust dependencies as update targets, build the binary with cargo-auditable's `cargo auditable build` because Trivy cannot detect dependencies in an image containing only a binary built with ordinary `cargo build`.
+- For containers started with `docker run`, PRs can update Dockerfiles and dependencies but cannot change the image tag used at startup.
 
-The following example shows a Slack notification after creating a dependency update PR.
-It shows the file to change, the PR number, and the versions before and after the update.
+### Notification example {#overview-example}
+
+This example Slack notification shows the changed file, PR number, and old and new versions for a newly opened dependency update PR.
 
 ```text
 🔧 Fix plan
@@ -47,21 +61,11 @@ Update: package-a 1.2.3 → 1.2.4
 
 See [Reading notifications](remediation-results.md) for field meanings, counts, and where to find detailed results.
 
-KestreLynx performs different work depending on whether only plans or fix PRs are enabled.
-The table also shows the work you perform.
+### Supported environments {#overview-environments}
 
-| Enabled feature | What KestreLynx does | What you do |
-| --- | --- | --- |
-| Plans only | Selects candidates, reads the configured Compose files, Dockerfiles, dependency files, or other files on GitHub, and compares image scan results | Review proposals, pull or build images, deploy, and check the deployment |
-| Fix PRs also enabled | Also updates and checks language packages, and creates and manages PRs for eligible changes | Review and merge changes, pull or build images, deploy, and check the deployment |
+Plans and fix PRs support Docker mode (Compose and `docker run`) and Kubernetes mode. GitHub is the only source host, and language packages must come from public registries.
 
-With plans only, KestreLynx does not run package managers or write to GitHub.
-For details, see [Execution scope of plans and PRs](remediation-logic.md#plan-and-pr-execution).
-
-Remediation plans and fix PRs are available in Docker mode (including Compose and `docker run`) and Kubernetes mode.
-GitHub is the only supported source host, and language packages must come from public registries.
-
-See [Scope and requirements](remediation-reference.md#scope-and-requirements) for environment requirements and supported update targets.
+Only package removal PRs require the Sensor. See [Scope and requirements](remediation-reference.md#scope-and-requirements) for environment requirements and supported targets.
 
 ## Page guide {#contents}
 
@@ -76,6 +80,7 @@ The following pages cover the overview and setup steps to read when getting star
 | Setup for Compose and docker run | [Docker](remediation-setup-docker.md) |
 | Setup for Kubernetes | [Kubernetes](remediation-setup-kubernetes.md) |
 | Configuring disposable Pods that run package managers on Kubernetes | [Kubernetes work Pods](remediation-setup-work-pods.md) |
+| Enabling apk package removal PRs and checking them before merging | [Package removal pull requests](remediation-removal.md#removal-overview) |
 
 Read the notification guide to check results when getting started.
 The following pages also cover update results, PR checks, and troubleshooting.
@@ -96,6 +101,7 @@ Use the following pages when you need details of candidate selection and PR proc
 | How published image candidates are selected | [Published images](remediation-image-logic.md) |
 | Changes to manifests, Kustomize files, and Helm values | [Kubernetes tag update PRs](remediation-kubernetes-logic.md) |
 | How Dockerfile update candidates are selected | [Base images](remediation-base-image-logic.md) |
+| Removal candidate conditions and apk simulation | [How package removals are selected](remediation-removal-logic.md#removal-candidate-conditions) |
 | Package candidate and runtime selection, and acceptance of update results | [Common rules for language packages](remediation-package-logic.md) |
 | Rules for Node.js and Python dependency updates | [npm, pnpm, uv, pip](remediation-node-python-logic.md) |
 | Updates that also change packages depending on the target | [Re-resolution through dependent packages](remediation-reresolution-logic.md) |
@@ -119,6 +125,8 @@ Use the following pages to look up supported features, file constraints, result 
 | Result values and reasons processing did not proceed | [Result values and reason codes](remediation-reason-codes.md) |
 | Reasons related to image candidate selection and files to change | [Image and source reason codes](remediation-image-reason-codes.md) |
 | Reasons package updates or PR processing did not proceed | [Update and PR processing reason codes](remediation-update-reason-codes.md) |
+| Why a package removal was not proposed | [Package removal reason codes](remediation-removal-reason-codes.md#removal-reason-codes) |
+| Webhook fields for removal proposals and PR checks | [Webhook package removal items](webhook-remediation-removal-reference.md#removal-items) |
 
 Related configuration and specifications are on the following pages.
 

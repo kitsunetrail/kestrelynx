@@ -42,6 +42,7 @@ nav:
                       - 項目とパッケージ: documentation/webhook-remediation-language-reference.md
                       - 更新の記録: documentation/webhook-remediation-update-reference.md
                       - 更新前後の検査: documentation/webhook-remediation-check-reference.md
+                  - パッケージの削除: documentation/webhook-remediation-removal-reference.md
                   - PR処理: documentation/webhook-remediation-pr-reference.md
           - 外向きの通信: documentation/outbound-communication.md
       - 修正計画と修正PR（実験的）:
@@ -51,6 +52,7 @@ nav:
               - Docker: documentation/remediation-setup-docker.md
               - Kubernetes: documentation/remediation-setup-kubernetes.md
               - Kubernetesの作業用Pod: documentation/remediation-setup-work-pods.md
+              - パッケージの削除PR: documentation/remediation-removal.md
           - 結果の読み方:
               - 通知の読み方: documentation/remediation-results.md
               - 更新結果と案内の読み方: documentation/remediation-update-results.md
@@ -74,6 +76,7 @@ nav:
                   - PHP: documentation/remediation-composer-logic.md
                   - 修正版に上げられないときの案内: documentation/remediation-fix-hints-logic.md
                   - 作業用コンテナ: documentation/remediation-worker-logic.md
+              - パッケージの削除: documentation/remediation-removal-logic.md
               - PRの管理と記録: documentation/remediation-pr-logic.md
           - 対応形式と理由コード:
               - 対応範囲: documentation/remediation-reference.md
@@ -82,8 +85,10 @@ nav:
               - 結果の値と理由コード: documentation/remediation-reason-codes.md
               - イメージとソースの理由コード: documentation/remediation-image-reason-codes.md
               - 更新とPR処理の理由コード: documentation/remediation-update-reason-codes.md
+              - パッケージの削除の理由コード: documentation/remediation-removal-reason-codes.md
       - 稼働時の使用状況（実験的）:
           - 稼働時の使用状況: documentation/runtime-usage.md
+          - KubernetesでのSensorの導入: documentation/runtime-usage-kubernetes.md
   - 開発ログ:
       - 概要: development/index.md
       - PHP の修正 PR の開発: development/php-remediation.md

@@ -26,6 +26,7 @@ Slackの言語パッケージの「更新候補」は、次のいずれの場合
 | 修正計画の通知が届かない・計画に目当ての項目がない | [計画が出ない場合の確認](#check-missing-plan) |
 | 言語パッケージの`category`が`dependency_update_candidate`・更新の失敗理由がある | [更新を実行できない場合の確認](#check-update-failure) |
 | イメージの更新候補がある・言語パッケージの`category`が`pr_candidate`なのにPRがない | [PRを作れない場合の確認](#check-missing-pr) |
+| パッケージの削除候補が出ない | [削除の候補が出ない場合の確認](#check-missing-removal) |
 | 「Pull Requestの作成を停止中」と出る・記録のエラーが出る | [記録を照合できない場合の確認](#check-record-failure) |
 
 ## 診断情報の取得 {#collect-diagnostics}
@@ -189,6 +190,25 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 - 同じリポジトリ・ブランチ・ファイルの、同じKustomizeの項目またはHelmのキーを指す対応付けすべてが対象
 - 各対応付けで、`workload`のコンテナと`affects`のコンテナを合わせた一覧をそろえる
 - `workload`の値は対応付けごとに違ってよい
+
+## 削除の候補が出ない場合の確認 {#check-missing-removal}
+
+次の順に確認してください。
+
+1. `remediation.package_removal.enabled`、`remediation.pull_requests.enabled`、`runtime.enabled`がすべて`true`であることを確認する
+2. 稼働イメージのスキャン結果で、OSがAlpine、Wolfi、またはChainguardと判定されていることを確認する
+3. [パッケージの削除の行](remediation-results.md#removal-lines)を参照し、修正計画の削除に関する行とビルドステージ別の理由をまとめた注記を読む
+4. [DockerのSensorの状態](runtime-usage.md#sensor-status)または[KubernetesでのSensorの導入](runtime-usage-kubernetes.md)を参照し、対象のコンテナを観測するSensorの状態を確認する
+
+観測に関する理由が出たときは、次の表で対処を確認してください。
+
+| 理由コード | 意味 | すること |
+| --- | --- | --- |
+| `removal_observation_short` | コンテナの観測期間がまだ足りない | 各コンテナの観測期間が`remediation.package_removal.observation_days`に達するのを待つ |
+| `removal_startup_not_observed` | 起動時から観測できていないコンテナがある | Sensorが動いている状態で該当するコンテナを作り直す |
+| `removal_usage_unavailable` | コンテナの使用状況を判定できない | Sensorの状態と直近の報告を確認する |
+
+ほかの理由は[パッケージの削除の理由コード](remediation-removal-reason-codes.md#removal-reason-codes)、候補の条件は[パッケージの削除の候補とPRの決め方](remediation-removal-logic.md#removal-candidate-conditions)を参照してください。
 
 ## 記録を照合できない場合の確認 {#check-record-failure}
 

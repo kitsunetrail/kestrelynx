@@ -84,6 +84,8 @@ PRに含まれる変更と残る対応は、次のように読み分けます。
 
 「新しい系列」の行の読み方は[新しい系列の行](#newer-series-lines)を参照してください。
 
+削除に関する行の読み方は[パッケージの削除の行](#removal-lines)を参照してください。
+
 `要判断`・`保留`・`比較不能`・`失敗`の行では、行に続く理由を確認します。
 
 | 表示 | 意味 | 最初の確認先 |
@@ -135,6 +137,33 @@ Kubernetesの通知で変わる点は[Kubernetesの表示](#kubernetes-display)�
 
 新しい系列の行が変わると、修正計画メッセージは変化として送られます。
 確認範囲と候補の選び方は[新しい系列の確認](remediation-image-logic.md#newer-series-check)、値の定義は[新しい系列の状態値](remediation-reason-codes.md#newer-series-status-values)を参照してください。
+
+#### パッケージの削除の行 {#removal-lines}
+
+削除の候補、PRで提案した内容、確かめ直しの結果は、次のように読み分けます（表と表示例の値は架空です）。
+
+| 表示 | 意味 | 次にすること |
+| --- | --- | --- |
+| `削除候補` | PRを作る前の候補、またはPRを作れなかった候補 | 候補のパッケージと、続く行に理由があればその内容を確認する |
+| `削除` | 直前のPRが提案する削除 | PR本文で、依存関係によって一緒に削除されるパッケージまで確認する |
+| `要確認: PR #7: コンテナで libssl3、zlib の使用を観測` | Sensorが削除対象のパッケージの使用を確認した | マージ前に、該当するパッケージを使う処理を確認する |
+| `要確認: PR #7: 今なら提案しない: 削除するパッケージが、設定で残すパッケージに指定されている` | PRを作ったときの削除の条件を満たさなくなった | 表示された理由をPRの内容と照らし合わせる |
+| `要確認: PR #7: 求め直した削除の内容が違う` | 現在の稼働イメージで計算し直すと、削除されるパッケージやDockerfileに足す命令がPRの内容と違う | PRのコメントで、命令やパッケージの違いを確認する |
+| `要確認: PR #7: 以前の確かめ直しでコメントを付けた` | 以前の確認結果がPRのコメントに残っている | マージ前に該当するコメントを読む |
+| `再ビルド: PR #7（パッケージの削除）はマージ済みだが、稼働中のイメージは再ビルドされていない` | PRの作成時と同じイメージがまだ動いている | マージ後のDockerfileでビルドしたイメージをデプロイする |
+| `要確認: PR #7（パッケージの削除）はマージ済みだが、再ビルド後のイメージと合わない` | 作り直したイメージのパッケージや所見がPRの見込みと異なる | 表示された差と、PR本文の削除・保持するパッケージを照合する |
+| `再ビルド: PR #7（パッケージの削除）はマージ済みだが、稼働中のイメージへの反映を確認できない` | マージした変更が稼働中のイメージに入ったかは未確認 | マージ後のDockerfileでビルドしたイメージが動いているか確認する |
+
+次の例では、`apk del`に渡す名前は`apk-tools`で、依存関係によって一緒に削除される分を含めると6個です。
+
+```text
+修正するファイル: ex/app の Dockerfile
+Pull Request: #7 (オープン中)
+削除: 使用を観測していないパッケージ6個、apk del apk-tools (所見2件が消える見込み)
+```
+
+`パッケージの削除を提案しなかったビルドステージ:`で始まる注記には、候補にしなかった理由ごとにビルドステージの件数が出ます。
+理由の意味は[パッケージの削除の理由コード](remediation-removal-reason-codes.md#removal-reason-codes)、候補の条件は[パッケージの削除の候補とPRの決め方](remediation-removal-logic.md#removal-candidate-conditions)を参照してください。
 
 ### Kubernetesの表示 {#kubernetes-display}
 
@@ -267,6 +296,7 @@ Webhookを利用していない場合も、実際に提案された変更はPR�
 | 計画の状態、比較条件、処理上限と使用量 | [修正計画の共通フィールド](webhook-remediation-reference.md#remediation-fields) |
 | 配布イメージの候補と比較結果 | [配布イメージのフィールド](webhook-remediation-image-reference.md#remediation-image-fields) |
 | ベースイメージの候補とレイヤーの確認結果 | [ベースイメージのフィールド](webhook-remediation-dockerfile-reference.md#remediation-dockerfile-fields) |
+| パッケージの削除候補と削除PRの確かめ直しの結果 | [パッケージの削除の項目](webhook-remediation-removal-reference.md#removal-items) |
 | パッケージごとの版・処理・除外理由、実行環境、ツール、更新検査 | [言語パッケージのフィールド](webhook-remediation-language-reference.md#remediation-language-fields) |
 | PRの状態と、PRに含まれず対応が残るパッケージ | [PR処理のフィールド](webhook-remediation-pr-reference.md#remediation-pr-fields) |
 | PRの作成・照合などの操作結果 | [PR操作イベントのフィールド](webhook-remediation-pr-reference.md#remediation-operation-fields) |

@@ -134,8 +134,10 @@ PRを識別するときは、`repo`と`number`を組み合わせます。
 | `replaced_by` | integer | このPRを置き換えた新しいPRの番号 | `0`なら省略 |
 | `replacing` | objectの配列 | このPRが置き換える古いPRごとの[進行状況](#pr-replacing-fields) | 省略 |
 | `replaced` | integerの配列 | このPRへの置き換えが完了した古いPRの番号 | 省略 |
-| `item_key` | string | 対応する`language_items[]`の要素の`key` | 省略 |
+| `item_key` | string | 対応する`language_items[]`または`removal_items[]`の要素の`key` | 省略 |
 | `language` | object | [言語パッケージ更新の内容](#pr-language-fields) | 省略 |
+| `removal` | object | [パッケージの削除の内容](#pr-removal-fields) | 省略 |
+| `recheck` | boolean | 開いている削除PRについて、KestreLynxが確かめ直しの結果をコメントし、人による再確認が必要なときに`true` | `false`なら省略 |
 
 次のフィールドには補足があります。
 
@@ -181,6 +183,7 @@ PRを識別するときは、`repo`と`number`を組み合わせます。
 | `helm_values` | Helmのvaluesで設定した1つのキーを更新する |
 | `dockerfile` | Dockerfileの1つの`FROM`を更新する |
 | `language` | 1つの依存ファイルのディレクトリについて、パッケージをまとめて更新する |
+| `package_removal` | Dockerfileのビルド対象のステージ1つにapkパッケージを削除する命令を追加する |
 
 `kind`ごとの`path`と`services`の値は次のとおりです。
 
@@ -192,6 +195,7 @@ PRを識別するときは、`repo`と`number`を組み合わせます。
 | `helm_values` | valuesファイル | [ワークロードキー](webhook-diff-reference.md#reference-change-fields) |
 | `dockerfile` | Dockerfile | 各ワークロードキーから取り出した名前を重複なく並べた一覧 |
 | `language` | 更新対象を代表する依存ファイル | 各ワークロードキーから取り出した名前を重複なく並べた一覧 |
+| `package_removal` | Dockerfile | 各ワークロードキーから取り出した名前を重複なく並べた一覧 |
 
 `kind`が`language`の場合、`path`が示す依存ファイルは次のとおりです。
 
@@ -653,6 +657,30 @@ BOMの版は`from`と`to`、対象パッケージの版は`manages`で区別し�
 ```
 
 採用条件は、[部分PRの成立条件](remediation-package-logic.md#partial-pr-selection)を参照してください。
+
+## パッケージの削除の内容 {#pr-removal-fields}
+
+`kind`が`package_removal`のとき、`item_key`は対応する[削除の項目](webhook-remediation-removal-reference.md#removal-items)の`key`です。
+`pull_requests[].removal`には、PRが提案する変更と、その削除を試算したときの情報が入ります。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `remove` | stringの配列 | `apk del`に渡すパッケージ名 | — |
+| `keep` | stringの配列 | 保持するために先に`apk add`に渡すパッケージ名 | 省略 |
+| `removed` | objectの配列 | 依存パッケージを含め、試算で削除される全パッケージの`name`と`version` | — |
+| `added` | stringの配列 | ビルド対象のステージに追加するDockerfileの命令を1行ずつ並べたもの | — |
+| `images` | objectの配列 | PRの試算に使った稼働イメージとapkの記録 | — |
+| `runtime` | string | 試算に使った作業用イメージの識別子 | — |
+| `apk_version` | string | 試算に使ったapkが返したバージョン情報 | — |
+
+`pull_requests[].removal.images[]`の1要素には、試算に使ったイメージとパッケージの記録を識別するフィールドがあります。
+
+| フィールド名 | 型 | 意味 | 値がないとき |
+| --- | --- | --- | --- |
+| `entity` | string | 稼働イメージの参照名と実体の識別子を縦線でつないだ値 | — |
+| `platform` | string | 稼働イメージのプラットフォーム | 省略 |
+| `installed_sha256` | string | apkのインストール済みパッケージの記録のSHA-256 | — |
+| `world_sha256` | string | apkの`world`ファイルのSHA-256 | — |
 
 ## PR操作イベントのフィールド {#remediation-operation-fields}
 

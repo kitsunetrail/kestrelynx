@@ -162,20 +162,40 @@ CVE: CVE-2031-0007 (EPSS 0.4%), CVE-2031-0008, CVE-2031-0009
 
 ### カードの対応行 {#base-image-wait}
 
-カードの`対応:`行は、イメージや依存ファイルの更新、再pull・再ビルドによる解消の見込み、PRの状態、判断が必要な理由や更新・確認ができない理由を示します。
+カードの`対応:`行には、そのカードの所見について、更新候補、再pull・再ビルドでの解消の見込み、PRの状態、判断や確認が必要な理由が出ます。
 チャンネルの詳細カード・簡略カード、スレッド、差分カードの`検出件数:`の次に表示し、メールに含まれるカードにも同じ行を出します。
 
-カードの`対応:`行だけが変わっても、スレッドの全体レポートは送り直しません。
-再投稿の条件は[Slackスレッドの投稿条件](notification-conditions.md#slack-thread-delivery)を参照してください。
+カードの対象と`対応:`行の内容に合う小節を、次の表から選んでください。
 
-イメージの細かな表示条件は[Slackのカードに出す行](remediation-image-logic.md#newer-series-slack-cards)、候補の選び方は[調べる版](remediation-image-logic.md#newer-series-versions)を参照してください。
-言語パッケージの行の決め方は[カードの対応行](remediation-package-logic.md#card-action-line)を参照してください。
-
-修正計画メッセージの読み方は[表示項目](remediation-results.md#slack-fields)で確認できます。
+| カードの対象 | 行が示すこと | 読む小節 |
+| --- | --- | --- |
+| 配布イメージ（固定タグ） | 同じ系列の候補で所見が解消するか | [同じ系列の更新候補](#action-same-series) |
+| 元イメージ（固定タグ） | 同じ系列の元イメージを比較した結果 | [元イメージの同じ系列の更新候補](#action-base-candidate) |
+| 配布イメージ・元イメージ（固定タグ） | 新しい系列で解消するか、新しい版を待つか | [新しい系列での解消と版待ち](#action-newer-series) |
+| 配布イメージ（版を固定しないタグ） | 同じタグを取り直すと所見が解消するか | [同じタグの再pull](#action-pull-again) |
+| 元イメージ（版を固定しないタグ） | 同じタグの元イメージでビルドし直すと所見が解消する見込みがあるか | [元イメージの同じタグでの再ビルド](#action-base-floating) |
+| OSパッケージ | 再ビルド時のパッケージ更新で所見が解消する見込み | [DockerfileのOSパッケージ更新による再ビルド](#action-package-upgrade) |
+| 言語パッケージ | 依存ファイルによる更新の候補やPRの状態 | [依存ファイルによる言語パッケージの更新](#action-dependency-files) |
+| 言語パッケージ | 依存ファイルの更新で直らない写しや、直るか確認できない写し | [依存ファイルの更新では直らない写し](#action-outside-dependency-files) |
+| OSパッケージ | 削除を提案したPRの状態と稼働イメージへの反映状況 | [パッケージの削除](#action-removal) |
+| 配布イメージ・元イメージ | 更新するかを利用者が判断する理由 | [要判断の更新](#action-decision) |
+| 配布イメージ・元イメージ | 新しい版を確認していない理由や確認できなかった理由 | [新しい版を確認できない場合](#action-not-checked) |
 
 系列は、3.11と3.13のように、版の先頭2つの数字で区別するまとまりです。
 
-#### 新しい系列での解消と版待ち
+カードの`対応:`行だけの変化は[Slackスレッドの投稿条件](notification-conditions.md#slack-thread-delivery)を満たさないため、スレッドの全体レポートは送り直しません。
+
+カードに出す行や候補の決め方と、修正計画メッセージの読み方は、次のページで確認できます。
+
+| 知りたいこと | ページ |
+| --- | --- |
+| イメージの行を出す条件 | [Slackのカードに出す行](remediation-image-logic.md#newer-series-slack-cards) |
+| イメージの更新候補の選び方 | [調べる版](remediation-image-logic.md#newer-series-versions) |
+| 言語パッケージの行の決め方 | [カードの対応行](remediation-package-logic.md#card-action-line) |
+| パッケージの削除候補になる条件 | [パッケージの削除の候補とPRの決め方](remediation-removal-logic.md#removal-candidate-conditions) |
+| 修正計画メッセージの読み方 | [表示項目](remediation-results.md#slack-fields) |
+
+#### 新しい系列での解消と版待ち {#action-newer-series}
 
 元イメージを新しい系列に上げると解消する場合は、次のように表示します。
 
@@ -374,9 +394,12 @@ Dockerfileで版を指定して入れているパッケージには、この行�
 | `対応: pnpm-lock.yaml の更新内容を確認できない（Pull Request が作成時の状態と異なる）` | PRはあるが、このパッケージを更新する内容かどうかを確かめられない | PRの内容を確認する |
 | `対応: pnpm-lock.yaml の更新では直せない（依存関係ファイルに稼働中の版のパッケージが載っていない）` | 依存ファイルを更新しても、このパッケージには届かない | かっこ内の理由を確認する |
 
-- PR作成が無効な場合は、候補の行にかっこ内が付かない
+表の例で、候補の行のかっこ内に理由が出るかどうかと、行に出るファイル名は、次の設定で変わります。
+
+- PR作成が無効な場合は、候補の行にかっこ内の理由が付かない
 - 行に出るファイル名は、対応付けたパッケージマネージャーに応じて`package-lock.json`・`pnpm-lock.yaml`・`uv.lock`・`requirements.txt`・`go.mod`・`pom.xml`・`gradle.lockfile`・`Cargo.lock`・`Gemfile.lock`・`composer.lock`になる
-- かっこ内の理由の一覧は[更新とPR処理の理由コード](remediation-update-reason-codes.md)を参照する
+
+かっこ内の理由の一覧は[更新とPR処理の理由コード](remediation-update-reason-codes.md)を参照してください。
 
 #### 依存ファイルの更新では直らない写し {#action-outside-dependency-files}
 
@@ -426,6 +449,20 @@ KestreLynxは稼働イメージのgemを[置き場所](remediation-bundler-logic
 | カードにあるパッケージ | 表示例 | 利用者がすること |
 | --- | --- | --- |
 | 同じイメージの異なる`installed.json`から同じ名前と版の所見が報告されたパッケージ | `対応: Pull Request #12 で 2.18.1 に更新（同じ版が別の installed.json にもあり、composer.lock の更新でどの写しが直るかは分からない）`<br>`要判断: laminas/laminas-diactoros 2.8.0: 同じ版が別の installed.json にもあり、composer.lock の更新でどの写しが直るかは分からない` | PRをマージし、通知の検出元のパスをたどって、イメージ内のどの`installed.json`にその版があるかを確かめる |
+
+#### パッケージの削除 {#action-removal}
+
+OSパッケージのカードでは、削除を提案したPRと稼働イメージの状態を次のように表示します（PR番号は架空です）。
+
+| 表示例 | 意味 |
+| --- | --- |
+| `対応: Pull Request #7 で削除を提案` | 開いているPRの削除対象に、このパッケージが含まれる |
+| `対応: 削除を提案した Pull Request #7 は確かめ直しが必要` | マージ前に確認することが、削除の提案後に見つかった |
+| `対応: Pull Request #7 で削除をマージ済み、イメージの再ビルド待ち` | PRの作成時と同じイメージがまだ動いている |
+| `対応: Pull Request #7 で削除をマージ済みだが、再ビルド後のイメージと合わない` | 作り直したイメージのパッケージや所見がPRの見込みと異なる |
+
+確かめ直しが必要なときは、マージ前に修正計画の[パッケージの削除の行](remediation-results.md#removal-lines)とPRのコメントで理由を確認してください。
+再ビルド後のイメージと合わないときは、カードに出た名前を、PR本文の削除されるパッケージや残すパッケージと照合してください。
 
 ### 更新の注意度 {#upgrade-risk}
 

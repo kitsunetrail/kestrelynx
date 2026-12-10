@@ -198,6 +198,8 @@ On Kubernetes, users apply a NetworkPolicy; the supplied example denies ingress 
 
 See [Work container network](outbound-communication.md#worker-network) for the scope of access to public HTTPS sites, excluded addresses, and CNI requirements and limitations.
 
+[Package removal simulation](remediation-removal-logic.md#removal-simulation) runs apk in an Alpine work image without network access. On Kubernetes, the work Pod runs in a separate namespace from language package updates.
+
 ### Result collection {#worker-results}
 
 Result collection retrieves the updated files and checks whether their contents can be used to decide acceptance.

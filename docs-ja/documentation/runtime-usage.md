@@ -1,5 +1,5 @@
 ---
-description: "DockerホストにKestreLynxのSensorを導入し、パッケージの使用を観測する手順を説明します。観測結果を読み取るために、in_use、not_observed、unavailableの判定の意味を示します。"
+description: "DockerホストでのKestreLynxのSensorの導入手順と、通知に出るin_use、not_observed、unavailableの判定の意味を説明します。Kubernetesの導入手順は別のページに記載しています。"
 ---
 
 # 稼働時の使用状況
@@ -11,11 +11,14 @@ description: "DockerホストにKestreLynxのSensorを導入し、パッケー�
 
 Dockerホストに任意のSensorコンテナを追加すると、稼働中のプログラムが使っているパッケージを観測できます。
 KestreLynxは観測結果をSlackとWebhookの通知に反映します。
+Kubernetesの導入手順は別のページ「[KubernetesでのSensorの導入](runtime-usage-kubernetes.md)」に記載しています。
 
 使用状況は脆弱性の優先度を変えません。
 
 [修正計画と修正PR（実験的）](remediation.md)にSensorは不要です。
 `runtime.enabled: false`のまま利用できます。
+
+[パッケージの削除PR](remediation-removal.md#removal-requirements)だけは、削除候補を決めるためにSensorの観測を使います。
 
 ## 使用状況の意味
 
@@ -63,8 +66,8 @@ Webhookのフィールドは[稼働時のフィールド](webhook-runtime-refere
 
 ## 動作要件
 
-Dockerとcgroup v2が必要です。Kubernetesでは利用できません。
-`runtime.enabled`と`kubernetes.enabled`の両方を有効にすると設定エラーになります。
+DockerホストにはDockerとcgroup v2が必要です。
+Kubernetesの動作要件は[KubernetesでのSensorの導入](runtime-usage-kubernetes.md)を参照してください。
 
 配布のComposeファイルでは、Sensorは非rootのUID 65532で、次の設定で動作します。
 
@@ -218,7 +221,7 @@ SensorのComposeの`command`には、次のオプションを指定できます�
 使用状況が有効な場合、本体はDocker APIの`GET /containers/json`に加えて
 `GET /containers/{id}/json`も使用します。
 
-## Sensorの状態
+## Sensorの状態 {#sensor-status}
 
 状態ごとの警告文は[Sensorの警告](slack-warnings-display.md#sensor-warnings)、Webhookのフィールドは[Sensorの情報](webhook-runtime-reference.md#sensor-fields)を参照してください。
 
@@ -269,7 +272,7 @@ Composeでno-new-privilegesを付けないのは、イメージのfile capabilit
 証拠はSensorのボリューム内の`procfs.json`に保存します。
 所有者はSensorのUID、パーミッションは`0644`です。
 
-## 観測の限界
+## 観測の限界 {#observation-limits}
 
 - 観測はSensorの起動後からで、それより前に終了した短命なプロセスは対象外
 - `not_observed`は観測期間内の状態だけを表し、Sensorの起動より前から動いていたコンテナも含め、パッケージが未使用であることは意味しない

@@ -162,20 +162,40 @@ See [Vulnerability fields](webhook-reference.md#vulnerability-fields) for comple
 
 ### Card action line {#base-image-wait}
 
-The card's `Action:` line shows image or dependency-file updates, expected resolution through repulling or rebuilding, PR status, and reasons a decision is needed or an update or check cannot be completed.
+The `Action:` line shows update candidates for the findings on the card, whether repulling or rebuilding is expected to fix them, the status of a PR, or why a decision or further check is needed.
 It appears after `Findings:` in detailed and compact channel cards, thread cards, and diff cards, and also appears on cards included in email.
 
-A change to the card's `Action:` line alone does not resend the full report in the thread.
-See [Slack thread delivery conditions](notification-conditions.md#slack-thread-delivery) for when another report is posted.
+Use the card target and the contents of its `Action:` line to find the relevant section.
 
-See [Lines shown on Slack cards](remediation-image-logic.md#newer-series-slack-cards) for detailed image display conditions and [Versions checked](remediation-image-logic.md#newer-series-versions) for candidate selection.
-See [Card action line](remediation-package-logic.md#card-action-line) for how language package lines are determined.
-
-See [Displayed fields](remediation-results.md#slack-fields) for reading remediation plan messages.
+| Card target | What the line shows | Section to read |
+| --- | --- | --- |
+| Published image (pinned tag) | Whether a candidate in the same series resolves the findings | [Update candidates in the same series](#action-same-series) |
+| Base image (pinned tag) | Results of comparing base images in the same series | [Base image update candidates in the same series](#action-base-candidate) |
+| Published or base image (pinned tag) | Whether a newer series resolves the findings or a newer version is still needed | [Resolution in a newer series and waiting for a version](#action-newer-series) |
+| Published image (floating tag) | Whether pulling the same tag again resolves the findings | [Pulling the same tag again](#action-pull-again) |
+| Base image (floating tag) | Whether rebuilding with the same base image tag is expected to resolve the findings | [Rebuilding with the same base image tag](#action-base-floating) |
+| OS package | Whether upgrading packages during a rebuild is expected to resolve the findings | [Rebuilding with an OS package upgrade in the Dockerfile](#action-package-upgrade) |
+| Language package | Update candidates and PR status for dependency-file updates | [Language package updates through dependency files](#action-dependency-files) |
+| Language package | Copies a dependency-file update cannot fix or may not reach | [Copies that dependency-file updates do not fix](#action-outside-dependency-files) |
+| OS package | The status of the removal PR and whether the running image reflects it | [Package removal](#action-removal) |
+| Published or base image | Why you need to decide whether to update | [Updates needing a decision](#action-decision) |
+| Published or base image | Why a newer version was not checked or could not be checked | [When a newer version cannot be checked](#action-not-checked) |
 
 A series groups versions by their first two numbers, so 3.11 and 3.13 are different series.
 
-#### Resolution in a newer series and waiting for a version
+Under the [Slack thread delivery conditions](notification-conditions.md#slack-thread-delivery), a change to the card's `Action:` line alone does not trigger another full report in the thread.
+
+Use the following pages to check how KestreLynx selects lines and candidates, or how to read a remediation plan message.
+
+| What you want to know | Page |
+| --- | --- |
+| When an image line appears | [Lines shown on Slack cards](remediation-image-logic.md#newer-series-slack-cards) |
+| How image update candidates are selected | [Versions to check](remediation-image-logic.md#newer-series-versions) |
+| How the line for a language package is selected | [Card action line](remediation-package-logic.md#card-action-line) |
+| When a package qualifies as a removal candidate | [How package removals are selected](remediation-removal-logic.md#removal-candidate-conditions) |
+| How to read a remediation plan message | [Displayed fields](remediation-results.md#slack-fields) |
+
+#### Resolution in a newer series and waiting for a version {#action-newer-series}
 
 When updating the base image to a newer series resolves the vulnerabilities, the line looks like this.
 
@@ -373,9 +393,12 @@ For images with a dependency-file mapping, the following lines describe language
 | `Action: the update to pnpm-lock.yaml could not be confirmed (the pull request is not as it was created)` | A PR exists, but whether its contents update this package cannot be confirmed | Review the PR contents |
 | `Action: updating pnpm-lock.yaml cannot fix it (the dependency files do not list the package at the running version)` | Updating the dependency files does not reach this package | Review the reason in parentheses |
 
-- When PR creation is disabled, the parenthetical text is omitted from candidate lines
-- The filename in the line is `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `requirements.txt`, `go.mod`, `pom.xml`, `gradle.lockfile`, `Cargo.lock`, `Gemfile.lock`, or `composer.lock`, depending on the mapped package manager
-- See [Update and PR processing reason codes](remediation-update-reason-codes.md) for the list of reasons shown in parentheses
+Two settings affect the examples above. They determine whether a candidate line includes a reason in parentheses and which filename appears in the line.
+
+- When PR creation is disabled, candidate lines omit the reason in parentheses.
+- Depending on the mapped package manager, the filename is `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `requirements.txt`, `go.mod`, `pom.xml`, `gradle.lockfile`, `Cargo.lock`, `Gemfile.lock`, or `composer.lock`.
+
+See [Update and PR processing reason codes](remediation-update-reason-codes.md) for the list of reasons shown in parentheses.
 
 #### Copies that dependency-file updates do not fix {#action-outside-dependency-files}
 
@@ -425,6 +448,20 @@ If Trivy reports findings for a target’s name and version from different `inst
 | Package on the card | Example | What to do |
 | --- | --- | --- |
 | Findings for the same name and version reported from different `installed.json` files in one image | `Action: updated to 2.18.1 in Pull Request #12 (the same version is also in another installed.json of the image, so which copy updating composer.lock fixes cannot be told)`<br>`Needs a decision: laminas/laminas-diactoros 2.8.0: the same version is also in another installed.json of the image, so which copy updating composer.lock fixes cannot be told` | Merge the PR and follow the detection paths in the notification to see which copies of `installed.json` contain that version |
+
+#### Package removal {#action-removal}
+
+On an OS package card, the following lines show the state of the removal PR and the running image. The PR number is fictional.
+
+| Example | Meaning |
+| --- | --- |
+| `Action: removal proposed in Pull Request #7` | The open PR includes this package in its removal. |
+| `Action: Pull Request #7, which removes it, needs another look` | A check after the PR was opened found something to review before merging. |
+| `Action: removal merged in Pull Request #7; waiting for the image to be rebuilt` | The image used when the PR was opened is still running. |
+| `Action: removal merged in Pull Request #7, but the rebuilt image does not match it` | Packages or findings in the rebuilt image differ from what the PR predicted. |
+
+If the PR needs another look, check the [Package removal lines](remediation-results.md#removal-lines) in the remediation plan and the PR comments for the reason before merging.
+If the rebuilt image differs, compare the names on the card with the packages the PR says it removes or keeps.
 
 ### Upgrade risk {#upgrade-risk}
 

@@ -32,7 +32,7 @@ The table lists operating requirements and requirements for work containers.
 | Source host | GitHub |
 | Work container architecture | Linux `amd64` and `arm64` (see the [Supported runtimes](#supported-runtimes) for Gradle, Rust, and PHP restrictions) |
 | Runtime for language updates | Versions in [Supported runtimes](#supported-runtimes) |
-| Sensor | Not required |
+| Sensor | Required only for [package removal PRs](remediation-removal.md#removal-requirements) |
 
 The table shows the target and files you can specify for each environment.
 
@@ -101,6 +101,7 @@ The table shows where each update target is obtained and when a source mapping b
 | Rust dependencies | `Cargo.lock` | crates.io | Required for plans |
 | Ruby dependencies | `Gemfile.lock` | rubygems.org | Required for plans |
 | PHP dependencies | `composer.lock` | Packagist | Required for plans |
+| apk package removal (Alpine, Wolfi, Chainguard) | Target build stage in the Dockerfile | apk records in the running image | Required for plans |
 
 Published image comparison results do not require a mapping, but PRs require a mapping to Compose, Kubernetes manifests, Kustomize, or Helm values.
 Base image plans require a Dockerfile or Compose mapping, and dependency plans require a dependency directory mapping.

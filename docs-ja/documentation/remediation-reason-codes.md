@@ -38,6 +38,7 @@ Webhookでは、次のフィールドに分類値が入ります。
 | ベースイメージの項目全体 | `dockerfile_items[].category` |
 | ベースイメージを確認した稼働イメージごとの結果 | `dockerfile_items[].entities[].category` |
 | 言語パッケージの依存ディレクトリ | `language_items[].category` |
+| パッケージの削除を確かめたビルド対象のステージ | `removal_items[].category` |
 
 分類値の意味は次のとおりです。
 
@@ -168,6 +169,7 @@ Webhookでは計画項目、候補、`language_items[].packages[]`、更新結�
 | --- | --- | --- |
 | イメージ候補 | イメージの比較や候補の採用を確認するとき | [イメージ候補の理由](remediation-image-reason-codes.md#image-reasons) |
 | ソース | ファイルの取得・解釈・編集や稼働イメージとの照合を確認するとき | [ソースの理由](remediation-image-reason-codes.md#source-reasons) |
+| パッケージの削除 | 削除の候補、個々のパッケージを残す理由、削除PRの確かめ直しを確認するとき | [パッケージの削除の理由コード](remediation-removal-reason-codes.md#removal-reason-codes) |
 | 実行環境 | 言語ランタイムや作業用コンテナを使えないとき | [実行環境の理由](remediation-update-reason-codes.md#runtime-reasons) |
 | ツール取得 | パッケージマネージャーの取得・検証・待機を確認するとき | [ツール取得の理由](remediation-update-reason-codes.md#tool-reasons) |
 | 更新結果 | 依存更新の候補選定・実行・検査の結果を確認するとき | [更新結果の理由](remediation-update-reason-codes.md#update-reasons) |

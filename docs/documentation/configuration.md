@@ -342,6 +342,18 @@ The [Newer series check](remediation-image-logic.md#newer-series-check) shares t
 | `remediation.limits.dependency_jobs_per_cycle` | `3` | Dependency update units attempted per cycle; positive integer, not a count of packages or containers. |
 | `remediation.limits.job_timeout` | `6m` | Deadline for each work container's creation, execution, and result collection; from `1m` to `60m30s`. |
 
+### Package removal {#remediation-package-removal}
+
+These options configure package removal PRs that use Sensor observations.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `remediation.package_removal.enabled` | `false` | Enable package removal PRs. Requires `remediation.pull_requests.enabled` and `runtime.enabled` to be `true`. |
+| `remediation.package_removal.observation_days` | `7` | Set the minimum observation period from each container's startup to an integer from 1 to 90 days. |
+| `remediation.package_removal.keep` | `[]` | List up to 256 distinct apk package names to exclude from removal. |
+
+For environment-specific instructions, see [Enable package removal](remediation-removal.md#enable-removal).
+
 ### Work containers {#remediation-worker}
 
 Work containers are disposable containers used to run dependency updates (such as lockfile updates) with npm, pnpm, pip, uv, Go, Gradle, Rust, Ruby, or PHP separately from KestreLynx itself when updating language packages for remediation PRs.
@@ -386,11 +398,26 @@ These settings apply only when KestreLynx scans a Kubernetes cluster. Invalid na
 ## Runtime usage {#runtime}
 
 [Runtime usage](runtime-usage.md) is an experimental feature. See that page for Sensor setup, observation rules, muting conditions, notification resumption, and permissions.
+For the Kubernetes installation procedure, see [Sensor setup on Kubernetes](runtime-usage-kubernetes.md).
 
 Containers with the label `io.kestrelynx.runtime.exclude=true` are excluded from runtime usage assessment; only the lowercase value `true` matches.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `runtime.enabled` | `false` | Read Sensor evidence and include runtime usage in notifications. Leave disabled when no Sensor is installed. Available only for Docker; enabling it together with `kubernetes.enabled: true` is a configuration error. |
+| `runtime.enabled` | `false` | Read Sensor evidence and include runtime usage in notifications. Leave disabled when no Sensor is installed. |
 | `runtime.mute_unfixable_not_in_use` | `false` | Mute eligible findings with no fix and no observed use for 7+ days in Slack. Requires `runtime.enabled: true`; priority is unchanged and all findings remain in the generic webhook. |
-| `runtime.evidence_dir` | `/var/lib/kestrelynx-runtime` | Absolute path where the Sensor evidence volume is mounted. Must match the Sensor's `--evidence-dir`. |
+| `runtime.evidence_dir` | `/var/lib/kestrelynx-runtime` | On Docker, set the absolute mount path of the Sensor evidence volume to match the Sensor's `--evidence-dir`. |
+
+On Kubernetes, the main Pod uses the following settings to fetch and store observations from each node.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `runtime.kubernetes.namespace` | `kestrelynx-runtime` | Name of the namespace containing the Sensor and relay DaemonSets. |
+| `runtime.kubernetes.sensor_daemonset` | `kestrelynx-sensor` | Name of the Sensor DaemonSet. |
+| `runtime.kubernetes.relay_daemonset` | `kestrelynx-relay` | Name of the relay DaemonSet, which must differ from the Sensor DaemonSet name. |
+| `runtime.kubernetes.relay_port` | `8443` | TCP port on which the relay listens, from `1` to `65535`. |
+| `runtime.kubernetes.tls_server_name` | `kestrelynx-relay` | DNS name used to verify the relay’s TLS certificate. |
+| `runtime.kubernetes.ca_file` | `/etc/kestrelynx-relay/ca.crt` | Absolute path to the CA certificate used to verify the relay’s certificate. |
+| `runtime.kubernetes.token_file` | `/etc/kestrelynx-relay/token` | Absolute path to the file containing the token accepted by the relay. |
+| `runtime.kubernetes.store_dir` | `node-evidence` in the directory containing `state.path` | Absolute path to the directory where the main Pod stores observations fetched from the nodes. |
+| `runtime.kubernetes.exclude_nodes` | `[]` | List unique node names to skip collection on those nodes without counting their missing reports as Sensor failures. |

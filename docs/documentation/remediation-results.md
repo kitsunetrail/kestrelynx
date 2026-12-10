@@ -84,6 +84,8 @@ You can check why there is no PR despite an available fix on the card's [`Action
 
 See [Newer-series lines](#newer-series-lines) for how to read the “Newer series” lines.
 
+See [Package removal lines](#removal-lines) for how to read the lines about package removal.
+
 For the `Needs a decision`, `Deferred`, `Not comparable`, and `Failed` lines, check the reason following the label.
 
 | Display | Meaning | First place to check |
@@ -135,6 +137,33 @@ Needs a decision: nginx 1.24.1 → 2.0.1 in a newer series resolves 1 finding(s)
 
 A change to the newer-series line causes the remediation plan message to be sent as a change.
 See [Checking newer series](remediation-image-logic.md#newer-series-check) for scope and candidate selection, and [Newer series status values](remediation-reason-codes.md#newer-series-status-values) for value definitions.
+
+#### Package removal lines {#removal-lines}
+
+The following table shows how to distinguish a removal candidate, a removal proposed in a PR, and the result of checking a PR again. The values in the table and example are fictional.
+
+| Display | Meaning | What to do next |
+| --- | --- | --- |
+| `Removal candidate` | The candidate is awaiting PR creation, or a PR could not be created. | Review the candidate packages and any reason on the following line. |
+| `Removal` | The PR on the preceding line proposes this removal. | Check the PR body for all packages that would be removed, including dependencies. |
+| `Needs another look: PR #7: a container was seen to use libssl3, zlib` | The Sensor observed use of packages the PR would remove. | Before merging, check which operations use those packages. |
+| `Needs another look: PR #7: it would not be proposed now: the settings name a package of the removal as one to keep` | The removal no longer meets the conditions it met when the PR was opened. | Compare the stated reason with the change in the PR. |
+| `Needs another look: PR #7: worked out again, the removal differs` | Repeating the calculation on the current running images gives a different list of packages to remove or different Dockerfile instructions from those in the PR. | Check the PR comment for the differences. |
+| `Needs another look: PR #7: an earlier check left a comment on it` | A PR comment records the result of an earlier check. | Read that comment before merging. |
+| `Rebuild: PR #7 (package removal) is merged, but the running image was not rebuilt since` | An image used when the PR was opened is still running. | Build from the merged Dockerfile and deploy the image. |
+| `Needs another look: PR #7 (package removal) is merged, but the rebuilt image does not match it` | Packages or findings in the rebuilt image differ from what the PR predicted. | Compare the reported differences with the packages the PR removes and keeps. |
+| `Rebuild: PR #7 (package removal) is merged; whether the running images were rebuilt with it could not be checked` | KestreLynx could not confirm that the running images include the merged change. | Check whether the running images were built from the merged Dockerfile. |
+
+In this example, `apk-tools` is the name passed to `apk del`. The count of six includes the dependencies removed with it.
+
+```text
+File to change: Dockerfile in ex/app
+Pull request: #7 (open)
+Removal: 6 unobserved package(s), apk del apk-tools (2 finding(s) expected to go)
+```
+
+A note beginning `Build stages with no package removal proposed:` counts the build stages for each reason a removal was not proposed.
+See [Package removal reason codes](remediation-removal-reason-codes.md#removal-reason-codes) for the meanings and [How package removals are selected](remediation-removal-logic.md#removal-candidate-conditions) for the candidate conditions.
 
 ### Kubernetes display {#kubernetes-display}
 
@@ -267,6 +296,7 @@ Inspect the actual data in the program that receives the webhook, and use the fo
 | Plan state, comparison conditions, processing limits, and usage | [Common remediation plan fields](webhook-remediation-reference.md#remediation-fields) |
 | Published image candidates and comparison results | [Published image fields](webhook-remediation-image-reference.md#remediation-image-fields) |
 | Base image candidates and layer check results | [Base image fields](webhook-remediation-dockerfile-reference.md#remediation-dockerfile-fields) |
+| Package removal candidates and results of checks on removal PRs | [Package removal items](webhook-remediation-removal-reference.md#removal-items) |
 | Per-package versions, actions, exclusion reasons, runtimes, tools, and update checks | [Language package fields](webhook-remediation-language-reference.md#remediation-language-fields) |
 | PR states and packages left out of PRs that still need attention | [PR processing fields](webhook-remediation-pr-reference.md#remediation-pr-fields) |
 | Results of operations such as creating and reconciling PRs | [PR operation event fields](webhook-remediation-pr-reference.md#remediation-operation-fields) |

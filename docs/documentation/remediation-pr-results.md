@@ -297,6 +297,37 @@ The “Verification” section includes the following details.
 
 KestreLynx has not checked whether the project image can install the dependencies, has the required PHP extensions and libraries, or can build, test, and run the application.
 
+### Package removal pull requests {#removal-pull-requests}
+
+The PR’s only change is to add package removal instructions at the end of the target build stage in the Dockerfile.
+The title gives the number of packages removed and the Dockerfile path.
+
+The following headings in the PR body describe the removal and the scope of the checks.
+
+| PR body heading | Contents |
+| --- | --- |
+| “What” | Target build stage, workloads, and observation period |
+| “Change” | Dockerfile instructions and the line number where they are added |
+| “Packages removed” | Names and versions of all packages removed together, including dependencies |
+| “Findings expected to go” | Findings identified from the running image scan |
+| “Verification” | Sensor observations and apk removal simulation results |
+| “Not verified” | Image build and startup, uses outside Sensor coverage, and other unchecked behavior |
+| “Before merging” | Checks for you to perform before merging |
+| “After merging” | Possible automatic deployment by external tools (Kubernetes) |
+| “Keeping a package” | Syntax for `remediation.package_removal.keep` |
+
+KestreLynx does not build the changed image, so the expected findings are predictions without a scan of the rebuilt image.
+For what remains unverified and what to check before merging, see [Checks before merging](remediation-removal.md#removal-before-merge).
+
+On each scan, KestreLynx checks open removal PRs against the images currently running and the Sensor’s observations.
+KestreLynx adds a comment if it finds any of the following after opening the PR.
+
+- The Sensor saw a container use a package the PR would remove.
+- The removal no longer meets the conditions it met when the PR was opened (for example, a package the PR would remove was added to `remediation.package_removal.keep`).
+- Repeating the calculation on the current running images gives a different list of packages to remove or different Dockerfile instructions from those in the PR.
+
+The comment leaves the PR open and unchanged, so read it before deciding whether to merge.
+
 ## Resolved, remaining, and introduced findings, and what KestreLynx has not verified {#verification-results}
 
 Resolved, Remaining, and Introduced in pull request bodies, and resolution counts in Slack remediation plans, describe scan comparisons as shown in the following table.
@@ -314,6 +345,7 @@ The images or files scanned for comparison depend on the update type.
 | Published image | The running image | The image retrieved from the registry at the candidate tag |
 | Base image (Dockerfile `FROM`) | The image retrieved from the registry that the current `FROM` tag points to | The base image retrieved from the registry at the candidate tag |
 | Language package | Dependency files retrieved from the repository before the update | Updated dependency files proposed in the pull request |
+| [Package removal](#removal-pull-requests) | The running image | No scan of the changed image; the PR lists findings expected to disappear. |
 
 For comparison methods, see [Scan comparison conditions](remediation-logic.md#comparison-conditions); for when Dockerfile updates include Node.js, Python, and Java runtime findings, see [Handling language runtime findings](remediation-base-image-logic.md#base-runtime-findings).
 

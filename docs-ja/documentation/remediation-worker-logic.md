@@ -198,6 +198,8 @@ Kubernetesでは利用者がNetworkPolicyを適用し、提供例では受信を
 
 公開HTTPSサイト全般への接続を許す範囲、除外するアドレス、CNIの要件と制約は[作業用コンテナのネットワーク](outbound-communication.md#worker-network)を参照してください。
 
+[パッケージの削除の試算](remediation-removal-logic.md#removal-simulation)では、Alpineの作業用イメージでネットワークを使わずにapkを実行します。Kubernetesでは、言語パッケージの更新とは別のnamespaceに作業用Podを作成します。
+
 ### 結果の回収 {#worker-results}
 
 結果の回収では、更新後のファイルを取り出し、採用判定に使える内容かを検査します。

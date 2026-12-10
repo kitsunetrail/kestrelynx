@@ -17,6 +17,7 @@ description: "修正計画が有効なときにKestreLynxのWebhookがfullとdif
 | --- | --- |
 | 配布イメージの項目（`summary`・`items`） | [Webhookの修正計画の配布イメージのフィールド](webhook-remediation-image-reference.md) |
 | ベースイメージの項目（`dockerfile_summary`・`dockerfile_items`） | [Webhookの修正計画のベースイメージのフィールド](webhook-remediation-dockerfile-reference.md) |
+| パッケージの削除の項目（`removal_items`） | [Webhookのパッケージの削除の項目](webhook-remediation-removal-reference.md#removal-items) |
 | 言語パッケージの項目（`language_summary`・`language_items`） | [Webhookの修正計画の言語パッケージのフィールド](webhook-remediation-language-reference.md) |
 | 言語パッケージの更新の記録（`language_items[].update`） | [Webhookの修正計画の更新の記録のフィールド](webhook-remediation-update-reference.md) |
 | 言語パッケージの更新前後の検査（`language_items[].source_check`・`artifacts`） | [Webhookの修正計画の更新前後の検査のフィールド](webhook-remediation-check-reference.md) |
@@ -41,17 +42,18 @@ remediation
 ├── items[]                       配布イメージの項目の配列
 ├── dockerfile_summary            ベースイメージの件数の集計
 ├── dockerfile_items[]            ベースイメージの項目の配列
+├── removal_items[]               パッケージの削除の項目の配列
 ├── language_summary              言語パッケージの件数の集計
 ├── language_items[]              言語パッケージの項目の配列
 ├── pull_requests_enabled         PR作成が有効だったか
-├── pr_items[]                    イメージ・Dockerfile・言語パッケージ項目と更新対象の対応
+├── pr_items[]                    修正計画の候補とPRの更新対象の対応
 ├── pull_request_summary          PR処理の件数の集計
 ├── pull_requests[]               PR処理の項目の配列
 ├── operations[]                  PR操作の記録
 └── problems[]                    PRの書き込みを止める問題
 ```
 
-対象ごとに「件数の集計」と「項目の配列」が組になっています。
+配布イメージ・ベースイメージ・言語パッケージの更新には、件数の集計と項目の配列があります。パッケージの削除の件数は、`removal_items[]`を`category`ごとに数えて確認できます。
 配布イメージだけは接頭辞がなく、`summary`と`items`を使います。
 
 次は、計画を作れたものの、修正対象の項目が1件もなかった場合の`remediation`です。
@@ -139,6 +141,7 @@ remediation
 | `language_items` | objectの配列 | [言語パッケージの項目](webhook-remediation-language-reference.md) | 空なら省略 |
 | `dockerfile_summary` | object | [ベースイメージ](webhook-remediation-dockerfile-reference.md)の分類別の項目数 | 対応する項目がなければ省略 |
 | `dockerfile_items` | objectの配列 | [ベースイメージの項目](webhook-remediation-dockerfile-reference.md) | 空なら省略 |
+| `removal_items` | objectの配列 | [パッケージの削除の項目](webhook-remediation-removal-reference.md#removal-items) | 空なら省略 |
 | `pull_requests_enabled` | boolean | その回にPR作成が有効だったか | 計画がない場合は省略 |
 | `pr_items` | objectの配列 | [項目ごとのPR処理結果](webhook-remediation-pr-reference.md#pr-item-fields) | 空なら省略 |
 | `pull_request_summary` | object | [PR処理](webhook-remediation-pr-reference.md)の状態別の項目数 | 対応する項目がなければ省略 |

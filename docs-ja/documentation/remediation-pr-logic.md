@@ -23,6 +23,8 @@ KestreLynxは、PR処理の記録とGitHub上の状態を照合して、PRの新
 | 利用者が変更したPR | 変更を検出したPRは重複作成の抑止に使い、自動置き換えには使わない | [既存PRとの照合](#existing-pr-matching)・[古いPRの置き換え](#pr-replacement) |
 | 識別マーカーだけから復旧したPR | 重複作成の抑止に使い、再実行の省略や自動置き換えの根拠にはしない | [記録の復旧](#record-recovery) |
 
+パッケージの削除PRでは確かめ直しと置き換えの条件が異なるため、[パッケージの削除PRの管理](remediation-removal-logic.md#removal-pr-management)を参照してください。
+
 ### 既存PRとの照合 {#existing-pr-matching}
 
 既存PRとの照合は、同じ更新のPRを重複して作らないための処理です。

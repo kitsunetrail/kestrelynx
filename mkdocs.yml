@@ -67,6 +67,7 @@ nav:
                       - Items and packages: documentation/webhook-remediation-language-reference.md
                       - Update records: documentation/webhook-remediation-update-reference.md
                       - Update checks: documentation/webhook-remediation-check-reference.md
+                  - Package removal: documentation/webhook-remediation-removal-reference.md
                   - PR processing: documentation/webhook-remediation-pr-reference.md
           - Outbound communication: documentation/outbound-communication.md
       - Remediation plans and pull requests (experimental):
@@ -76,6 +77,7 @@ nav:
               - Docker: documentation/remediation-setup-docker.md
               - Kubernetes: documentation/remediation-setup-kubernetes.md
               - Kubernetes work Pods: documentation/remediation-setup-work-pods.md
+              - Package removal pull requests: documentation/remediation-removal.md
           - Reading the results:
               - Notifications: documentation/remediation-results.md
               - Update results and guidance: documentation/remediation-update-results.md
@@ -99,6 +101,7 @@ nav:
                   - PHP: documentation/remediation-composer-logic.md
                   - Hints when a package cannot reach its fix: documentation/remediation-fix-hints-logic.md
                   - Work containers: documentation/remediation-worker-logic.md
+              - Package removal: documentation/remediation-removal-logic.md
               - PR management and records: documentation/remediation-pr-logic.md
           - Supported inputs and reason codes:
               - Support scope: documentation/remediation-reference.md
@@ -107,8 +110,10 @@ nav:
               - Result values and reason codes: documentation/remediation-reason-codes.md
               - Image and source reason codes: documentation/remediation-image-reason-codes.md
               - Update and PR processing reason codes: documentation/remediation-update-reason-codes.md
+              - Package removal reason codes: documentation/remediation-removal-reason-codes.md
       - Runtime usage (experimental):
           - Runtime usage: documentation/runtime-usage.md
+          - Sensor setup on Kubernetes: documentation/runtime-usage-kubernetes.md
   - Development:
       - Overview: development/index.md
       - PHP remediation pull request development: development/php-remediation.md

@@ -32,7 +32,7 @@ description: "KestreLynxの修正計画と修正PRを利用できるDockerとKub
 | ソースホスト | GitHub |
 | 作業用コンテナのアーキテクチャ | Linuxの`amd64`・`arm64`（Gradle・Rust・PHPの制限は[対応する実行環境](#supported-runtimes)を参照） |
 | 言語更新の実行環境 | [対応する実行環境](#supported-runtimes)に記載した版 |
-| Sensor | 不要 |
+| Sensor | [パッケージの削除PR](remediation-removal.md#removal-requirements)にのみ必要 |
 
 環境ごとの対象と、指定できるファイルを示します。
 
@@ -101,6 +101,7 @@ containerdのイメージストアで古いイメージが消えた場合は、�
 | Rustの依存パッケージ | `Cargo.lock` | crates.io | 計画に必要 |
 | Rubyの依存パッケージ | `Gemfile.lock` | rubygems.org | 計画に必要 |
 | PHPの依存パッケージ | `composer.lock` | Packagist | 計画に必要 |
+| apkパッケージの削除（Alpine・Wolfi・Chainguard） | Dockerfileのビルド対象のステージ | 稼働イメージ内のapkの記録 | 計画に必要 |
 
 配布イメージの比較結果は対応付けなしで表示でき、PRにはCompose・Kubernetesマニフェスト・Kustomize・Helmのvaluesの対応付けが必要です。
 ベースイメージの計画にはDockerfileまたはCompose、依存パッケージの計画には依存ディレクトリを対応付けます。

@@ -342,6 +342,18 @@ remediation:
 | `remediation.limits.dependency_jobs_per_cycle` | `3` | 1サイクルで試みる依存更新の単位数で、正の整数です。パッケージ数やコンテナ数ではありません。 |
 | `remediation.limits.job_timeout` | `6m` | 各作業用コンテナの作成・実行・結果回収の期限で、`1m`〜`60m30s`です。 |
 
+### パッケージの削除 {#remediation-package-removal}
+
+Sensorの観測を使うパッケージの削除PRは、次の項目で設定します。
+
+| 設定項目 | 既定値 | 説明 |
+| --- | --- | --- |
+| `remediation.package_removal.enabled` | `false` | パッケージの削除PRを有効にします。`remediation.pull_requests.enabled`と`runtime.enabled`が`true`であることが必要です。 |
+| `remediation.package_removal.observation_days` | `7` | 各コンテナの起動時から必要な観測日数を1〜90日の整数で指定します。 |
+| `remediation.package_removal.keep` | `[]` | 削除から除くapkパッケージの名前を、重複なしで256個まで指定します。 |
+
+環境ごとの手順は[パッケージの削除PRの有効化](remediation-removal.md#enable-removal)を参照してください。
+
 ### 作業用コンテナ {#remediation-worker}
 
 作業用コンテナは、修正PRで言語パッケージを更新する際に、npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPによる依存の更新（lockfileの更新など）をKestreLynx本体とは別に実行するための使い捨てのコンテナです。
@@ -386,11 +398,26 @@ Kubernetesモードの言語パッケージ更新に使います。[導入手順
 ## 稼働時の使用状況 {#runtime}
 
 [稼働時の使用状況](runtime-usage.md)は実験的な機能です。Sensorの導入手順、観測の判定方法、通知オフの条件と通知の再開、権限はリンク先を参照してください。
+Kubernetesの導入手順は[KubernetesでのSensorの導入](runtime-usage-kubernetes.md)に記載しています。
 
 `io.kestrelynx.runtime.exclude=true`のラベルを持つコンテナは使用状況の判定から外します。値は小文字の`true`だけが該当します。
 
 | 設定項目 | 既定値 | 説明 |
 | --- | --- | --- |
-| `runtime.enabled` | `false` | Sensorの証拠を読み、使用状況を通知に反映します。Sensorを置かない場合は無効のままにします。Dockerだけで利用でき、`kubernetes.enabled: true`との併用は設定エラーです。 |
+| `runtime.enabled` | `false` | Sensorの証拠を読み、使用状況を通知に反映します。Sensorを置かない場合は無効のままにします。 |
 | `runtime.mute_unfixable_not_in_use` | `false` | 修正版がなく7日以上使用が確認されない所見のうち、条件を満たすものをSlackで通知オフにします。`runtime.enabled: true`のときだけ有効です。優先度は変えず、汎用Webhookには全件残します。 |
-| `runtime.evidence_dir` | `/var/lib/kestrelynx-runtime` | Sensorの証拠ボリュームをマウントした絶対パスです。Sensorの`--evidence-dir`と一致させます。 |
+| `runtime.evidence_dir` | `/var/lib/kestrelynx-runtime` | DockerでSensorの証拠ボリュームをマウントした絶対パスを指定し、Sensorの`--evidence-dir`と一致させます。 |
+
+Kubernetesで本体が各ノードの観測結果を取得・保存するための設定は次のとおりです。
+
+| 設定項目 | 既定値 | 説明 |
+| --- | --- | --- |
+| `runtime.kubernetes.namespace` | `kestrelynx-runtime` | Sensorと中継のDaemonSetを配置したnamespaceの名前を指定します。 |
+| `runtime.kubernetes.sensor_daemonset` | `kestrelynx-sensor` | SensorのDaemonSet名を指定します。 |
+| `runtime.kubernetes.relay_daemonset` | `kestrelynx-relay` | 中継のDaemonSet名をSensorとは異なる名前で指定します。 |
+| `runtime.kubernetes.relay_port` | `8443` | 中継が待ち受けるTCPポートを`1`〜`65535`で指定します。 |
+| `runtime.kubernetes.tls_server_name` | `kestrelynx-relay` | 中継のTLS証明書を検証するときに使うDNS名を指定します。 |
+| `runtime.kubernetes.ca_file` | `/etc/kestrelynx-relay/ca.crt` | 中継の証明書を検証するためのCA証明書の絶対パスを指定します。 |
+| `runtime.kubernetes.token_file` | `/etc/kestrelynx-relay/token` | 中継への接続に使うトークンファイルの絶対パスを指定します。 |
+| `runtime.kubernetes.store_dir` | `state.path`と同じディレクトリの`node-evidence` | 各ノードから取得した観測結果を本体で保存するディレクトリの絶対パスを指定します。 |
+| `runtime.kubernetes.exclude_nodes` | `[]` | 観測結果を取得せずSensorの障害にも数えないノードの名前を、重複なく指定します。 |

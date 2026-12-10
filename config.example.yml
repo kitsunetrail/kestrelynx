@@ -176,6 +176,20 @@ runtime:
   # reappears immediately as an ordinary change. Has no effect unless
   # enabled above is also true.
   mute_unfixable_not_in_use: false
+  # On Kubernetes the main Pod fetches observations from each node's relay.
+  # The defaults match deploy/kubernetes/sensor/ and deploy/kubernetes.yaml.
+  # kubernetes:
+  #   namespace: "kestrelynx-runtime"
+  #   sensor_daemonset: "kestrelynx-sensor"
+  #   relay_daemonset: "kestrelynx-relay"
+  #   relay_port: 8443
+  #   tls_server_name: "kestrelynx-relay"
+  #   ca_file: "/etc/kestrelynx-relay/ca.crt"
+  #   token_file: "/etc/kestrelynx-relay/token"
+  #   # By default, node-evidence is in the directory containing state.path.
+  #   store_dir: "/var/lib/kestrelynx/node-evidence"
+  #   # List the names of nodes where no Sensor is expected to report.
+  #   exclude_nodes: []
 
 # Logins for private image registries, used for every image KestreLynx fetches
 # from a registry: on Kubernetes the running images, and for the fix plan newer
@@ -248,6 +262,15 @@ runtime:
 #   # Neither application tests nor image rebuilds are run. Off by default.
 #   pull_requests:
 #     enabled: false
+#   # Propose removing vulnerable apk packages whose use the Sensor did not
+#   # observe. Requires remediation.enabled, remediation.pull_requests.enabled,
+#   # runtime.enabled, and a workload mapped to its Dockerfile.
+#   package_removal:
+#     enabled: false
+#     # Minimum days of continuous observation from each container's startup (1-90).
+#     observation_days: 7
+#     # Keep these apk packages. Specify up to 256 distinct names, e.g. [curl].
+#     keep: []
 #   # GitHub tokens. token is the default for owners not listed in tokens;
 #   # existing configurations using only token continue to work.
 #   # A fine-grained token can access repositories of only one owner, so

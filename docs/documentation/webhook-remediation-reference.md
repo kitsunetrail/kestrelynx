@@ -17,6 +17,7 @@ See [Webhook base fields](webhook-reference.md#top-level) for the overall report
 | --- | --- |
 | Published image items (`summary`, `items`) | [Webhook remediation published image fields](webhook-remediation-image-reference.md) |
 | Base image items (`dockerfile_summary`, `dockerfile_items`) | [Webhook remediation base image fields](webhook-remediation-dockerfile-reference.md) |
+| Package removal items (`removal_items`) | [Webhook package removal items](webhook-remediation-removal-reference.md#removal-items) |
 | Language package items (`language_summary`, `language_items`) | [Webhook remediation language package fields](webhook-remediation-language-reference.md) |
 | Language package update records (`language_items[].update`) | [Webhook remediation update record fields](webhook-remediation-update-reference.md) |
 | Checks before and after language package updates (`language_items[].source_check`, `artifacts`) | [Webhook remediation update check fields](webhook-remediation-check-reference.md) |
@@ -41,17 +42,18 @@ remediation
 ├── items[]                       Array of published image items
 ├── dockerfile_summary            Base image count summary
 ├── dockerfile_items[]            Array of base image items
+├── removal_items[]               Array of package removal items
 ├── language_summary              Language package count summary
 ├── language_items[]              Array of language package items
 ├── pull_requests_enabled         Whether PR creation was enabled
-├── pr_items[]                    Image, Dockerfile, and language package items and their update targets
+├── pr_items[]                    Remediation candidates and their PR update targets
 ├── pull_request_summary          PR processing count summary
 ├── pull_requests[]               Array of PR processing items
 ├── operations[]                  PR operation records
 └── problems[]                    Problems that stop PR writes
 ```
 
-Each target type has a count summary paired with an array of items.
+Published image, base image, and language package updates each have a count summary and an array of items. To count package removal items by category, group `removal_items[]` by `category`.
 Only published images use the names `summary` and `items` without a prefix.
 
 The following is the `remediation` output when a plan was generated successfully but no items required remediation.
@@ -139,6 +141,7 @@ See [Plan category values](remediation-reason-codes.md#category-values) for each
 | `language_items` | array of objects | Language package items, described in [Webhook remediation language package fields](webhook-remediation-language-reference.md) | omitted when empty |
 | `dockerfile_summary` | object | Base image item counts by category, described in [Webhook remediation base image fields](webhook-remediation-dockerfile-reference.md) | omitted when there are no corresponding items |
 | `dockerfile_items` | array of objects | Base image items, described in [Webhook remediation base image fields](webhook-remediation-dockerfile-reference.md) | omitted when empty |
+| `removal_items` | array of objects | [Package removal items](webhook-remediation-removal-reference.md#removal-items) | omitted when empty |
 | `pull_requests_enabled` | boolean | Whether PR creation was enabled for the run | omitted when there is no plan |
 | `pr_items` | array of objects | [PR processing results by item](webhook-remediation-pr-reference.md#pr-item-fields) | omitted when empty |
 | `pull_request_summary` | object | PR processing item counts by status, described in [Webhook remediation PR processing fields](webhook-remediation-pr-reference.md) | omitted when there are no corresponding items |

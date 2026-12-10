@@ -38,6 +38,7 @@ Webhooks carry category values in the following fields.
 | Entire base-image item | `dockerfile_items[].category` |
 | Base-image result for each running image | `dockerfile_items[].entities[].category` |
 | Dependency directory for language packages | `language_items[].category` |
+| Target build stage checked for package removal | `removal_items[].category` |
 
 Category values have the following meanings.
 
@@ -168,6 +169,7 @@ Choose a reason category to open the page and section listing its codes.
 | --- | --- | --- |
 | Image candidates | Checking image comparisons or candidate adoption | [Image candidate reasons](remediation-image-reason-codes.md#image-reasons) |
 | Source | Checking file retrieval, parsing, editing, or matching to running images | [Source reasons](remediation-image-reason-codes.md#source-reasons) |
+| Package removal | Checking removal candidates, reasons individual packages stay, or removal PR rechecks | [Package removal reason codes](remediation-removal-reason-codes.md#removal-reason-codes) |
 | Runtime | When a language runtime or work container cannot be used | [Runtime reasons](remediation-update-reason-codes.md#runtime-reasons) |
 | Tool retrieval | Checking package manager retrieval, verification, or waiting periods | [Tool retrieval reasons](remediation-update-reason-codes.md#tool-reasons) |
 | Update results | Checking dependency update selection, execution, or validation results | [Update result reasons](remediation-update-reason-codes.md#update-reasons) |

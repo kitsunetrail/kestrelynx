@@ -26,6 +26,7 @@ Choose a section from the following table for your situation.
 | No remediation plan notification arrives, or an expected item is missing | [Checking for a missing plan](#check-missing-plan) |
 | A language item's `category` is `dependency_update_candidate`, or an update failure reason appears | [Checking update failures](#check-update-failure) |
 | An image update candidate exists, or a language item's `category` is `pr_candidate`, but no PR appears | [Checking for a missing PR](#check-missing-pr) |
+| No package removal candidate appears | [Checking for a missing removal candidate](#check-missing-removal) |
 | “Pull request writes are stopped” appears, or records produce an error | [Checking record reconciliation failures](#check-record-failure) |
 
 ## Collecting diagnostics {#collect-diagnostics}
@@ -189,6 +190,25 @@ For `undeclared_affected_workload`, update `affects` across mappings as follows.
 - Include all mappings that target the same Kustomize entry or Helm key in the same repository, branch, and file
 - Each mapping must declare the same combined list of containers from `workload` and `affects`
 - The `workload` values may differ between mappings
+
+## Checking for a missing removal candidate {#check-missing-removal}
+
+Check the following in order.
+
+1. Check that `remediation.package_removal.enabled`, `remediation.pull_requests.enabled`, and `runtime.enabled` are all `true`.
+2. Check that the scan identifies the running image's OS as Alpine, Wolfi, or Chainguard.
+3. See [Package removal lines](remediation-results.md#removal-lines) to interpret the removal lines and the note that counts build stages by reason in the remediation plan.
+4. Check the status of the Sensor observing the affected containers using [Sensor status on Docker](runtime-usage.md#sensor-status) or [Sensor setup on Kubernetes](runtime-usage-kubernetes.md).
+
+For reasons related to observation, use the following table to choose the next action.
+
+| Reason code | Meaning | What to do |
+| --- | --- | --- |
+| `removal_observation_short` | The containers have not been observed for long enough yet. | Wait until each container has been observed for the number of days set in `remediation.package_removal.observation_days`. |
+| `removal_startup_not_observed` | The Sensor did not observe a container from startup. | Recreate the affected container while the Sensor is running. |
+| `removal_usage_unavailable` | KestreLynx cannot determine what a container uses. | Check the Sensor's status and latest report. |
+
+See [Package removal reason codes](remediation-removal-reason-codes.md#removal-reason-codes) for other reasons and [How package removals are selected](remediation-removal-logic.md#removal-candidate-conditions) for the candidate conditions.
 
 ## Checking record reconciliation failures {#check-record-failure}
 

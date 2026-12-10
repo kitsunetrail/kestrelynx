@@ -26,6 +26,7 @@ Kubernetesでは、修正PRを有効にしてnpm・pnpm・pip・uv・Go・Gradle
 | Rustの更新と検査 | [Rust](remediation-cargo-logic.md) |
 | Rubyの更新と検査 | [Ruby](remediation-bundler-logic.md) |
 | PHPの更新と検査 | [PHP](remediation-composer-logic.md) |
+| OSパッケージの削除候補の選定 | [パッケージの削除の候補とPRの決め方](remediation-removal-logic.md#removal-candidate-conditions) |
 | パッケージマネージャーを実行する環境 | [作業用コンテナの実行](remediation-worker-logic.md#worker-execution) |
 | PRの管理と記録 | [PRの管理](remediation-pr-logic.md#pr-management) |
 

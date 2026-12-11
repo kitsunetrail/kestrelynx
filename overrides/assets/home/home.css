@@ -460,6 +460,10 @@
   border-radius: 12px;
 }
 
+.md-typeset .kl-setup * + .highlight {
+  margin-top: 16px;
+}
+
 .md-typeset .kl-setup .highlight + p {
   max-width: 720px;
   margin: 20px 0 0;

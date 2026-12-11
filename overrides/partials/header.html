@@ -1,6 +1,7 @@
-{#- Site header: wordmark, home and section links, search, colour scheme toggle,
-    language links and the repository link in a single row. The section links
-    replace Material's tab bar, which main.html leaves empty. -#}
+{#- Site header: wordmark with the latest release, home and section links,
+    search, colour scheme toggle, language links and the repository link in a
+    single row. The section links replace Material's tab bar, which main.html
+    leaves empty. -#}
 <header class="md-header" data-md-component="header">
   <nav class="md-header__inner md-grid" aria-label="{{ lang.t('header') }}">
     <label class="md-header__button md-icon kl-header__menu" for="__drawer">
@@ -8,6 +9,11 @@
       {% include ".icons/" ~ icon ~ ".svg" %}
     </label>
     <a href="{{ config.extra.homepage | d(nav.homepage.url, true) | url }}" class="kl-wordmark">{% include ".icons/kestrelynx/mark.svg" %}KestreLynx</a>
+    {#- The latest release, on screens with room for it. It links to the page
+        of that release in the repository. -#}
+    {% if config.extra.release and config.repo_url %}
+      <a href="{{ config.repo_url | trim('/') }}/releases/tag/{{ config.extra.release | urlencode }}" class="kl-header__release">{{ config.extra.release }}</a>
+    {% endif %}
     <ul class="kl-topnav">
       {% for nav_item in nav.items %}
         {#- A section links to its first page; a top-level page links to itself. -#}

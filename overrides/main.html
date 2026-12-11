@@ -61,6 +61,11 @@
     <div class="kl-log kl-log--{{ section }}">
       {% include "partials/content.html" %}
     </div>
+  {% elif section == "changelog.md" %}
+    {#- The changelog is one table, laid out at the width of the lists. -#}
+    <div class="kl-log kl-log--changelog">
+      {% include "partials/content.html" %}
+    </div>
   {% elif section in ["development", "articles"] %}
     {% set index = page.parent.children | first %}
     {#- Previous and next entries of the same list; the list page itself is

@@ -160,6 +160,7 @@ body {
 
 .kl-topnav__link:hover,
 .kl-header__link:hover,
+.kl-header__release:hover,
 .kl-lang__link.md-select__link:hover {
   color: var(--kl-accent);
 }
@@ -198,6 +199,7 @@ body {
 
 .kl-topnav__link:focus-visible,
 .kl-header__link:focus-visible,
+.kl-header__release:focus-visible,
 .kl-wordmark:focus-visible,
 .kl-lang__link.md-select__link:focus-visible {
   border-radius: 4px;
@@ -221,6 +223,18 @@ body {
   margin-left: 8px;
   padding: 12px 0;
   color: var(--kl-secondary);
+}
+
+/* The latest release, as small text after the wordmark. */
+.kl-header__release {
+  display: none;
+  position: relative;
+  top: 2px;
+  margin-right: 36px;
+  color: var(--kl-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 @media screen and (max-width: 44.9375em) {
@@ -354,6 +368,17 @@ body {
 @media screen and (min-width: 76.25em) {
   .kl-topnav {
     display: flex;
+  }
+}
+
+/* The row has room for the release from here up. */
+@media screen and (min-width: 80em) {
+  .kl-wordmark:has(+ .kl-header__release) {
+    margin-right: 6px;
+  }
+
+  .kl-header__release {
+    display: block;
   }
 }
 
@@ -989,6 +1014,49 @@ body {
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.04em;
+}
+
+/* The changelog table keeps each version and date on one line. On narrow
+   screens a row is the version and date, with the change on the line below. */
+.md-typeset .kl-log--changelog th:nth-child(-n + 2),
+.md-typeset .kl-log--changelog td:nth-child(-n + 2) {
+  white-space: nowrap;
+}
+
+@media screen and (max-width: 44.9375em) {
+  .md-typeset .kl-log--changelog table:not([class]),
+  .md-typeset .kl-log--changelog tbody {
+    display: block;
+  }
+
+  .md-typeset .kl-log--changelog thead {
+    display: none;
+  }
+
+  .md-typeset .kl-log--changelog tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 12px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--kl-line);
+  }
+
+  .md-typeset .kl-log--changelog tbody tr:first-child {
+    border-top: 1px solid var(--kl-ink);
+  }
+
+  .md-typeset .kl-log--changelog table:not([class]) td {
+    padding: 0;
+    border: 0;
+  }
+
+  .md-typeset .kl-log--changelog td:nth-child(2) {
+    color: var(--kl-muted);
+  }
+
+  .md-typeset .kl-log--changelog td:nth-child(3) {
+    grid-column: 1 / -1;
+  }
 }
 
 .kl-log__item {

@@ -162,6 +162,7 @@ nav:
       - EPSS Basics and How to Check Scores: articles/epss-exploit-prediction-scoring-system.md
       - KEV Catalog Basics and Usage: articles/kev-known-exploited-vulnerabilities.md
       - CVE Basics and the Publication Process: articles/cve-basics-and-publication-flow.md
+  - Changelog: changelog.md
 
 plugins:
   - search
@@ -199,6 +200,8 @@ markdown_extensions:
       alternate_style: true
 
 extra:
+  # The latest release, shown in the header with a link to its release page.
+  release: v0.12.0
   # Site roots and source directories; the hook resolves each translated page.
   alternate:
     - name: English

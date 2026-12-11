@@ -1,0 +1,27 @@
+---
+description: "KestreLynxの各版の公開日と主な変更を、新しい順にまとめています。どの版で機能が加わり、不具合が修正されたかを確認できます。変更内容の詳細や更新手順は、各版のリンク先にあるGitHubのリリースページで読めます。"
+hide:
+  - navigation
+  - toc
+---
+
+# 更新履歴
+
+KestreLynxの各版の主な変更をまとめています。版のリンクを開くと、GitHubのリリースページで詳細を確認できます。
+
+| 版 | 公開日 | 主な変更 |
+| --- | --- | --- |
+| [v0.12.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.12.0) | 2026年12月10日 | Sensorの導入手順を簡略化 |
+| [v0.11.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.11.0) | 2026年12月10日 | 未使用のapkパッケージを`Dockerfile`から削除するPRの作成に対応 |
+| [v0.10.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.10.0) | 2026年12月7日 | Composerで管理するPHPパッケージの脆弱性に対し、`composer.lock`を更新する修正PRの作成に対応 |
+| [v0.9.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.9.0) | 2026年12月6日 | スキャン対象のイメージをビルドキャッシュなしで再ビルドするとOSパッケージの脆弱性が解消する見込みがある場合に、Slack通知に案内を追加 |
+| [v0.8.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.8.0) | 2026年12月6日 | Bundlerで管理するRubyのgemの脆弱性に対し、`Gemfile.lock`を更新する修正PRの作成に対応 |
+| [v0.7.1](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.7.1) | 2026年12月4日 | 同梱のTrivyを0.77.0に更新 |
+| [v0.7.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.7.0) | 2026年12月4日 | `config.yml`にタイムゾーンの設定項目を追加 |
+| [v0.6.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.6.0) | 2026年12月4日 | Docker、Docker Compose、Kubernetesでの導入手順を簡略化 |
+| [v0.5.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.5.0) | 2026年12月3日 | Rustの脆弱性修正で依存元のcrateも更新する必要がある場合に、修正PRの作成または更新手順の案内に対応 |
+| [v0.4.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.4.0) | 2026年11月29日 | スキャン通知に新しいリリースの案内を追加 |
+| [v0.3.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.3.0) | 2026年11月27日 | Cargoで管理するRustの依存パッケージを修正計画と修正PRの対象に追加 |
+| [v0.2.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.2.0) | 2026年11月25日 | Trivyが検出しないJavaランタイムの脆弱性をスキャンの確認対象に追加 |
+| [v0.1.1](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.1.1) | 2026年11月23日 | KestreLynxのイメージに含まれるAlpineパッケージの脆弱性を修正 |
+| [v0.1.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.1.0) | 2026年11月22日 | 版番号を指定して使えるKestreLynxのイメージの配布を開始 |

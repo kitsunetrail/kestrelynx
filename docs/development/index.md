@@ -13,6 +13,21 @@ For instructions on currently available features, see [Documentation](../documen
 
 <div class="kl-log__item" markdown>
 
+December 7, 2026
+{ .kl-log__date }
+
+[Package removal pull request development](package-removal.md)
+{ .kl-log__title }
+
+For vulnerable packages in running images whose use the Sensor did not observe, simulate which packages apk would remove together and open a PR that appends the removal instructions to the target build stage in the Dockerfile
+
+**Status** Implemented (removal simulations and builds from edited Dockerfiles verified in Docker and k3d integration tests)
+{ .kl-log__status }
+
+</div>
+
+<div class="kl-log__item" markdown>
+
 December 6, 2026
 { .kl-log__date }
 

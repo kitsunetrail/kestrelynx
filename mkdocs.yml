@@ -116,6 +116,7 @@ nav:
           - Sensor setup on Kubernetes: documentation/runtime-usage-kubernetes.md
   - Development:
       - Overview: development/index.md
+      - Package removal pull request development: development/package-removal.md
       - PHP remediation pull request development: development/php-remediation.md
       - Ruby remediation pull request development: development/ruby-remediation.md
       - Rust remediation with updates to dependent crates: development/rust-dependents-remediation.md

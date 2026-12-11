@@ -12,6 +12,21 @@ description: "KestreLynxの機能をどのように検討し、実装したか�
 
 <div class="kl-log__item" markdown>
 
+2026年12月7日
+{ .kl-log__date }
+
+[パッケージの削除 PR の開発](package-removal.md)
+{ .kl-log__title }
+
+稼働イメージで脆弱性が見つかり、Sensor が使用を確認しなかったパッケージについて、連動して消えるパッケージを apk で試算し、Dockerfile のビルド対象のステージの末尾に削除命令を足す PR を作る
+
+**状態** 実装済み、Docker と k3d の結合テストで試算と変更後のビルドを確認
+{ .kl-log__status }
+
+</div>
+
+<div class="kl-log__item" markdown>
+
 2026年12月6日
 { .kl-log__date }
 

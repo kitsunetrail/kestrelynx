@@ -91,6 +91,7 @@ nav:
           - KubernetesでのSensorの導入: documentation/runtime-usage-kubernetes.md
   - 開発ログ:
       - 概要: development/index.md
+      - パッケージの削除 PR の開発: development/package-removal.md
       - PHP の修正 PR の開発: development/php-remediation.md
       - Ruby の修正 PR の開発: development/ruby-remediation.md
       - Rust の依存元もあわせた修正の開発: development/rust-dependents-remediation.md

@@ -171,32 +171,32 @@ Long notifications continue in additional messages with repeated section and ima
 
 You need a working Docker host and at least one notification target. The distributed image includes Trivy.
 
-```sh
-# 1. Create config.yml in a working directory
-mkdir -p kestrelynx
-cd kestrelynx
-${EDITOR:-vi} config.yml
-```
+1. Create a working directory and change to it.
 
-For Slack notifications, save the following two lines in `config.yml`. Replace the URL with the webhook URL for your notification target.
+    ```sh
+    mkdir -p kestrelynx
+    cd kestrelynx
+    ```
 
-```yaml
-notify:
-  slack_webhook_url: "https://hooks.slack.com/services/..."
-```
+2. Create `config.yml` in the same directory and, for Slack notifications, save the following two lines in it and replace the URL with the webhook URL for your destination.
 
-```sh
-# 2. Start the agent
-docker run -d --name kestrelynx \
-  --restart unless-stopped \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
-  -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
-  -v kestrelynx-state:/var/lib/kestrelynx \
-  ghcr.io/kitsunetrail/kestrelynx:latest
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
 
-# 3. Check startup and scan results
-docker logs -f kestrelynx
-```
+3. Start KestreLynx and check the logs for startup and scan results.
+
+    ```sh
+    docker run -d --name kestrelynx \
+      --restart unless-stopped \
+      -v /var/run/docker.sock:/var/run/docker.sock:ro \
+      -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
+      -v kestrelynx-state:/var/lib/kestrelynx \
+      ghcr.io/kitsunetrail/kestrelynx:latest
+
+    docker logs -f kestrelynx
+    ```
 
 - **Scan schedule**: if you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes
 - **Timezone**: set `schedule.timezone` in `config.yml` (if omitted, the container's timezone applies, which defaults to UTC)
@@ -217,24 +217,27 @@ Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestr
 
 ### Running with Docker Compose
 
-```sh
-mkdir -p kestrelynx
-cd kestrelynx
-curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
-${EDITOR:-vi} config.yml
-```
+1. Create a working directory, change to it, and download `docker-compose.yml`.
 
-Configure a notification target in `config.yml` and save the file. For Slack notifications, replace the URL with your webhook URL.
+    ```sh
+    mkdir -p kestrelynx
+    cd kestrelynx
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
+    ```
 
-```yaml
-notify:
-  slack_webhook_url: "https://hooks.slack.com/services/..."
-```
+2. Create `config.yml` in the same directory and, for Slack notifications, save the following two lines in it and replace the URL with the webhook URL for your destination.
 
-```sh
-docker compose up -d
-docker compose logs -f
-```
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
+
+3. Start KestreLynx and check the logs for startup and scan results.
+
+    ```sh
+    docker compose up -d
+    docker compose logs -f
+    ```
 
 - **Configuration files**: [docker-compose.yml](docker-compose.yml) downloaded to the working directory and `config.yml` in the same directory
 

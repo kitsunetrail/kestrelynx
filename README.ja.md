@@ -171,32 +171,32 @@ CVE: CVE-2024-37890 (EPSS 0.1%)
 
 Dockerが動作するホストと、少なくとも1つの通知先が必要です。配布イメージにはTrivyを同梱しています。
 
-```sh
-# 1. 作業用ディレクトリで config.yml を新規作成
-mkdir -p kestrelynx
-cd kestrelynx
-${EDITOR:-vi} config.yml
-```
+1. 作業用のディレクトリを作成して移動する
 
-Slackに通知する場合は、`config.yml`に次の2行を保存してください。URLは通知先のWebhook URLに置き換えます。
+    ```sh
+    mkdir -p kestrelynx
+    cd kestrelynx
+    ```
 
-```yaml
-notify:
-  slack_webhook_url: "https://hooks.slack.com/services/..."
-```
+2. 同じディレクトリに`config.yml`を作成し、Slackに通知する場合は次の2行を保存して、URLを通知先のWebhook URLに置き換える
 
-```sh
-# 2. 起動
-docker run -d --name kestrelynx \
-  --restart unless-stopped \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro \
-  -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
-  -v kestrelynx-state:/var/lib/kestrelynx \
-  ghcr.io/kitsunetrail/kestrelynx:latest
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
 
-# 3. 起動・スキャン結果を確認
-docker logs -f kestrelynx
-```
+3. KestreLynxを起動し、ログで起動とスキャン結果を確認する
+
+    ```sh
+    docker run -d --name kestrelynx \
+      --restart unless-stopped \
+      -v /var/run/docker.sock:/var/run/docker.sock:ro \
+      -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
+      -v kestrelynx-state:/var/lib/kestrelynx \
+      ghcr.io/kitsunetrail/kestrelynx:latest
+
+    docker logs -f kestrelynx
+    ```
 
 - **実行タイミング**：`schedule.daily_at`を省略すると、起動時に1回スキャンし、以後は前回のスキャン終了から24時間後に実行
 - **タイムゾーン**：`config.yml`の`schedule.timezone`で指定（省略時はコンテナのタイムゾーンで、既定はUTC）
@@ -217,24 +217,27 @@ docker logs -f kestrelynx
 
 ### Docker Composeでの実行
 
-```sh
-mkdir -p kestrelynx
-cd kestrelynx
-curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
-${EDITOR:-vi} config.yml
-```
+1. 作業用のディレクトリを作成して移動し、`docker-compose.yml`を取得する
 
-`config.yml`に通知先を設定して保存します。Slackに通知する場合は、URLを実際の値に置き換えてください。
+    ```sh
+    mkdir -p kestrelynx
+    cd kestrelynx
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
+    ```
 
-```yaml
-notify:
-  slack_webhook_url: "https://hooks.slack.com/services/..."
-```
+2. 同じディレクトリに`config.yml`を作成し、Slackに通知する場合は次の2行を保存して、URLを通知先のWebhook URLに置き換える
 
-```sh
-docker compose up -d
-docker compose logs -f
-```
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
+
+3. KestreLynxを起動し、ログで起動とスキャン結果を確認する
+
+    ```sh
+    docker compose up -d
+    docker compose logs -f
+    ```
 
 - **使用ファイル**：作業用ディレクトリに取得した[docker-compose.yml](docker-compose.yml)と`config.yml`
 

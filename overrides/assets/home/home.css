@@ -464,7 +464,24 @@
   margin-top: 16px;
 }
 
-.md-typeset .kl-setup .highlight + p {
+.md-typeset .kl-setup ol {
+  margin: 0;
+}
+
+.md-typeset .kl-setup ol > li:not(:last-child) {
+  margin-bottom: 24px;
+}
+
+.md-typeset .kl-setup ol > li > p {
+  margin: 0;
+}
+
+.md-typeset .kl-setup ol > li > ul {
+  margin: 12px 0 0;
+}
+
+.md-typeset .kl-setup .highlight + p,
+.md-typeset .kl-setup ol + p {
   max-width: 720px;
   margin: 20px 0 0;
   color: var(--kl-secondary);

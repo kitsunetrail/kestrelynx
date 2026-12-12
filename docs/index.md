@@ -196,28 +196,27 @@ Setup
 Setup requires a Docker host with Docker Compose and at least one notification destination: Slack Incoming Webhook, a Slack bot and channel, email, or a generic webhook.
 { .kl-section__lede }
 
-```sh
-# 1. Download docker-compose.yml in a working directory
-mkdir -p kestrelynx
-cd kestrelynx
-curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
+1. Create a working directory, change to it, and download `docker-compose.yml`.
 
-# 2. Create config.yml in the same directory
-${EDITOR:-vi} config.yml
-```
+    ```sh
+    mkdir -p kestrelynx
+    cd kestrelynx
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
+    ```
 
-For Slack notifications, save the following two lines in `config.yml` and replace the URL with the webhook URL for your destination.
+2. Create `config.yml` in the same directory and, for Slack notifications, save the following two lines in it and replace the URL with the webhook URL for your destination.
 
-```yaml
-notify:
-  slack_webhook_url: "https://hooks.slack.com/services/..."
-```
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
 
-```sh
-# 3. Start KestreLynx and check startup and scans in the logs
-docker compose up -d
-docker compose logs -f
-```
+3. Start KestreLynx and check the logs for startup and scans.
+
+    ```sh
+    docker compose up -d
+    docker compose logs -f
+    ```
 
 If you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes. Remediation planning and PR creation are disabled by default.
 

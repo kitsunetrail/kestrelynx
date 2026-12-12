@@ -196,30 +196,29 @@ Trivyでスキャンし、既定では修正版のないものも含めてHIGH�
 Docker Composeが使えるDockerホストと、通知先が1つ以上必要です。通知先はSlack Incoming Webhook、Slack Botとチャンネル、メール、汎用Webhookから選べます。
 { .kl-section__lede }
 
-```sh
-# 1. 作業用ディレクトリで docker-compose.yml を取得する
-mkdir -p kestrelynx
-cd kestrelynx
-curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
+1. 作業用のディレクトリを作成して移動し、`docker-compose.yml`を取得する
 
-# 2. 同じディレクトリに config.yml を作成する
-${EDITOR:-vi} config.yml
-```
+    ```sh
+    mkdir -p kestrelynx
+    cd kestrelynx
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
+    ```
 
-Slackに通知する場合は、`config.yml`に次の2行を保存し、URLを通知先のWebhook URLに置き換えてください。
+2. 同じディレクトリに`config.yml`を作成し、Slackに通知する場合は次の2行を保存して、URLを通知先のWebhook URLに置き換える
 
-```yaml
-notify:
-  slack_webhook_url: "https://hooks.slack.com/services/..."
-```
+    ```yaml
+    notify:
+      slack_webhook_url: "https://hooks.slack.com/services/..."
+    ```
 
-通知を日本語にするには、`notify`の下に`slack_webhook_url`と同じ字下げで`language: ja`を追加してください。
+    - 通知を日本語にするには、`notify`の下に`slack_webhook_url`と同じ字下げで`language: ja`を追加する
 
-```sh
-# 3. 起動し、ログで起動とスキャンを確認する
-docker compose up -d
-docker compose logs -f
-```
+3. KestreLynxを起動し、ログで起動とスキャンを確認する
+
+    ```sh
+    docker compose up -d
+    docker compose logs -f
+    ```
 
 `schedule.daily_at`を省略すると、起動時に1回スキャンし、以後は前回のスキャン終了から24時間後に実行します。修正計画と修正PRの作成は既定で無効です。
 

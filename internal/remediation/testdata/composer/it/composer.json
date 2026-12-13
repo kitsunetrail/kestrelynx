@@ -1,6 +1,6 @@
 {
     "name": "kestrelynx/it-update",
     "require": {
-        "laminas/laminas-diactoros": "^2.8"
+        "phpseclib/phpseclib": "^3.0"
     }
 }

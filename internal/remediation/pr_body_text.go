@@ -79,9 +79,9 @@ type prText struct {
 	COther                                                 string // %[1]d no longer reported, %[2]d remaining, %[3]d introduced
 
 	// Dockerfile bodies.
-	DWhat, DBaseNow, DEdited, DWorkloads, DChange           string
-	DRunning, DCurrentBase, DCandidateBase, DLayer, DVerRec string
-	DTargets, DOther, DScanned                              string
+	DWhat, DBaseNow, DEdited, DWorkloads, DChange   string
+	DRunning, DCurrentBase, DCandidateBase, DVerRec string
+	DTargets, DOther, DScanned                      string
 
 	// Kubernetes bodies.
 	HeadPremises, HeadDeploy                       string
@@ -232,14 +232,13 @@ var enPRText = prText{
 	DBaseNow:       "- Base image now: %s\n",
 	DEdited:        "- Edited: the FROM of stage %[1]d, line %[2]d\n",
 	DWorkloads:     "- Workloads built from it: %s\n",
-	SourceNote:     "- Source of a `container/` workload: the link between that container and the repository and file named above comes from the mappings in the KestreLynx configuration and was not checked by KestreLynx; a match of the base image layers or of the package names and versions does not show that the container was built from this repository\n",
+	SourceNote:     "- The link between a `container/` workload and this repository comes from the mappings in the configuration and was not checked by KestreLynx\n",
 	DChange:        "- FROM on line %[1]d: %[2]s to %[3]s\n",
 	DRunning:       "- Running image: %s\n",
 	DCurrentBase:   "- Current base image: %s\n",
 	DCandidateBase: "- Candidate base image: %s\n",
-	DLayer:         "- Layer check: %[1]s\n  - Layers of the current base image: %[2]d\n  - Layers of the running image: %[3]d\n  - A match shows that the filesystem layers agree; it does not show how the image was built.\n",
 	DVerRec:        "- Verification record\n  - Plan generated at: %[1]s\n  - Scan of the current base: %[2]s\n  - Scan of the candidate base: %[3]s\n",
-	DTargets:       "- Findings this update targets (fixed findings of the running image in the base image's layers)\n  - Resolved: %[1]d\n  - Remaining: %[2]d\n",
+	DTargets:       "- Fixable findings in the base image\n  - Resolved: %[1]d\n  - Remaining: %[2]d\n",
 	DOther:         "- Other findings of the compared base images\n  - Remaining in the candidate base image: %[1]d\n  - Introduced by the candidate base image: %[2]d\n",
 	DScanned:       "Both base images were scanned under these conditions:",
 
@@ -539,14 +538,13 @@ var jaPRText = prText{
 	DBaseNow:       "- 現在のベースイメージ: %s\n",
 	DEdited:        "- 編集した箇所: ステージ %[1]d の FROM (%[2]d 行目)\n",
 	DWorkloads:     "- このイメージから作られるワークロード: %s\n",
-	SourceNote:     "- `container/` のワークロードのソース: そのコンテナと上記のリポジトリ・ファイルとの対応は KestreLynx の設定の対応付けによるもので、KestreLynx は確かめていない。ベースイメージのレイヤーやパッケージの名前と版が一致しても、コンテナがこのリポジトリからビルドされたことを示さない\n",
+	SourceNote:     "- `container/` のワークロードとこのリポジトリとの対応は、設定の対応付けによるもので、KestreLynx は確かめていない\n",
 	DChange:        "- %[1]d 行目の FROM: %[2]s から %[3]s へ\n",
 	DRunning:       "- 稼働中のイメージ: %s\n",
 	DCurrentBase:   "- 現在のベースイメージ: %s\n",
 	DCandidateBase: "- 候補のベースイメージ: %s\n",
-	DLayer:         "- レイヤーの確認: %[1]s\n  - 現在のベースイメージのレイヤー: %[2]d 層\n  - 稼働中のイメージのレイヤー: %[3]d 層\n  - 一致が示すのはファイルシステムのレイヤーが揃っていることだけで、イメージの作られ方は示しません。\n",
 	DVerRec:        "- 確認の記録\n  - 計画の生成時刻: %[1]s\n  - 現在のベースのスキャン: %[2]s\n  - 候補のベースのスキャン: %[3]s\n",
-	DTargets:       "- この更新が対象とする所見 (稼働中のイメージの修正可能な所見のうち、ベースイメージのレイヤーにあるもの)\n  - 解消: %[1]d 件\n  - 残存: %[2]d 件\n",
+	DTargets:       "- ベースイメージにある修正可能な所見\n  - 解消: %[1]d 件\n  - 残存: %[2]d 件\n",
 	DOther:         "- 比較した両ベースイメージのその他の所見\n  - 候補のベースイメージに残るもの: %[1]d 件\n  - 候補のベースイメージで新たに入るもの: %[2]d 件\n",
 	DScanned:       "両方のベースイメージを次の条件でスキャンしました。",
 

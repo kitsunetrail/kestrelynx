@@ -356,7 +356,7 @@ func TestIntegrationDockerRunContainerDockerfilePullRequest(t *testing.T) {
 			if err != nil || !strings.HasPrefix(string(f.Content), "FROM alpine:3.20.") || strings.HasPrefix(string(f.Content), "FROM "+drunBase+"\n") {
 				t.Errorf("edited Dockerfile %q err %v", f.Content, err)
 			}
-			for _, want := range []string{"`container/" + cname + "`", textFor(BodyEN).SourceNote, "Layer check: `confirmed`"} {
+			for _, want := range []string{"`container/" + cname + "`", textFor(BodyEN).SourceNote} {
 				if !strings.Contains(pr.Body, want) {
 					t.Errorf("the body lacks %q:\n%s", want, pr.Body)
 				}

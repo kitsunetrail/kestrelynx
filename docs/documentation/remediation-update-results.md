@@ -132,13 +132,13 @@ The meanings and actions for each display are as follows.
 | --- | --- | --- |
 | `a rebuild is expected to pick up … or later` | The pip dependency declarations allow a fixed version | Rebuild and deploy the image |
 | `PR #… (base image … … → …) is merged, but the running image is still built from …` | The base image update PR is not reflected in the running image | Rebuild the image from the merged Dockerfile and deploy it |
-| `the first layers of the running image do not match the current …` | The current base image does not match the first layers of the running image | Use the indicated command to pull the base again and rebuild, then recreate the containers |
+| `the base of the running image does not match the latest …` | The current base image does not match the first layers of the running image | Use the indicated command to pull the base again and rebuild, then recreate the containers |
 | `Needs a decision: … fixed by building with a newer Go, not by go.mod` | Go standard library findings cannot be fixed by a PR | If a fixed Go version is displayed, rebuild with that version or later and deploy |
 
 The following example recommends rebuilding an image that uses the floating tag `node:24-alpine`.
 
 ```text
-Rebuild: the first layers of the running image do not match the current node:24-alpine; pull the base again, rebuild the image (for example with `docker build --pull`) and deploy it again
+Rebuild: the base of the running image does not match the latest node:24-alpine; pull the base again, rebuild the image (for example with `docker build --pull`) and deploy it again
   • gone if the current base's version carries over: package-a 1.0.0 → 1.0.1
   • also in the current base: package-b 2.0.0
   • new in the current base: package-c 3.0.0

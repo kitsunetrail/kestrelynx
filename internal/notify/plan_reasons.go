@@ -124,9 +124,9 @@ var planReasonTexts = map[string]struct{ en, ja string }{
 	// Base images of Dockerfiles.
 	"base_layers_mismatch":            {"the running image was not built from the base image the FROM names", "稼働中のイメージが FROM のベースイメージから作られていない"},
 	"base_update_not_deployed":        {"the image was not rebuilt after the base image update was merged", "ベースイメージの更新をマージした後にイメージが作り直されていない"},
-	"base_layers_unusable":            {"the layers of the running image or the base image cannot be compared", "稼働中のイメージとベースイメージのレイヤーを比較できない"},
+	"base_layers_unusable":            {"the information needed to compare the running image with the base image the FROM names is missing or unusable", "稼働中のイメージと FROM のベースイメージを比較するための情報が欠けているか、使えない"},
 	"base_onbuild":                    {"the base image has ONBUILD triggers", "ベースイメージに ONBUILD トリガーがある"},
-	"no_base_derived_findings":        {"no fixable finding of the running image lies in the layers of the base image", "稼働中のイメージの修正できる所見がベースイメージのレイヤーにない"},
+	"no_base_derived_findings":        {"no finding that a base image update would fix was identified", "ベースイメージの更新で直る所見が見つからない"},
 	"base_unchanged":                  {"the tag still points at the base image the running image was built from", "タグが指すベースイメージが稼働中のイメージの作成時から変わっていない"},
 	"floating_base_unconfirmed":       {"which base image the running image was built from cannot be confirmed", "稼働中のイメージがどのベースイメージから作られたか確認できない"},
 	"dockerfile_set_not_adopted":      {"the workloads sharing the Dockerfile do not agree on one candidate", "同じ Dockerfile を使うワークロードの間で候補が一致しない"},

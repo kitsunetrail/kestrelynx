@@ -141,7 +141,6 @@ func TestPRStageDockerfileCreate(t *testing.T) {
 	// The body names the three images and carries no introduction to them.
 	for _, want := range []string{
 		"Running image: `myapp:1`", "Current base image: `python:3.12.3-slim`", "Candidate base image: `python:3.12.5-slim`",
-		"Layer check: `confirmed`",
 		"  - Resolved: 2\n  - Remaining: 1\n", "  - Introduced by the candidate base image: 0\n",
 		"FROM on line 1: `python:3.12.3-slim` to `python:3.12.5-slim`", "`compose/app/svc`",
 	} {

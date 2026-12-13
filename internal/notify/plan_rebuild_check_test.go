@@ -32,7 +32,7 @@ func rebuildNothingGone() *remediation.RebuildCheck {
 }
 
 func TestPlanMessage_RebuildCheckStates(t *testing.T) {
-	const layers = "稼働中のイメージの先頭のレイヤーが現在の node:24-alpine と一致しない。"
+	const layers = "稼働中のイメージのベースが、最新の node:24-alpine と一致しない。"
 	const guide = layers + "ベースを取り直して再ビルドし(`docker build --pull` など)、デプロイし直す"
 	gone := remediation.RebuildPackage{Name: "openssl", Version: "3.5.1", BaseVersion: "3.5.4", VulnIDs: []string{"CVE-2"}}
 
@@ -126,7 +126,7 @@ func TestPlanMessage_RebuildCheckEnglish(t *testing.T) {
 		}
 	}
 	got = rebuildPlanText(t, rebuildCheckItem(&remediation.RebuildCheck{Status: remediation.RebuildNotChecked}), LanguageEN)
-	if !strings.Contains(got, "the first layers of the running image do not match the current node:24-alpine; pull the base again") ||
+	if !strings.Contains(got, "the base of the running image does not match the latest node:24-alpine; pull the base again") ||
 		!strings.Contains(got, "(which findings disappear could not be confirmed)") {
 		t.Errorf("%s", got)
 	}

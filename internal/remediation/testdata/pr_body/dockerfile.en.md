@@ -26,15 +26,11 @@ KestreLynx proposes a newer tag for the base image of `build/Dockerfile` in `exa
   - Platform manifest: `sha256:2222222222222222222222222222222222222222222222222222222222222222`
   - Config digest: `sha256:3333333333333333333333333333333333333333333333333333333333333333`
   - Platform: `linux/amd64`
-- Layer check: `confirmed`
-  - Layers of the current base image: 3
-  - Layers of the running image: 7
-  - A match shows that the filesystem layers agree; it does not show how the image was built.
 - Verification record
   - Plan generated at: 2026-10-09T04:00:00Z
   - Scan of the current base: `scan-base-1`
   - Scan of the candidate base: `scan-cand-1`
-- Findings this update targets (fixed findings of the running image in the base image's layers)
+- Fixable findings in the base image
   - Resolved: 2
   - Remaining: 1
 - Other findings of the compared base images

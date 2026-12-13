@@ -56,9 +56,6 @@ func buildDockerfilePRBody(in dockerfileBodyInput) (string, error) {
 				writeResolvedImage(t, &b, t.DCurrentBase, *cb)
 			}
 			writeResolvedImage(t, &b, t.DCandidateBase, it.Candidate)
-			if l := it.Layers; l != nil {
-				fmt.Fprintf(&b, t.DLayer, mdCode(l.Status), l.BaseLayers, l.ImageLayers)
-			}
 			fmt.Fprintf(&b, t.DVerRec,
 				ev.PlanGeneratedAt.UTC().Format(time.RFC3339), mdCode(it.BaselineScan), mdCode(it.CandidateScan))
 			fmt.Fprintf(&b, t.DTargets, len(it.Resolved), len(it.Remaining))

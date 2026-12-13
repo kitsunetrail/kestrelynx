@@ -4,9 +4,9 @@ description: "KubernetesのノードでKestreLynxのSensorが実行時の情報�
 
 # KubernetesでのSensorの成立性の検証
 
-- **状態:** 設計・成立性の検証まで(実装未着手)
+- **状態:** 設計・成立性の検証まで(実装は[Kubernetes での Sensor の開発](kubernetes-runtime-sensor-development.md)で扱う)
 - **開始日:** 2026年10月2日
-- **最終更新:** 2026年10月3日
+- **最終更新:** 2026年12月13日
 
 ## 目的
 
@@ -94,7 +94,7 @@ Kubernetes のノードで Sensor(実行時の情報を観測する部品)の観
 - 既存の検証モードは Docker 向けのパス形式だけを扱うため、読み取りが成功した対象でも cgroup の照合には失敗した
     - ホスト階層へのアクセスは確認済みだが、KestreLynx による Kubernetes コンテナの照合は未実装・未検証である
 
-### AppArmor と起動処理の停止
+### AppArmor と起動処理の停止 {#apparmor-startup}
 
 Sensor の AppArmor 設定ごとの結果と扱いは、次のとおりである。
 
@@ -164,6 +164,10 @@ Sensor の AppArmor 設定ごとの結果と扱いは、次のとおりである
 - 実装とこれらの検証は、Docker 向けの Runtime 機能の運用検証が完了してから進める
 
 ## 更新履歴
+
+### 2026年12月13日 {#2026-12-13}
+
+- 実装のログへの案内を追加
 
 ### 2026年10月3日 {#2026-10-03}
 

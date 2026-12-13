@@ -12,6 +12,21 @@ description: "KestreLynxの機能をどのように検討し、実装したか�
 
 <div class="kl-log__item" markdown>
 
+2026年12月9日
+{ .kl-log__date }
+
+[Kubernetes での Sensor の開発](kubernetes-runtime-sensor-development.md)
+{ .kl-log__title }
+
+マニフェスト1つで各ノードに Sensor と中継を置き、コンテナ内のパッケージの使用状況を同じノードの Sensor の記録だけから判定する
+
+**状態** 実装済み、手元の k3d と検証用のホストの K3s で証拠の取得から通知までを確認
+{ .kl-log__status }
+
+</div>
+
+<div class="kl-log__item" markdown>
+
 2026年12月7日
 { .kl-log__date }
 
@@ -324,7 +339,7 @@ Trivy の検出範囲外の Node.js・Python 本体を NODE_VERSION / PYTHON_VER
 
 Docker向けSensorの権限・隔離の成立性と、cgroup名前空間・AppArmorで必要な変更を確かめた検証
 
-**状態** 設計・成立性の検証まで、実装未着手
+**状態** 設計・成立性の検証まで
 { .kl-log__status }
 
 </div>

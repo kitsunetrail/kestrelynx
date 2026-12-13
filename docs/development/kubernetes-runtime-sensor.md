@@ -4,9 +4,9 @@ description: "We tested whether the KestreLynx Sensor could observe Kubernetes n
 
 # Kubernetes Sensor Feasibility
 
-- **Status:** Design and feasibility validation only (implementation not started).
+- **Status:** Design and feasibility validation only; implementation is covered in [Kubernetes Sensor development](kubernetes-runtime-sensor-development.md).
 - **Started:** October 2, 2026
-- **Last updated:** October 3, 2026
+- **Last updated:** December 13, 2026
 
 ## Purpose
 
@@ -94,7 +94,7 @@ With Localhost configured to use a seccomp profile on the node, the results were
 - The existing probe only understands Docker path formats, so cgroup matching failed even for targets whose reads succeeded
     - Access to the host hierarchy is verified, but Kubernetes container matching in KestreLynx is neither implemented nor verified
 
-### AppArmor and stalled startup
+### AppArmor and stalled startup {#apparmor-startup}
 
 The results and planned use of each Sensor AppArmor setting are as follows.
 
@@ -164,6 +164,10 @@ The following are design decisions informed by the validation results; Kubernete
 - Implementation and these checks will proceed after operational validation of the Docker Runtime features is complete
 
 ## Update history
+
+### December 13, 2026
+
+- Added a pointer to the implementation log
 
 ### October 3, 2026
 

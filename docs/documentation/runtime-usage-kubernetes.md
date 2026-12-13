@@ -147,7 +147,7 @@ The table gives the reason reported when usage is `unavailable` for a container 
 | The response failed validation | The reason is “evidence invalid” (`evidence_invalid`). |
 | The node is in `exclude_nodes` | KestreLynx skips collection and gives the reason “sensor not reporting” (`sensor_not_reporting`). |
 
-## Permissions
+## Permissions {#permissions}
 
 The distributed manifests give the Sensor and relay the following permissions.
 
@@ -174,7 +174,7 @@ If the main Pod's namespace restricts outgoing traffic, allow TCP 8443 from the 
 
 The `kestrelynx-runtime` namespace enforces the `privileged` Pod Security level, and the Sensor and relay containers each set `privileged: false`.
 
-## Renewing certificates and tokens
+## Renewing certificates and tokens {#certificate-renewal}
 
 The `kestrelynx-relay-secrets` Job creates the relay CA, server certificate, and token and stores them in four Secrets.
 The `kestrelynx-relay-secrets-renew` CronJob checks them daily and updates them automatically as needed.

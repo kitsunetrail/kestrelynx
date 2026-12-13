@@ -13,6 +13,21 @@ For instructions on currently available features, see [Documentation](../documen
 
 <div class="kl-log__item" markdown>
 
+December 9, 2026
+{ .kl-log__date }
+
+[Kubernetes Sensor development](kubernetes-runtime-sensor-development.md)
+{ .kl-log__title }
+
+Deploy a Sensor and relay per node with one manifest and assess package use in each container using only Sensor records from its node
+
+**Status** Implemented (evidence retrieval through notification verified on local k3d and on K3s on the validation host)
+{ .kl-log__status }
+
+</div>
+
+<div class="kl-log__item" markdown>
+
 December 7, 2026
 { .kl-log__date }
 
@@ -325,7 +340,7 @@ October 2, 2026
 
 Validation of the Docker Sensor's permissions and isolation on Kubernetes and the changes needed for cgroup namespaces and AppArmor
 
-**Status** Design and feasibility validation only; implementation not started
+**Status** Design and feasibility validation only
 { .kl-log__status }
 
 </div>

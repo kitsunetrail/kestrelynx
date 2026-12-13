@@ -147,7 +147,7 @@ runtime:
 | 取得した結果が検証を通らない | 理由は「証拠が無効」（`evidence_invalid`）です。 |
 | `exclude_nodes`に書いたノード | 観測結果は取得せず、理由は「Sensorの報告なし」（`sensor_not_reporting`）です。 |
 
-## 権限
+## 権限 {#permissions}
 
 配布のマニフェストは、観測するSensorと結果を返す中継に次の権限を設定します。
 
@@ -174,7 +174,7 @@ NetworkPolicyを実施するクラスタでは、中継へのPodからの接続�
 
 `kestrelynx-runtime` namespaceのPod Securityは`privileged`で、Sensorと中継のコンテナは`privileged: false`です。
 
-## 証明書とトークンの更新
+## 証明書とトークンの更新 {#certificate-renewal}
 
 Job `kestrelynx-relay-secrets`が中継のCA、サーバー証明書、トークンを作成して4つのSecretに保存します。
 CronJob `kestrelynx-relay-secrets-renew`が毎日確認し、必要に応じて自動で更新します。

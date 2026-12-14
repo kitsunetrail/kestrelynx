@@ -11,6 +11,7 @@ This page lists the main changes in each KestreLynx release. Follow a version li
 
 | Version | Release date | Main change |
 | --- | --- | --- |
+| [v0.13.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.13.0) | December 14, 2026 | Made notification destinations optional |
 | [v0.12.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.12.0) | December 10, 2026 | Simplified Sensor setup |
 | [v0.11.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.11.0) | December 10, 2026 | Added support for opening pull requests that remove unused apk packages from the `Dockerfile` |
 | [v0.10.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.10.0) | December 7, 2026 | Added support for opening pull requests that update `composer.lock` to fix vulnerabilities in PHP packages managed by Composer |

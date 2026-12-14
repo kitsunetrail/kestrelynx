@@ -404,6 +404,12 @@ type messages struct {
 	// CardRebuildUpgradeBy its clause, which takes that command.
 	CardRebuildUpgrade   string
 	CardRebuildUpgradeBy string
+	// The clauses of the action line about the CI start of a rebuild; %s is
+	// the workflow file name and the last one of a refusal the reason.
+	CardRebuildCIStarted string
+	CardRebuildCIUnknown string
+	CardRebuildCIRefused string
+	CardRebuildCISkipped string
 	// The action lines about the dependency files that install a language
 	// package. In the pull request lines %[1]s names the pull request and
 	// %[2]s the version it updates the package to; %[3]s of
@@ -631,13 +637,26 @@ type messages struct {
 	PlanDockerfileRebuildMixed   string // the same for a Dockerfile shared by Compose services and containers started with docker run
 	PlanRebuildUnchecked         string // " (which findings disappear could not be confirmed)", after the guidance when the images were not compared
 	PlanRebuildPartial           string // " (some findings could not be confirmed)", after the guidance when some findings could not be matched
-	PlanRebuildGone              string // "  • gone if the current base's version carries over: %s"
-	PlanRebuildRemaining         string // "  • also in the current base: %s"
-	PlanRebuildNotInBase         string // "  • not in the current base: %s"
-	PlanRebuildOnlyInBase        string // "  • new in the current base: %s"
-	PlanRebuildOwner             string // "%[1]s %[2]s (%[3]d packages with what it bundles)"
-	PlanRebuildOwnerPart         string // "%[2]d packages bundled with %[1]s"
-	PlanBaseNotDeployed          string // "PR %[1]s (base image %[2]s %[3]s → %[4]s) is merged, but ..." (pull request link, image, old tag, new tag)
+
+	// The CI start of a rebuild in the fix plan: the value of the rebuild line,
+	// where %[1]s is the workflow file name and %[2]s a link to the run or a reason.
+	PlanRebuildCIStarted    string
+	PlanRebuildCIStartedRun string
+	PlanRebuildCIRunLink    string
+	PlanRebuildCIUnknown    string
+	PlanRebuildCIRefused    string
+	PlanRebuildCISkipped    string
+	PlanRebuildCIBlocked    string
+	PlanRebuildCIHeading    string
+	PlanRebuildCIUnit       string
+	PlanRebuildCIProblem    string
+	PlanRebuildGone         string // "  • gone if the current base's version carries over: %s"
+	PlanRebuildRemaining    string // "  • also in the current base: %s"
+	PlanRebuildNotInBase    string // "  • not in the current base: %s"
+	PlanRebuildOnlyInBase   string // "  • new in the current base: %s"
+	PlanRebuildOwner        string // "%[1]s %[2]s (%[3]d packages with what it bundles)"
+	PlanRebuildOwnerPart    string // "%[2]d packages bundled with %[1]s"
+	PlanBaseNotDeployed     string // "PR %[1]s (base image %[2]s %[3]s → %[4]s) is merged, but ..." (pull request link, image, old tag, new tag)
 	// The removal of packages no container was seen to use.
 	PlanLblRemoval           string // "Removal"
 	PlanLblRemovalCandidate  string // "Removal candidate"
@@ -989,6 +1008,10 @@ var enMessages = messages{
 	CardRebuildNotInBase:     "the current base image has no package at the same location",
 	CardRebuildUpgrade:       "a rebuild without the build cache is expected to resolve it",
 	CardRebuildUpgradeBy:     "the Dockerfile runs %s",
+	CardRebuildCIStarted:     "started %s in CI",
+	CardRebuildCIUnknown:     "whether %s started in CI is not known",
+	CardRebuildCIRefused:     "could not start %s in CI: %s",
+	CardRebuildCISkipped:     "did not start %s in CI: %s",
 
 	CardLangPR:               "updated to %[2]s in Pull Request %[1]s",
 	CardLangPRMerged:         "updated to %[2]s in Pull Request %[1]s; merged, but not yet in the running image",
@@ -1196,6 +1219,16 @@ var enMessages = messages{
 	PlanDockerfileRebuildMixed:   "the base of the running image does not match the latest %s; rebuild with `docker compose build --pull` for the Compose services and with `docker build --pull` or the like for the `docker run` containers, then recreate the containers",
 	PlanRebuildUnchecked:         " (which findings disappear could not be confirmed)",
 	PlanRebuildPartial:           " (some findings could not be confirmed)",
+	PlanRebuildCIStarted:         "started `%[1]s` in CI",
+	PlanRebuildCIStartedRun:      "started `%[1]s` in CI (%[2]s)",
+	PlanRebuildCIRunLink:         "view run",
+	PlanRebuildCIUnknown:         "whether `%[1]s` started in CI is not known (check the workflow's runs on GitHub; it is not started again automatically)",
+	PlanRebuildCIRefused:         "could not start `%[1]s` in CI: %[2]s (it is tried again next time)",
+	PlanRebuildCISkipped:         "did not start `%[1]s` in CI: %[2]s (it is decided again next time)",
+	PlanRebuildCIBlocked:         "did not start `%[1]s` in CI: %[2]s",
+	PlanRebuildCIHeading:         "CI rebuilds",
+	PlanRebuildCIUnit:            "%[1]s (%[2]s)",
+	PlanRebuildCIProblem:         "CI rebuilds are stopped: %s",
 	PlanRebuildGone:              "  • gone if the current base's version carries over: %s",
 	PlanRebuildRemaining:         "  • also in the current base: %s",
 	PlanRebuildNotInBase:         "  • not in the current base: %s",
@@ -1549,6 +1582,10 @@ var jaMessages = messages{
 	CardRebuildNotInBase:     "現在の元イメージに同じ場所のパッケージがない",
 	CardRebuildUpgrade:       "キャッシュを使わない再ビルドで解消する見込み",
 	CardRebuildUpgradeBy:     "Dockerfile に %s あり",
+	CardRebuildCIStarted:     "CI の %s を起動済み",
+	CardRebuildCIUnknown:     "CI の %s を起動できたか分からない",
+	CardRebuildCIRefused:     "CI の %s を起動できなかった: %s",
+	CardRebuildCISkipped:     "CI の %s の起動を見送った: %s",
 
 	CardLangPR:               "Pull Request %[1]s で %[2]s に更新",
 	CardLangPRMerged:         "Pull Request %[1]s で %[2]s に更新、マージ済み、稼働中のイメージには未反映",
@@ -1756,6 +1793,16 @@ var jaMessages = messages{
 	PlanDockerfileRebuildMixed:   "稼働中のイメージのベースが、最新の %s と一致しない。Compose のサービスは `docker compose build --pull` で、`docker run` のコンテナは `docker build --pull` などで再ビルドし、それぞれコンテナを作り直す",
 	PlanRebuildUnchecked:         "(消える所見は確認できなかった)",
 	PlanRebuildPartial:           "(一部の所見は確認できなかった)",
+	PlanRebuildCIStarted:         "CI の `%[1]s` を起動済み",
+	PlanRebuildCIStartedRun:      "CI の `%[1]s` を起動済み（%[2]s）",
+	PlanRebuildCIRunLink:         "実行を見る",
+	PlanRebuildCIUnknown:         "CI の `%[1]s` を起動できたか分からない（GitHub の Actions で実行を確かめる。自動では起動し直さない）",
+	PlanRebuildCIRefused:         "CI の `%[1]s` を起動できなかった: %[2]s（次回もう一度試す）",
+	PlanRebuildCISkipped:         "CI の `%[1]s` の起動を見送った: %[2]s（次回あらためて判断する）",
+	PlanRebuildCIBlocked:         "CI の `%[1]s` の起動を見送った: %[2]s",
+	PlanRebuildCIHeading:         "CI の起動",
+	PlanRebuildCIUnit:            "%[1]s (%[2]s)",
+	PlanRebuildCIProblem:         "CI の起動を止めている: %s",
 	PlanRebuildGone:              "  • 現在のベースの版を引き継げば消える見込み: %s",
 	PlanRebuildRemaining:         "  • 現在のベースにも残る: %s",
 	PlanRebuildNotInBase:         "  • 現在のベースにない: %s",

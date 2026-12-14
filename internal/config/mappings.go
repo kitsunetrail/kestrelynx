@@ -226,6 +226,14 @@ func validateMappings(ms []RemediationMapping, kubernetes bool) error {
 				dockerfileBranch[fk] = m.BaseBranch
 			}
 		}
+		if m.RebuildWorkflow != "" {
+			if m.Dockerfile == nil {
+				return fmt.Errorf("config: %s.rebuild_workflow requires a dockerfile mapping in the same entry: the workflow is started for the image that Dockerfile builds", at)
+			}
+			if !github.ValidWorkflowFile(m.RebuildWorkflow) {
+				return fmt.Errorf("config: %s.rebuild_workflow %q must be the file name of a workflow under .github/workflows, ending in .yml or .yaml, without a directory", at, m.RebuildWorkflow)
+			}
+		}
 		if m.Dependencies != nil {
 			if !github.ValidPath(m.Dependencies.Directory, true) {
 				return fmt.Errorf("config: %s.dependencies.directory %q must be \".\" or a normalized path inside the repository (no leading /, no ./ or .., no backslashes)", at, m.Dependencies.Directory)

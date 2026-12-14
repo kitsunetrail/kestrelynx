@@ -261,6 +261,13 @@ type Plan struct {
 	// running their image, which update units they are part of or why they
 	// have none.
 	PRItems []PRItemResult `json:"pr_items,omitempty"`
+	// Rebuilds are the workflows of the user's repositories the rebuild stage
+	// handled: those it asked to rebuild an image, those an earlier request
+	// stands for and those it could not ask. Empty when no mapping names a
+	// workflow.
+	Rebuilds []RebuildUnit `json:"rebuilds,omitempty"`
+	// RebuildProblems are the conditions that stop the rebuild stage.
+	RebuildProblems []RebuildProblem `json:"rebuild_problems,omitempty"`
 }
 
 // Count returns how many items are in category c.

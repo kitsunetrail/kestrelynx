@@ -389,6 +389,47 @@ func dockerfileMappings(ms []config.RemediationMapping) []remediation.Dockerfile
 	return out
 }
 
+// rebuildMappings picks the mappings that name a workflow to rebuild the
+// image with. Config validation has already checked that each has a
+// Dockerfile mapping.
+func rebuildMappings(ms []config.RemediationMapping) []remediation.RebuildMapping {
+	var out []remediation.RebuildMapping
+	for _, m := range ms {
+		if m.RebuildWorkflow == "" || m.Dockerfile == nil {
+			continue
+		}
+		out = append(out, remediation.RebuildMapping{
+			Workload: m.Workload, Repository: m.Repository, BaseBranch: m.BaseBranch,
+			Path: m.Dockerfile.Path, Target: m.Dockerfile.Target, Workflow: m.RebuildWorkflow,
+		})
+	}
+	return out
+}
+
+// buildRebuildConfig assembles the stage that starts the workflows the
+// mappings name, nil when none does. It has a write client of its own, so it
+// works with pull requests off, and the only write that client is used for is
+// starting a workflow. Each cycle gets its own client with its own request
+// budget; the tokens go to that client alone.
+func buildRebuildConfig(rc config.RemediationConfig) *runner.RebuildConfig {
+	mappings := rebuildMappings(rc.Mappings)
+	if len(mappings) == 0 {
+		return nil
+	}
+	token, owners := rc.GitHub.Token.Value(), ownerTokens(rc.GitHub)
+	store := remediation.RebuildStore{Dir: rc.StorageDir}
+	return &runner.RebuildConfig{
+		NewStage: func() (runner.RebuildStage, error) {
+			return remediation.NewRebuildStage(remediation.RebuildStageConfig{
+				GitHub:   github.NewWriter(github.Options{Token: github.Token(token), OwnerTokens: owners, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
+				Store:    store,
+				Mappings: mappings,
+			})
+		},
+		Store: store,
+	}
+}
+
 // kubernetesMappings picks the mappings that edit a Kubernetes manifest.
 // Config validation has already checked the workload keys.
 func kubernetesMappings(ms []config.RemediationMapping) []remediation.KubernetesMapping {
@@ -674,6 +715,7 @@ func buildPlanConfig(cfg config.Config) *runner.PlanConfig {
 	if rc.PullRequests.Enabled {
 		pc.PullRequests = buildPullRequestConfig(rc, cfg.Notify.Language)
 	}
+	pc.Rebuilds = buildRebuildConfig(rc)
 	pc.Dependencies = dependencyMappings(rc.Mappings)
 	pc.Dockerfiles = dockerfileMappings(rc.Mappings)
 	pc.Composes = composeMappings(rc.Mappings)

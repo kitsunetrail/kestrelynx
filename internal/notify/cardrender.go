@@ -223,9 +223,9 @@ func (rd renderer) actionLine(c pkgCard) string {
 	case actBaseUnchanged:
 		return wrap(fmt.Sprintf(msg.CardContentWait, subject, name, tag), msg.CardBaseContentUnchanged)
 	case actRebuildResolved:
-		return wrap(msg.CardRebuildResolved, fmt.Sprintf(msg.CardRebuildFixedInBase, name, tag))
+		return wrap(msg.CardRebuildResolved, fmt.Sprintf(msg.CardRebuildFixedInBase, name, tag), rd.ciClause(a.CI))
 	case actRebuildPartial:
-		return wrap(msg.CardRebuildPartial, partial, fmt.Sprintf(msg.CardRebuildComparedBase, name, tag))
+		return wrap(msg.CardRebuildPartial, partial, fmt.Sprintf(msg.CardRebuildComparedBase, name, tag), rd.ciClause(a.CI))
 	case actRebuildRemains:
 		return wrap(fmt.Sprintf(msg.CardContentWait, subject, name, tag), msg.CardRebuildStillPresent)
 	case actRebuildNotInBase:
@@ -279,6 +279,33 @@ func (rd renderer) actionLine(c pkgCard) string {
 			return wrap(fmt.Sprintf(msg.CardGlobalBundled, litMrkdwn(a.Owner), litMrkdwn(a.Dir), file))
 		}
 		return wrap(fmt.Sprintf(msg.CardGlobalBundledVersion, litMrkdwn(a.Owner), litMrkdwn(a.OwnerVersion), litMrkdwn(a.Dir), file))
+	}
+	return ""
+}
+
+// ciClause puts the result of the workflow started for a rebuild into words;
+// "" when there is none or it has nothing to say.
+func (rd renderer) ciClause(c *ciClause) string {
+	if c == nil {
+		return ""
+	}
+	msg := rd.msg
+	wf := codeSpan(c.Workflow)
+	switch c.Status {
+	case remediation.RebuildTriggered:
+		if c.RunURL == "" {
+			return fmt.Sprintf(msg.CardRebuildCIStarted, wf)
+		}
+		// The words that say the workflow started are the link to its run; a
+		// link label holds no code span, so the file name is plain text.
+		name := strings.NewReplacer("\r", " ", "\n", " ").Replace(c.Workflow)
+		return mrkdwnLink(c.RunURL, fmt.Sprintf(msg.CardRebuildCIStarted, name))
+	case remediation.RebuildUnknown:
+		return fmt.Sprintf(msg.CardRebuildCIUnknown, wf)
+	case remediation.RebuildRefused:
+		return fmt.Sprintf(msg.CardRebuildCIRefused, wf, planReasonText(msg.Lang, string(c.Reason)))
+	case remediation.RebuildSkipped, remediation.RebuildBlocked:
+		return fmt.Sprintf(msg.CardRebuildCISkipped, wf, planReasonText(msg.Lang, string(c.Reason)))
 	}
 	return ""
 }

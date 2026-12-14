@@ -428,6 +428,26 @@ var planReasonTexts = map[string]struct{ en, ja string }{
 	"work_pod_not_started":           {"the work Pod did not start in time", "作業用 Pod が時間内に起動しなかった"},
 	"work_runtime_class_unsupported": {"a RuntimeClass is configured for work Pods, which is not supported yet", "作業用 Pod に RuntimeClass が設定されているが、まだ対応していない"},
 	"work_cluster_too_old":           {"the cluster is older than the lowest Kubernetes version the work Pod policy needs", "クラスターが作業用 Pod のポリシーに必要な最低バージョンより古い"},
+
+	// Starting a workflow of the user's repository to rebuild an image.
+	"rebuild_no_dispatch_trigger": {"the workflow has no `workflow_dispatch` trigger", "workflow に `workflow_dispatch` の入口がない"},
+	"rebuild_unexpected_input":    {"the workflow's `workflow_dispatch` does not declare an input the request carries", "workflow の `workflow_dispatch` に、要求に含めた入力が宣言されていない"},
+	"rebuild_required_input":      {"the workflow's `workflow_dispatch` has a required input, and the workflow is started without inputs", "workflow の `workflow_dispatch` に必須の入力があり、入力なしでは起動できない"},
+	"rebuild_token_rejected":      {"GitHub did not accept the token", "GitHub が token を受け付けなかった"},
+	"rebuild_forbidden":           {"the token is not allowed to start workflows (it needs read and write access to Actions)", "token に workflow を起動する権限がない（Actions の読み書きの権限が必要）"},
+	"rebuild_workflow_not_found":  {"the workflow file was not found on the default branch, or the token cannot see the repository", "workflow のファイルが既定のブランチに見つからないか、token からリポジトリが見えない"},
+	"rebuild_ref_not_found":       {"the branch named by `base_branch` was not found", "`base_branch` のブランチが見つからない"},
+	"rebuild_rejected":            {"GitHub did not accept the request", "GitHub が要求を受け付けなかった"},
+	"rebuild_rate_limited":        {"GitHub's rate limit was reached", "GitHub の利用制限に達した"},
+	"rebuild_commits_differ":      {"the Dockerfiles this workflow builds were read at different commits", "この workflow で作る Dockerfile を読んだ時点のコミットがそろわなかった"},
+	"rebuild_head_moved":          {"the branch was updated after the fix plan was made", "修正計画を作った後にブランチが更新された"},
+	"rebuild_head_unconfirmed":    {"the latest commit of the branch could not be read", "ブランチの最新のコミットを確認できなかった"},
+	"rebuild_cycle_limit":         {"the number of rebuilds started at one time was reached", "1回に起動する数の上限に達した"},
+	"rebuild_not_sent":            {"the request could not be sent", "要求を送れなかった"},
+	"rebuild_records_unreadable":  {"the records of earlier rebuild requests cannot be read", "これまでの起動の記録を読めない"},
+	"rebuild_records_unsaved":     {"the records of rebuild requests cannot be saved", "起動の記録を保存できない"},
+	"rebuild_plan_unsaved":        {"the fix plan could not be saved", "修正計画を保存できなかった"},
+	"rebuild_outcome_unknown":     {"whether the workflow started is not known", "workflow を起動できたか分からない"},
 }
 
 // planReasonText is the sentence for a reason code in lang, or the code

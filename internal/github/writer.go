@@ -772,16 +772,35 @@ func (w *Writer) get(ctx context.Context, rawURL, accept string, limit int64) (*
 }
 
 func (w *Writer) send(ctx context.Context, method, rawURL string, payload, out any) error {
+	r, bodyErr, err := w.sendRaw(ctx, method, rawURL, payload)
+	if err != nil {
+		return err
+	}
+	if bodyErr != nil {
+		return unknown(bodyErr)
+	}
+	if err := json.Unmarshal(r.body, out); err != nil {
+		return unknown(fmt.Errorf("%w: response is not the expected JSON object", ErrBadResponse))
+	}
+	return nil
+}
+
+// sendRaw sends one JSON request as send does and returns the raw answer for a
+// 2xx status. A 2xx status whose body could not be read in full (a read error,
+// or more bytes than MaxListBytes) is reported as bodyErr with the status and
+// headers in r; err is then nil. err is set when the request failed or
+// GitHub refused it, exactly as send reports those.
+func (w *Writer) sendRaw(ctx context.Context, method, rawURL string, payload any) (r *response, bodyErr, err error) {
 	c := w.c
 	b, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		return nil, nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 	if limit := c.opts.MaxFileBytes*4/3 + requestOverheadBytes; int64(len(b)) > limit {
-		return fmt.Errorf("%w: request body is %d bytes (limit %d)", ErrInvalidInput, len(b), limit)
+		return nil, nil, fmt.Errorf("%w: request body is %d bytes (limit %d)", ErrInvalidInput, len(b), limit)
 	}
 	if err := c.budget.take(); err != nil {
-		return err
+		return nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.opts.Timeout)
 	defer cancel()
@@ -792,7 +811,7 @@ func (w *Writer) send(ctx context.Context, method, rawURL string, payload, out a
 	})
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, bytes.NewReader(b))
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrBadResponse, err)
+		return nil, nil, fmt.Errorf("%w: %v", ErrBadResponse, err)
 	}
 	// bytes.NewReader makes NewRequest set GetBody, which lets the HTTP/2
 	// transport replay a POST or PATCH after a refused stream. A write must
@@ -811,9 +830,9 @@ func (w *Writer) send(ctx context.Context, method, rawURL string, payload, out a
 		// url.Error carries the URL, never a header.
 		err = fmt.Errorf("github: %s %s: %w", method, req.URL.Redacted(), err)
 		if sent.Load() {
-			return unknown(err)
+			return nil, nil, unknown(err)
 		}
-		return err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 
@@ -828,18 +847,16 @@ func (w *Writer) send(ctx context.Context, method, rawURL string, payload, out a
 		if int64(len(body)) > max {
 			body = body[:max]
 		}
-		return w.writeStatusErr(&response{status: resp.StatusCode, header: resp.Header, body: body}, time.Now())
+		return nil, nil, w.writeStatusErr(&response{status: resp.StatusCode, header: resp.Header, body: body}, time.Now())
 	}
+	r = &response{status: resp.StatusCode, header: resp.Header, body: body}
 	if rerr != nil {
-		return unknown(fmt.Errorf("github: read %s: %w", req.URL.Redacted(), rerr))
+		return r, fmt.Errorf("github: read %s: %w", req.URL.Redacted(), rerr), nil
 	}
 	if int64(len(body)) > max {
-		return unknown(fmt.Errorf("%w: response is over %d bytes", ErrTooLarge, max))
+		return r, fmt.Errorf("%w: response is over %d bytes", ErrTooLarge, max), nil
 	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return unknown(fmt.Errorf("%w: response is not the expected JSON object", ErrBadResponse))
-	}
-	return nil
+	return r, nil, nil
 }
 
 // writeStatusErr converts a non-success answer to a write. A 4xx proves the

@@ -229,6 +229,9 @@ func (x *cardActionIndex) rebuilt(img analyze.ImageFindings, entity string, g an
 		a = mergedWait(it.AwaitingDeploy, img.Image+"|"+entity, g, vulns)
 	case e.Reason == remediation.ReasonFloatingBaseUnconfirmed:
 		a = rebuildAction(e, g, vulns)
+		if a != nil && (a.Kind == actRebuildResolved || a.Kind == actRebuildPartial) {
+			a.CI = x.rebuildCI(it, e, g, vulns)
+		}
 	}
 	if a != nil && x.inFiles(entity, g, vulns) {
 		return nil
@@ -422,4 +425,34 @@ func rebuildAction(e *remediation.DockerfileEntity, g analyze.PackageGroup, vuln
 		return nil
 	}
 	return a
+}
+
+// rebuildCI is the result of the workflow started for the Dockerfile item it
+// that stands for the fixed findings vulns of group g in the running image e:
+// the first unit of the item that was made for one of the image's workloads
+// and lists the group's package at its version with one of the findings. A
+// unit left to a later cycle says nothing. It is nil when there is none.
+func (x *cardActionIndex) rebuildCI(it *remediation.DockerfileItem, e *remediation.DockerfileEntity, g analyze.PackageGroup, vulns []string) *ciClause {
+	workloads := map[string]bool{}
+	for _, s := range e.Services {
+		if k := s.WorkloadKey(); k != "" {
+			workloads[k] = true
+		}
+	}
+	for _, u := range x.plan.Rebuilds {
+		if u.RecordOnly || u.Status == remediation.RebuildDeferred || !u.HasItem(it.Key) {
+			continue
+		}
+		for _, w := range u.Workloads {
+			if !workloads[w.Workload] {
+				continue
+			}
+			for _, f := range w.Findings {
+				if f.Name == g.Package && f.Version == g.InstalledVer && slices.Contains(vulns, f.VulnID) {
+					return &ciClause{Workflow: u.Workflow, Status: u.Status, Reason: u.Reason, RunURL: u.RunURL}
+				}
+			}
+		}
+	}
+	return nil
 }

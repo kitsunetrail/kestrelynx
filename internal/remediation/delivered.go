@@ -35,7 +35,8 @@ const deliveredVersion = 1
 // tag, status, reason, content, counts and per-target outcomes. A plan with
 // nothing in it has the empty fingerprint, the same as nothing delivered.
 func Fingerprint(p Plan) string {
-	if len(p.Items) == 0 && len(p.LanguageItems) == 0 && len(p.DockerfileItems) == 0 && len(p.RemovalItems) == 0 && len(p.PullRequests) == 0 && len(p.PRProblems) == 0 && len(p.PRItems) == 0 {
+	rebuilds := standingRebuilds(p.Rebuilds)
+	if len(p.Items) == 0 && len(p.LanguageItems) == 0 && len(p.DockerfileItems) == 0 && len(p.RemovalItems) == 0 && len(p.PullRequests) == 0 && len(p.PRProblems) == 0 && len(p.PRItems) == 0 && len(rebuilds) == 0 && len(p.RebuildProblems) == 0 {
 		return ""
 	}
 	type image struct {
@@ -160,6 +161,17 @@ func Fingerprint(p Plan) string {
 		Status   PRItemStatus `json:"status"`
 		Reason   Reason       `json:"reason,omitempty"`
 	}
+	// The rebuild parts are left out of the record when empty, so a plan
+	// without them fingerprints as it always did. The request itself is not
+	// part of it: a request GitHub refuses again every cycle is one state.
+	type rbUnit struct {
+		Key    string        `json:"key"`
+		Items  []string      `json:"items,omitempty"`
+		Commit string        `json:"commit,omitempty"`
+		Status RebuildStatus `json:"status"`
+		Reason Reason        `json:"reason,omitempty"`
+		RunID  int64         `json:"run_id,omitempty"`
+	}
 	out := struct {
 		Counts       map[Category]int `json:"counts"`
 		Items        []item           `json:"items"`
@@ -170,7 +182,23 @@ func Fingerprint(p Plan) string {
 		PREnabled    *bool            `json:"pull_requests_enabled,omitempty"`
 		PRItems      []prItem         `json:"pr_items,omitempty"`
 		Removal      []rmItem         `json:"removal,omitempty"`
+		Rebuilds     []rbUnit         `json:"rebuilds,omitempty"`
+		RBProblems   []Reason         `json:"rebuild_problems,omitempty"`
 	}{Counts: map[Category]int{}, PREnabled: p.PullRequestsEnabled}
+	for _, u := range rebuilds {
+		out.Rebuilds = append(out.Rebuilds, rbUnit{Key: u.Key, Items: sortedCopy(u.Items), Commit: u.PlanCommit, Status: u.Status, Reason: u.Reason, RunID: u.RunID})
+	}
+	sort.SliceStable(out.Rebuilds, func(i, j int) bool {
+		a, b := out.Rebuilds[i], out.Rebuilds[j]
+		if a.Key != b.Key {
+			return a.Key < b.Key
+		}
+		return a.RunID < b.RunID
+	})
+	for _, rp := range p.RebuildProblems {
+		out.RBProblems = append(out.RBProblems, rp.Reason)
+	}
+	sort.Slice(out.RBProblems, func(i, j int) bool { return out.RBProblems[i] < out.RBProblems[j] })
 	for _, ri := range p.RemovalItems {
 		it := rmItem{Key: ri.Key, Category: ri.Category, Reason: ri.Reason, Workloads: sortedCopy(ri.Workloads),
 			Remove: sortedCopy(ri.Remove), Keep: sortedCopy(ri.Keep)}
@@ -588,4 +616,33 @@ func (s DeliveredStore) save(set func(*deliveredRecord)) error {
 	}
 	ok = true
 	return nil
+}
+
+// standingRebuilds are the units whose state lasts from one cycle to the
+// next, the ones a plan is compared on. A unit left to the next cycle for a
+// limit has done nothing yet. A unit reported from its record alone is news
+// of one cycle: it is delivered once (see RebuildNews) and gone from the next
+// plan, which is then no other plan than the one before the news.
+func standingRebuilds(us []RebuildUnit) []RebuildUnit {
+	var out []RebuildUnit
+	for _, u := range us {
+		if u.RecordOnly || u.Status == RebuildDeferred {
+			continue
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
+// RebuildNews reports whether the units hold one reported from its record
+// alone: an earlier request whose state changed after its items left the
+// plan. Such a unit is no part of the plan's fingerprint, so a notification
+// is sent for it on this answer.
+func RebuildNews(us []RebuildUnit) bool {
+	for _, u := range us {
+		if u.RecordOnly {
+			return true
+		}
+	}
+	return false
 }

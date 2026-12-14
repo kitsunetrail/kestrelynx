@@ -218,6 +218,12 @@ type remediationPayload struct {
 	PullRequests       []prUnitPayload      `json:"pull_requests,omitempty"`
 	Operations         []prOperationPayload `json:"operations,omitempty"`
 	Problems           []prProblemPayload   `json:"problems,omitempty"`
+
+	// Rebuilds are the workflows of the user's repositories the rebuild stage
+	// handled in the cycle, with what it did for each; RebuildProblems are the
+	// conditions that stopped the whole stage. Both are left out when empty.
+	Rebuilds        []remediation.RebuildUnit    `json:"rebuilds,omitempty"`
+	RebuildProblems []remediation.RebuildProblem `json:"rebuild_problems,omitempty"`
 }
 
 // conditionsPayload identifies the scan conditions every comparison of the
@@ -431,6 +437,8 @@ func remediationPayloadOf(p *PlanInfo) *remediationPayload {
 	for _, pp := range plan.PRProblems {
 		out.Problems = append(out.Problems, prProblemPayload{Code: string(pp.Code), Repo: pp.Repo, Target: pp.Target, Reason: string(pp.Reason), Detail: pp.Detail})
 	}
+	out.Rebuilds = plan.Rebuilds
+	out.RebuildProblems = plan.RebuildProblems
 	return out
 }
 

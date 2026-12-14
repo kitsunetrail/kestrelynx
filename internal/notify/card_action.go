@@ -235,6 +235,20 @@ type cardAction struct {
 	// holds of what the pull request removes, and what it lacks of what the
 	// pull request keeps, of actRemovalMismatch.
 	Left, Missing []string
+
+	// CI is what became of the workflow of the user's repository that was
+	// started to rebuild the image, of actRebuildResolved and
+	// actRebuildPartial; nil when none stands for the card's findings.
+	CI *ciClause
+}
+
+// ciClause is the result of one request to start a workflow, as an action
+// line says it.
+type ciClause struct {
+	Workflow string
+	Status   remediation.RebuildStatus
+	Reason   remediation.Reason
+	RunURL   string
 }
 
 // actionKey identifies one fixed finding of a package version in one running

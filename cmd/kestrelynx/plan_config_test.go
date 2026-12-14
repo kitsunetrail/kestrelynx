@@ -346,3 +346,50 @@ func TestSuppliedDeploymentDoesNotOfferDockerConfigLogins(t *testing.T) {
 		t.Error("deployment.yaml mentions DOCKER_CONFIG")
 	}
 }
+
+func TestBuildPlanConfig_Rebuilds(t *testing.T) {
+	ms := []config.RemediationMapping{
+		{Workload: "compose/shop/web", Repository: "ex/deploy", BaseBranch: "main", Compose: &config.RemediationComposeSource{Path: "c.yml", Service: "web"}},
+		{Workload: "compose/shop/api", Repository: "ex/app", BaseBranch: "release", Dockerfile: &config.RemediationDockerfileSource{Path: "api/Dockerfile", Target: "runtime"}, RebuildWorkflow: "build.yml"},
+		{Workload: "compose/shop/worker", Repository: "ex/app", BaseBranch: "release", Dockerfile: &config.RemediationDockerfileSource{Path: "worker/Dockerfile"}},
+	}
+	got := rebuildMappings(ms)
+	want := remediation.RebuildMapping{Workload: "compose/shop/api", Repository: "ex/app", BaseBranch: "release", Path: "api/Dockerfile", Target: "runtime", Workflow: "build.yml"}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("mappings = %+v, want only %+v", got, want)
+	}
+
+	cfg := config.Config{
+		State: config.StateConfig{Path: "/var/lib/kestrelynx/state.json"},
+		Remediation: config.RemediationConfig{
+			Enabled: true, StorageDir: "/data/remediation",
+			GitHub:   config.RemediationGitHubConfig{Token: "ghp_exampletoken"},
+			Mappings: ms,
+		},
+	}
+	// The stage does not depend on pull requests being on.
+	pc := buildPlanConfig(cfg)
+	if pc.PullRequests != nil || pc.Rebuilds == nil || pc.Rebuilds.NewStage == nil {
+		t.Fatalf("pull requests %+v, rebuilds %+v", pc.PullRequests, pc.Rebuilds)
+	}
+	if st, ok := pc.Rebuilds.Store.(remediation.RebuildStore); !ok || st.Dir != "/data/remediation" {
+		t.Errorf("store = %+v, want the records under storage_dir", pc.Rebuilds.Store)
+	}
+	s1, err := pc.Rebuilds.NewStage()
+	if err != nil || s1 == nil {
+		t.Fatalf("NewStage: %v", err)
+	}
+	if s2, _ := pc.Rebuilds.NewStage(); s1 == s2 {
+		t.Error("the stage (and its client and budget) must be new for each cycle")
+	}
+
+	// Without a mapping that names a workflow there is no stage.
+	cfg.Remediation.Mappings = ms[:1]
+	if pc := buildPlanConfig(cfg); pc.Rebuilds != nil {
+		t.Errorf("a rebuild stage without a workflow: %+v", pc.Rebuilds)
+	}
+	cfg.Remediation.Mappings = []config.RemediationMapping{ms[0], ms[2]}
+	if pc := buildPlanConfig(cfg); pc.Rebuilds != nil {
+		t.Errorf("a rebuild stage without a workflow: %+v", pc.Rebuilds)
+	}
+}

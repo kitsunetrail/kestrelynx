@@ -137,6 +137,32 @@ type PullRequestConfig struct {
 	Store remediation.PRStorage
 }
 
+// RebuildStage runs the rebuild stage once (implemented by
+// *remediation.RebuildStage).
+type RebuildStage interface {
+	Run(ctx context.Context, in remediation.RebuildStageInput) remediation.RebuildStageResult
+}
+
+// RebuildConfig turns on the stage that starts the workflows the mappings
+// name to rebuild an image. It does not depend on PullRequestConfig: a
+// PlanConfig with it and without pull requests starts workflows and writes
+// nothing else to GitHub.
+type RebuildConfig struct {
+	// NewStage returns the stage for one cycle, built with a GitHub client
+	// that carries the cycle's request budget.
+	NewStage func() (RebuildStage, error)
+	// Store keeps the rebuild records; the runner marks in it what a
+	// notification delivered.
+	Store remediation.RebuildStorage
+	// Timeout is the time the stage has in a cycle; zero means
+	// DefaultRebuildTimeout.
+	Timeout time.Duration
+}
+
+// DefaultRebuildTimeout is the time the rebuild stage has in a cycle. It is
+// short: the stage makes a handful of requests and waits for no run.
+const DefaultRebuildTimeout = 2 * time.Minute
+
 // PlanConfig holds what a Runner needs to build the read-only fix plan. A
 // Runner with a nil Plan never prepares databases, never switches the scans
 // to comparison mode and never touches the registry.
@@ -187,6 +213,9 @@ type PlanConfig struct {
 	// Removal, when set, plans the removal of OS packages no container was
 	// seen to use; nil leaves that part off.
 	Removal *RemovalConfig
+	// Rebuilds, when set, starts the workflows the mappings name when a
+	// rebuild is expected to remove findings; nil starts none.
+	Rebuilds *RebuildConfig
 
 	// composeNames is what warnComposeNames has already reported; it lives as
 	// long as the process.
@@ -233,10 +262,16 @@ type planOutcome struct {
 	// that stops its writes, which is reported every cycle while it lasts.
 	prLastSeq int64
 	prPending bool
+	// rebuildReported are the states of the rebuild requests the
+	// notification carries, by record ID; they are marked delivered once it
+	// was sent. rebuildPending says one of them is reported from its record
+	// alone, which is delivered whatever the fingerprints say.
+	rebuildReported map[string]string
+	rebuildPending  bool
 }
 
 // mustSend says the plan gives a reason to send a notification.
-func (o planOutcome) mustSend() bool { return o.changed || o.prPending }
+func (o planOutcome) mustSend() bool { return o.changed || o.prPending || o.rebuildPending }
 
 // message copies the plan into m, with whether it is the weekly day.
 func (o planOutcome) message(m notify.Message) notify.Message {
@@ -352,6 +387,9 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 		return r.planUnavailable(notify.PlanNotBuilt)
 	}
 
+	// The rebuild stage has a time of its own, counted from when it starts
+	// and not taken from what the plan leaves.
+	cycleCtx := ctx
 	if pc.CycleTimeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, pc.CycleTimeout)
@@ -473,10 +511,72 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 		r.runPullRequests(ctx, pc.PullRequests, reg, &plan, containers, bindings, !info.NotSaved)
 	}
 
+	// The rebuild stage comes after the plan is saved and the pull requests
+	// are handled, and before the plan is compared with the last one
+	// delivered.
+	if pc.Rebuilds != nil {
+		r.runRebuilds(cycleCtx, pc.Rebuilds, planner, &plan, !info.NotSaved)
+	}
+
 	out := r.finishPlan(info, remediation.Fingerprint(plan))
 	out.prLastSeq = lastOperationSeq(plan.PROperations)
 	out.prPending = len(plan.PROperations) > 0 || len(plan.PRProblems) > 0
+	out.rebuildReported = remediation.RebuildReported(plan.Rebuilds)
+	if remediation.RebuildNews(plan.Rebuilds) {
+		// An earlier request whose state changed after its items left the plan
+		// is no part of what the plan is compared on: it is sent once, on its
+		// own account, and marked delivered with the notification.
+		out.rebuildPending = true
+		out.slackChanged, info.SlackChanged = true, true
+		if r.EmailConfigured {
+			out.emailChanged, info.EmailChanged = true, true
+		}
+	}
 	return out
+}
+
+// runRebuilds runs the rebuild stage on the saved plan and attaches its
+// result to it, within the stage's own time. A plan that could not be saved
+// is not acted on: no workflow is started.
+func (r Runner) runRebuilds(ctx context.Context, cfg *RebuildConfig, planner *remediation.Planner, plan *remediation.Plan, saved bool) {
+	log := r.log()
+	if !saved {
+		plan.RebuildProblems = []remediation.RebuildProblem{{
+			Reason: remediation.ReasonRebuildPlanUnsaved,
+			Detail: "the fix plan could not be saved, so no rebuild was requested",
+		}}
+		return
+	}
+	stage, err := cfg.NewStage()
+	if err != nil {
+		log.Warn("rebuild stage could not be set up", "err", err)
+		plan.RebuildProblems = []remediation.RebuildProblem{{
+			Reason: remediation.ReasonRebuildNotSent,
+			Detail: "the rebuild stage could not be set up",
+		}}
+		return
+	}
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = DefaultRebuildTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	res := stage.Run(ctx, remediation.RebuildStageInput{Plan: *plan, Origins: planner.ImageOrigins(ctx, *plan)})
+	res.Attach(plan)
+	counts := map[remediation.RebuildStatus]int{}
+	for _, u := range res.Units {
+		counts[u.Status]++
+	}
+	if len(res.Units) > 0 || len(res.Problems) > 0 {
+		log.Info("rebuild stage finished",
+			"units", len(res.Units), "triggered", counts[remediation.RebuildTriggered], "unknown", counts[remediation.RebuildUnknown],
+			"refused", counts[remediation.RebuildRefused], "skipped", counts[remediation.RebuildSkipped],
+			"deferred", counts[remediation.RebuildDeferred], "problems", len(res.Problems))
+	}
+	for _, p := range res.Problems {
+		log.Warn("rebuild stage problem", "reason", p.Reason, "detail", p.Detail)
+	}
 }
 
 // runLanguageUpdates runs the dependency update stage over the plan, in
@@ -721,6 +821,11 @@ func (r Runner) markOperationsDelivered(o planOutcome) {
 	if o.prLastSeq > 0 && r.Plan.PullRequests != nil && r.Plan.PullRequests.Store != nil {
 		if err := remediation.MarkPROperationsDelivered(r.Plan.PullRequests.Store, o.prLastSeq); err != nil {
 			r.log().Warn("delivered pull request operations could not be recorded; they may be announced again", "err", err)
+		}
+	}
+	if len(o.rebuildReported) > 0 && r.Plan.Rebuilds != nil && r.Plan.Rebuilds.Store != nil {
+		if err := remediation.MarkRebuildsDelivered(r.Plan.Rebuilds.Store, o.rebuildReported); err != nil {
+			r.log().Warn("delivered rebuild requests could not be recorded; they may be announced again", "err", err)
 		}
 	}
 }

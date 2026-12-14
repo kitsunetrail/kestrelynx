@@ -102,7 +102,10 @@ type planBuilder struct {
 	byService map[string][]string // workload key -> running image references
 	langItems map[string]remediation.LanguageItem
 	entries   []planEntry
-	detail    []string
+	// stage is the entry of the rebuild stage's own result: units that are no
+	// part of an item of the plan, and the conditions that stopped the stage.
+	stage  planEntry
+	detail []string
 }
 
 func buildPlanView(p *PlanInfo, msg messages, o planOpts) planView {
@@ -161,6 +164,12 @@ func buildPlanView(p *PlanInfo, msg messages, o planOpts) planView {
 			groups[key] = i
 		}
 		v.groups[i].lines = append(v.groups[i].lines, e.lines...)
+	}
+	if len(b.stage.lines) > 0 {
+		v.groups = append(v.groups, planGroup{
+			headings: []string{boldLine(msg.PlanRebuildCIHeading, "")},
+			lines:    b.stage.lines,
+		})
 	}
 	v.summary = b.summary()
 	v.detail = b.detail
@@ -234,7 +243,7 @@ func (b *planBuilder) summary() string {
 		}
 	}
 	counts := map[planTag]int{}
-	for _, e := range b.entries {
+	for _, e := range append(append([]planEntry(nil), b.entries...), b.stage) {
 		for t := range e.tags {
 			counts[t]++
 		}
@@ -307,6 +316,7 @@ func (b *planBuilder) build() {
 		}
 		b.add(b.removalItem(ri))
 	}
+	b.buildRebuildStage()
 }
 
 func (b *planBuilder) add(e planEntry) { b.entries = append(b.entries, e) }
@@ -1071,7 +1081,17 @@ func (b *planBuilder) rebuildLines(e *planEntry, it remediation.DockerfileItem, 
 		text += b.msg.PlanRebuildPartial
 	}
 	e.plain(file)
-	e.line(tagRebuild, kv(b.msg.PlanLblRebuild, text))
+	// A workflow the rebuild stage started for the item's workloads is what
+	// the guidance asks the user to do. The guidance stays for the workloads
+	// no request in force covers: one that was refused or left out leaves the
+	// rebuild to the user.
+	started, covered := b.rebuildTexts(it)
+	for _, t := range started {
+		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, t))
+	}
+	if !covered {
+		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, text))
+	}
 	if c != nil {
 		for _, d := range b.rebuildDetails(c) {
 			e.plain(d)

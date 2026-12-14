@@ -340,7 +340,9 @@ func TestWriterHasNoRefMutation(t *testing.T) {
 	// moves or deletes one, or merges a pull request.
 	typ := reflect.TypeOf(&Writer{})
 	for i := 0; i < typ.NumMethod(); i++ {
-		n := strings.ToLower(typ.Method(i).Name)
+		// DispatchWorkflow starts a workflow run; it contains "patch" only as
+		// part of the word "dispatch" and changes no ref.
+		n := strings.ReplaceAll(strings.ToLower(typ.Method(i).Name), "dispatch", "")
 		for _, bad := range []string{"delete", "update", "move", "force", "merge", "setref", "patch"} {
 			if strings.Contains(n, bad) {
 				t.Errorf("Writer has method %s", typ.Method(i).Name)

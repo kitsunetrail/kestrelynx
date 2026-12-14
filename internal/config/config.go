@@ -558,6 +558,11 @@ type RemediationMapping struct {
 	Dependencies *RemediationDependenciesSource
 	// Dockerfile names the Dockerfile that builds the workload's image.
 	Dockerfile *RemediationDockerfileSource
+	// RebuildWorkflow is the file name of the workflow under .github/workflows
+	// of Repository that builds the workload's image. Naming it lets
+	// KestreLynx start that workflow on BaseBranch when a rebuild is expected
+	// to remove findings; "" starts nothing.
+	RebuildWorkflow string
 }
 
 // RemediationComposeSource locates a service in a Compose file.
@@ -793,6 +798,7 @@ type rawConfig struct {
 				Path   string `yaml:"path"`
 				Target string `yaml:"target"`
 			} `yaml:"dockerfile"`
+			RebuildWorkflow yaml.Node `yaml:"rebuild_workflow"`
 		} `yaml:"mappings"`
 		// The limits are pointers so an explicit 0 (rejected) is told apart
 		// from an omitted key (defaulted).
@@ -1148,6 +1154,15 @@ func ParseIn(data []byte, env Environment) (Config, error) {
 		}
 		if m.Dockerfile != nil {
 			rm.Dockerfile = &RemediationDockerfileSource{Path: m.Dockerfile.Path, Target: m.Dockerfile.Target}
+		}
+		if n := &m.RebuildWorkflow; n.Kind != 0 {
+			// The key is there: an empty or null value is not a way to leave it
+			// out, and is refused with the other values that name no file.
+			var name string
+			if err := n.Decode(&name); err != nil || name == "" {
+				return Config{}, fmt.Errorf("config: remediation.mappings[%d].rebuild_workflow: line %d: must be the file name of a workflow under .github/workflows", i, n.Line)
+			}
+			rm.RebuildWorkflow = name
 		}
 		c.Remediation.Mappings = append(c.Remediation.Mappings, rm)
 	}
@@ -1574,6 +1589,20 @@ func validateGitHubTokens(r *RemediationConfig) error {
 		}
 		if bad(t.Token.Value()) {
 			return fmt.Errorf("config: %s.token must not contain whitespace or control characters", at)
+		}
+	}
+	// Starting a workflow is a write of its own, whether pull requests are on
+	// or not: it needs remediation on and a token for its repository.
+	for i, m := range r.Mappings {
+		if m.RebuildWorkflow == "" {
+			continue
+		}
+		if !r.Enabled {
+			return fmt.Errorf("config: remediation.mappings[%d].rebuild_workflow requires remediation.enabled", i)
+		}
+		if r.GitHub.TokenFor(m.Repository) == "" {
+			owner, _, _ := strings.Cut(m.Repository, "/")
+			return fmt.Errorf("config: remediation.mappings[%d].repository %q has no token to start rebuild_workflow with: add remediation.github.tokens with owner %q, or remediation.github.token", i, m.Repository, owner)
 		}
 	}
 	if !r.PullRequests.Enabled {

@@ -422,6 +422,15 @@ func (r *run) process(in ImageInput, it *Item) {
 // cannot be read or understood leaves the workload without an answer.
 func (r *run) readComposeBuilds(inputs []ImageInput) {
 	r.composeBuild = map[string]composeState{}
+	r.addComposeBuilds(inputs)
+}
+
+// addComposeBuilds reads the build sections of the mapped Compose workloads of
+// inputs that have no answer yet, and keeps the answers already there.
+func (r *run) addComposeBuilds(inputs []ImageInput) {
+	if r.composeBuild == nil {
+		r.composeBuild = map[string]composeState{}
+	}
 	cfg := r.p.cfg
 	if cfg.GitHub == nil || len(cfg.Composes) == 0 {
 		return

@@ -1,6 +1,6 @@
-// Package config loads and validates KestreLynx's single YAML config file
-// (docs/ARCHITECTURE.md §5). Parsing applies defaults so a minimal file — just
-// one notify target — is enough to run.
+// Package config loads and validates KestreLynx's single YAML config file.
+// Parsing applies defaults, so an empty file is enough to run: without a
+// notify target the results are written to the log only.
 package config
 
 import (
@@ -47,6 +47,10 @@ type Config struct {
 	// Unused names the keys the file sets that no longer do anything. They
 	// are still accepted, so a file written for an earlier version loads.
 	Unused []string
+	// NoFile says the path of the file held an empty directory in place of a
+	// file, and every setting took its default as for an empty file. Docker
+	// leaves such a directory where the file it was to mount did not exist.
+	NoFile bool
 }
 
 // EnvironmentConfig names the environment this instance is watching
@@ -887,7 +891,20 @@ type Environment struct {
 }
 
 // Load reads and parses the config file at path for a process running in env.
+//
+// An empty directory at path is read as an empty file, with Config.NoFile
+// set: Docker makes one where the file a container mounts does not exist on
+// the host, so this is what starting without having written a file looks
+// like. A directory that holds anything is an error, as a missing path is.
 func Load(path string, env Environment) (Config, error) {
+	if entries, err := os.ReadDir(path); err == nil {
+		if len(entries) > 0 {
+			return Config{}, fmt.Errorf("read config %s: it is a directory, not a file", path)
+		}
+		cfg, err := ParseIn(nil, env)
+		cfg.NoFile = err == nil
+		return cfg, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config %s: %w", path, err)
@@ -906,7 +923,9 @@ func ParseIn(data []byte, env Environment) (Config, error) {
 	var raw rawConfig
 	dec := yaml.NewDecoder(strings.NewReader(string(data)))
 	dec.KnownFields(true)
-	if err := dec.Decode(&raw); err != nil {
+	// A file with no document in it (empty, or comments only) decodes to
+	// io.EOF and sets nothing: every setting takes its default.
+	if err := dec.Decode(&raw); err != nil && !errors.Is(err, io.EOF) {
 		return Config{}, fmt.Errorf("parse config: %w", err)
 	}
 	// The decoder stops after one document. A file whose keys are indented, as
@@ -1318,9 +1337,6 @@ func validate(c *Config) error {
 	}
 	if err := validateEmail(&c.Notify.Email); err != nil {
 		return err
-	}
-	if c.Notify.SlackWebhookURL == "" && c.Notify.SlackBotToken == "" && c.Notify.GenericWebhookURL == "" && !c.Notify.Email.Configured() {
-		return fmt.Errorf("config: at least one notify target (slack_webhook_url, slack_bot_token, generic_webhook_url, or email) is required")
 	}
 	for i, s := range c.Scan.Severity {
 		up := strings.ToUpper(strings.TrimSpace(s))

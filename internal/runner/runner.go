@@ -90,8 +90,12 @@ type ReleaseChecker interface {
 
 // Runner holds the collaborators for one scan cycle.
 type Runner struct {
-	Lister        ContainerLister
-	Scanner       ImageScanner
+	Lister  ContainerLister
+	Scanner ImageScanner
+	// Notifier sends the notification of a cycle. nil means no notify target
+	// is configured: the cycle runs as it does with one, pull requests
+	// included, and its results are written to the log in place of being
+	// sent (logResults).
 	Notifier      Notifier
 	NotifyOnClean bool
 	Store         StateStore   // nil = full mode (re-send everything each cycle)
@@ -531,6 +535,11 @@ func (r Runner) bootTime() (time.Time, error) {
 // anything to say.
 func (r Runner) sendFull(ctx context.Context, report analyze.Report, plan planOutcome) error {
 	log := r.log()
+	if r.Notifier == nil {
+		r.logResults(report, nil, plan)
+		r.markOperationsDelivered(plan)
+		return nil
+	}
 	// The vulnerability message and the fix plan message are due on their own
 	// terms; the generic webhook gets both together whenever either is sent.
 	reportDue := report.HasIssues() || r.NotifyOnClean || len(report.RuntimeUnchecked) > 0
@@ -572,6 +581,15 @@ func (r Runner) sendDiff(ctx context.Context, report analyze.Report, plan planOu
 	// The last-full-report ref carries over verbatim unless this cycle posts a
 	// fresh thread: a failed (or skipped) post must keep the old link alive.
 	next.LastFullReport = prev.LastFullReport
+
+	// Without a notify target the log takes the results every cycle, and the
+	// state is saved as after a delivery, so that the next cycle's new and
+	// resolved are counted from this one.
+	if r.Notifier == nil {
+		r.logResults(report, &diff, plan)
+		r.markOperationsDelivered(plan)
+		return r.saveState(next)
+	}
 
 	fullToday := r.FullReportDay != NoFullReport && r.now().Weekday() == r.FullReportDay
 	// holding is true when a reference this cycle failed to pin still has a

@@ -169,7 +169,7 @@ Long notifications continue in additional messages with repeated section and ima
 
 ## Quick start: Docker
 
-You need a working Docker host and at least one notification target. The distributed image includes Trivy.
+You need a working Docker host. The distributed image includes Trivy.
 
 1. Create a working directory and change to it.
 
@@ -184,6 +184,8 @@ You need a working Docker host and at least one notification target. The distrib
     notify:
       slack_webhook_url: "https://hooks.slack.com/services/..."
     ```
+
+    If you are not configuring a notification destination, create an empty `config.yml` file.
 
 3. Start KestreLynx and check the logs for startup and scan results.
 
@@ -232,6 +234,8 @@ Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestr
       slack_webhook_url: "https://hooks.slack.com/services/..."
     ```
 
+    If you are not configuring a notification destination, create an empty `config.yml` file.
+
 3. Start KestreLynx and check the logs for startup and scan results.
 
     ```sh
@@ -263,6 +267,8 @@ Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestr
     notify:
       slack_webhook_url: "https://hooks.slack.com/services/..."
     ```
+
+    If you are not configuring a notification destination, create an empty `config.yml` file.
 
     Set `kubernetes.namespaces` and `environment.name` in `config.yml` if needed.
 

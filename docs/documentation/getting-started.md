@@ -15,7 +15,7 @@ It discovers and scans the images used by running containers, then sends the res
     - To scan a Docker host, a Docker host with Docker Compose or the Docker CLI
     - To run inside a Kubernetes cluster, a cluster with `kubectl` access and persistent storage
     - To connect from outside a Kubernetes cluster, a cluster with `kubectl` access and a Docker host with the Docker CLI and access to the API server
-- At least one of the following notification destinations
+- For notifications, at least one of the following destinations
     - Slack Incoming Webhook
     - Slack bot token and channel
     - Webhook URL
@@ -40,6 +40,7 @@ Configure a notification destination in a working directory and start KestreLynx
     ```
 
     - For a destination other than Slack, see [Notification destinations](configuration.md#notify-destinations).
+    - If you are [running without a notification destination](configuration.md#no-notify-destination), create an empty `config.yml` file.
 
 3. Run the following commands to start KestreLynx and display the logs.
 
@@ -84,6 +85,7 @@ Prepare `docker-compose.yml` and `config.yml` in a working directory and start K
     ```
 
     - For a destination other than Slack, see [Notification destinations](configuration.md#notify-destinations).
+    - If you are [running without a notification destination](configuration.md#no-notify-destination), create an empty `config.yml` file.
 
 4. Run the following commands to start KestreLynx and display the logs.
 
@@ -138,6 +140,7 @@ Store `config.yml` in the cluster as a Secret and apply the deployment manifest 
     ```
 
     - For a destination other than Slack, see [Notification destinations](configuration.md#notify-destinations).
+    - If you are [running without a notification destination](configuration.md#no-notify-destination), create an empty `config.yml` file.
     - To scan only specific namespaces, list them in `kubernetes.namespaces` (the default is all namespaces).
     - If multiple instances post to one Slack channel, set `environment.name` to a name that distinguishes the instance.
     - See [Configuration](configuration.md) for other settings.
@@ -277,6 +280,7 @@ Language-package updates using work Pods have not been verified in this setup. F
         ```
 
     - If the URL's hostname or address is not included in the API server certificate, set `tls_server_name` following [Connecting from outside the cluster](configuration.md#scan-target-outside).
+    - If you are [running without a notification destination](configuration.md#no-notify-destination), omit the two `notify` lines from the example above and save `config.yml`.
     - To scan images from private registries, add `registries` to the same `config.yml` following [Image registry authentication](configuration.md#registries).
 
 6. Run the following commands to start KestreLynx and check the logs.

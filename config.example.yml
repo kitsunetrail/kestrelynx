@@ -1,6 +1,7 @@
 # Every setting of KestreLynx's config.yml, for reference.
-# A config.yml needs one notify target and nothing else: a setting left out
-# takes its default, so copy from here only what you want to change.
+# A config.yml may be empty: a setting left out takes its default, so copy
+# from here only what you want to change. Without a notify target the results
+# of a scan are written to the log only.
 
 schedule:
   # Time of day to run once daily, in local time (HH:MM).

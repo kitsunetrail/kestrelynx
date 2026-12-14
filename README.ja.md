@@ -169,7 +169,7 @@ CVE: CVE-2024-37890 (EPSS 0.1%)
 
 ## クイックスタート：Docker
 
-Dockerが動作するホストと、少なくとも1つの通知先が必要です。配布イメージにはTrivyを同梱しています。
+Dockerが動作するホストが必要です。配布イメージにはTrivyを同梱しています。
 
 1. 作業用のディレクトリを作成して移動する
 
@@ -184,6 +184,8 @@ Dockerが動作するホストと、少なくとも1つの通知先が必要で�
     notify:
       slack_webhook_url: "https://hooks.slack.com/services/..."
     ```
+
+    通知先を設定しない場合は、空の`config.yml`を作成してください。
 
 3. KestreLynxを起動し、ログで起動とスキャン結果を確認する
 
@@ -232,6 +234,8 @@ Dockerが動作するホストと、少なくとも1つの通知先が必要で�
       slack_webhook_url: "https://hooks.slack.com/services/..."
     ```
 
+    通知先を設定しない場合は、空の`config.yml`を作成してください。
+
 3. KestreLynxを起動し、ログで起動とスキャン結果を確認する
 
     ```sh
@@ -263,6 +267,8 @@ Dockerが動作するホストと、少なくとも1つの通知先が必要で�
     notify:
       slack_webhook_url: "https://hooks.slack.com/services/..."
     ```
+
+    通知先を設定しない場合は、空の`config.yml`を作成してください。
 
     必要に応じて、`config.yml`に`kubernetes.namespaces`と`environment.name`も設定してください。
 

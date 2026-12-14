@@ -193,7 +193,7 @@ Trivyでスキャンし、既定では修正版のないものも含めてHIGH�
 
 ## Docker Composeでの手順
 
-Docker Composeが使えるDockerホストと、通知先が1つ以上必要です。通知先はSlack Incoming Webhook、Slack Botとチャンネル、メール、汎用Webhookから選べます。
+Docker Composeが使えるDockerホストが必要です。通知先の設定は任意で、Slack Incoming Webhook、Slack Botとチャンネル、メール、汎用Webhookから選べます。
 { .kl-section__lede }
 
 1. 作業用のディレクトリを作成して移動し、`docker-compose.yml`を取得する
@@ -212,6 +212,7 @@ Docker Composeが使えるDockerホストと、通知先が1つ以上必要で�
     ```
 
     - 通知を日本語にするには、`notify`の下に`slack_webhook_url`と同じ字下げで`language: ja`を追加する
+    - 通知先を設定しない場合は、空の`config.yml`を作成する
 
 3. KestreLynxを起動し、ログで起動とスキャンを確認する
 

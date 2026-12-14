@@ -193,7 +193,7 @@ Setup
 
 ## Steps with Docker Compose
 
-Setup requires a Docker host with Docker Compose and at least one notification destination: Slack Incoming Webhook, a Slack bot and channel, email, or a generic webhook.
+Setup requires a Docker host with Docker Compose. You can optionally configure a Slack Incoming Webhook, a Slack bot and channel, email, or a generic webhook for notifications.
 { .kl-section__lede }
 
 1. Create a working directory, change to it, and download `docker-compose.yml`.
@@ -210,6 +210,8 @@ Setup requires a Docker host with Docker Compose and at least one notification d
     notify:
       slack_webhook_url: "https://hooks.slack.com/services/..."
     ```
+
+    If you are not configuring a notification destination, create an empty `config.yml` file.
 
 3. Start KestreLynx and check the logs for startup and scans.
 

@@ -96,10 +96,16 @@ func main() {
 		log.Warn("DOCKER_CONFIG is set, but image scans do not read registry logins from it; list them under registries")
 	}
 
+	if cfg.NoFile {
+		log.Warn("no config file was found: its path holds an empty directory, which Docker makes when the file does not exist on the host. Every setting takes its default. To set anything, remove that directory, write the file and create the container again", "path", *configPath)
+	}
+
+	// Without a notify target the scans, and the pull requests when they are
+	// on, run as they do with one, and the runner writes the results to the
+	// log in place of sending them.
 	notifier := buildNotifier(cfg.Notify)
 	if notifier == nil {
-		log.Error("no notify target configured")
-		os.Exit(1)
+		log.Warn("no notify target is configured: the results of every scan are written to this log only. Set one under notify (slack_webhook_url, slack_bot_token, generic_webhook_url or email) to be notified")
 	}
 
 	lister, envKind, scanSource, err := buildLister(cfg, log)
@@ -778,7 +784,8 @@ func buildLister(cfg config.Config, log *slog.Logger) (runner.ContainerLister, i
 	return dockerClient, inventory.KindDocker, scanner.SourceLocal, nil
 }
 
-// buildNotifier assembles the configured notify targets into one Notifier.
+// buildNotifier assembles the configured notify targets into one Notifier. It
+// is nil when none is configured.
 func buildNotifier(c config.NotifyConfig) runner.Notifier {
 	var notifiers []notify.Notifier
 	lang := notify.Language(c.Language)

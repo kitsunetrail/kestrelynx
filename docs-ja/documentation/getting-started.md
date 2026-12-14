@@ -15,7 +15,7 @@ KestreLynxはDockerホストごとに1つのコンテナとして、またはKub
     - Dockerホストをスキャンする場合は、Docker ComposeまたはDocker CLIを利用できるDockerホスト
     - Kubernetesクラスタ内で実行する場合は、`kubectl`でアクセスでき、永続ストレージを利用できるクラスタ
     - Kubernetesクラスタの外から接続する場合は、`kubectl`でアクセスできるクラスタと、APIサーバに接続でき、Docker CLIを利用できるDockerホスト
-- 次のうち1つ以上の通知先
+- 通知する場合は、次のうち1つ以上の通知先
     - Slack Incoming Webhook
     - Slack Bot Tokenとチャンネル
     - Webhook URL
@@ -40,6 +40,7 @@ KestreLynxはDockerホストごとに1つのコンテナとして、またはKub
     ```
 
     - Slack以外の通知先を使う場合は、[通知先の設定](configuration.md#notify-destinations)を参照する
+    - [通知先を設定しない場合](configuration.md#no-notify-destination)は、空の`config.yml`を作成する
 
 3. 次のコマンドでKestreLynxを起動し、ログを表示する
 
@@ -84,6 +85,7 @@ KestreLynxはDockerホストごとに1つのコンテナとして、またはKub
     ```
 
     - Slack以外の通知先を使う場合は、[通知先の設定](configuration.md#notify-destinations)を参照する
+    - [通知先を設定しない場合](configuration.md#no-notify-destination)は、空の`config.yml`を作成する
 
 4. 次のコマンドでKestreLynxを起動し、ログを表示する
 
@@ -138,6 +140,7 @@ KestreLynxはDockerホストごとに1つのコンテナとして、またはKub
     ```
 
     - Slack以外の通知先を使う場合は、[通知先の設定](configuration.md#notify-destinations)を参照する
+    - [通知先を設定しない場合](configuration.md#no-notify-destination)は、空の`config.yml`を作成する
     - 特定の名前空間だけをスキャンする場合は`kubernetes.namespaces`に列挙する（既定はすべての名前空間）
     - 複数のインスタンスから1つのSlackチャンネルへ投稿する場合は、`environment.name`にインスタンスを区別する名前を設定する
     - 他の設定は[設定項目](configuration.md)を参照する
@@ -277,6 +280,7 @@ Podの`imagePullSecrets`は再利用しません。
         ```
 
     - URLのホスト名やアドレスがAPIサーバの証明書に含まれない場合は、[クラスタの外から接続する場合](configuration.md#scan-target-outside)に従って`tls_server_name`を設定する
+    - [通知先を設定しない場合](configuration.md#no-notify-destination)は、上の例から`notify`の2行を除いて`config.yml`を保存する
     - 非公開レジストリのイメージをスキャンする場合は、[イメージレジストリの認証](configuration.md#registries)に従って同じ`config.yml`に`registries`を追加する
 
 6. 次のコマンドでKestreLynxを起動し、ログを確認する

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -178,13 +179,103 @@ notify:
 	}
 }
 
-func TestParse_RequiresNotifyTarget(t *testing.T) {
-	_, err := Parse([]byte(`scan: { severity: [HIGH] }`))
-	if err == nil {
-		t.Fatal("expected error when no notify target configured")
+func TestParse_NoNotifyTargetIsValid(t *testing.T) {
+	c, err := Parse([]byte(`scan: { severity: [HIGH] }`))
+	if err != nil {
+		t.Fatalf("a file without a notify target: %v", err)
 	}
-	if !strings.Contains(err.Error(), "notify") {
-		t.Errorf("error should mention notify target: %v", err)
+	if c.Notify.SlackWebhookURL != "" || c.Notify.SlackBotToken != "" || c.Notify.GenericWebhookURL != "" || c.Notify.Email.Configured() {
+		t.Errorf("notify = %+v, want no target", c.Notify)
+	}
+}
+
+func TestParse_FileWithoutADocumentTakesTheDefaults(t *testing.T) {
+	want, err := Parse([]byte(`{}`))
+	if err != nil {
+		t.Fatalf("empty mapping: %v", err)
+	}
+	for name, data := range map[string]string{
+		"empty":         "",
+		"blank lines":   "\n\n",
+		"comments only": "# nothing is set yet\n# notify:\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := Parse([]byte(data))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("config = %+v, want the defaults %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestParse_BrokenFileIsStillAnError(t *testing.T) {
+	for name, data := range map[string]string{
+		"unknown key": "notify:\n  slack_webhook_urll: x\n",
+		"not yaml":    "notify: [\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Parse([]byte(data)); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
+func TestLoad_EmptyDirectoryIsReadAsNoFile(t *testing.T) {
+	// Docker leaves an empty directory where the file a container mounts
+	// does not exist on the host.
+	dir := filepath.Join(t.TempDir(), "config.yml")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(dir, Environment{})
+	if err != nil {
+		t.Fatalf("Load of an empty directory: %v", err)
+	}
+	if !c.NoFile {
+		t.Error("NoFile = false, want it set so the start can say so")
+	}
+	want, err := Parse(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.NoFile = false
+	if !reflect.DeepEqual(c, want) {
+		t.Errorf("config = %+v, want the defaults", c)
+	}
+}
+
+func TestLoad_DirectoryWithContentIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.yml"), []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(dir, Environment{})
+	if err == nil || !strings.Contains(err.Error(), "directory") {
+		t.Fatalf("err = %v, want it to say the path is a directory", err)
+	}
+}
+
+func TestLoad_MissingPathIsAnError(t *testing.T) {
+	if _, err := Load(filepath.Join(t.TempDir(), "absent.yml"), Environment{}); err == nil {
+		t.Fatal("expected an error for a path that does not exist")
+	}
+}
+
+func TestLoad_FileIsNotMarkedNoFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yml")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path, Environment{})
+	if err != nil {
+		t.Fatalf("Load of an empty file: %v", err)
+	}
+	if c.NoFile {
+		t.Error("NoFile = true for a file that exists")
 	}
 }
 

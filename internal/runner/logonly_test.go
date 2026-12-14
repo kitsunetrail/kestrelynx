@@ -1,0 +1,278 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"testing"
+
+	"github.com/kitsunetrail/kestrelynx/internal/analyze"
+	"github.com/kitsunetrail/kestrelynx/internal/remediation"
+	"github.com/kitsunetrail/kestrelynx/internal/scanner"
+)
+
+// logRecord is one line of the log, decoded.
+type logRecord map[string]any
+
+// jsonLog returns a logger and where its records land.
+func jsonLog() (*slog.Logger, *bytes.Buffer) {
+	buf := &bytes.Buffer{}
+	return slog.New(slog.NewJSONHandler(buf, nil)), buf
+}
+
+// records returns the records of buf whose message is exactly msg.
+func records(t *testing.T, buf *bytes.Buffer, msg string) []logRecord {
+	t.Helper()
+	var out []logRecord
+	dec := json.NewDecoder(bytes.NewReader(buf.Bytes()))
+	for dec.More() {
+		var rec logRecord
+		if err := dec.Decode(&rec); err != nil {
+			t.Fatalf("log is not one JSON record a line: %v", err)
+		}
+		if rec["msg"] == msg {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
+// wantAttrs checks that rec holds exactly the given attributes next to the
+// time, level and message every record has. Numbers are compared as numbers.
+func wantAttrs(t *testing.T, rec logRecord, want map[string]any) {
+	t.Helper()
+	for k, v := range want {
+		got, ok := rec[k]
+		if n, isInt := v.(int); isInt {
+			v = float64(n)
+		}
+		if !ok || got != v {
+			t.Errorf("%q: %s = %v (present %v), want %v", rec["msg"], k, got, ok, v)
+		}
+	}
+	for k := range rec {
+		if k == "time" || k == "level" || k == "msg" {
+			continue
+		}
+		if _, ok := want[k]; !ok {
+			t.Errorf("%q: unexpected attribute %s = %v", rec["msg"], k, rec[k])
+		}
+	}
+}
+
+const (
+	msgNoTarget = "no notify target is configured: the results of this scan are written to this log only"
+	msgTotal    = "scan results"
+	msgImage    = "image results"
+)
+
+func noTargetScanner() *fakeScanner {
+	return &fakeScanner{byImage: map[string]scanner.ImageScan{
+		"vuln:1": {Image: "vuln:1", Findings: []scanner.Finding{
+			{Image: "vuln:1", Class: scanner.ClassOS, Package: "libc", InstalledVer: "1", FixedVer: "2", Status: scanner.StatusFixed, Severity: scanner.SeverityCritical, VulnID: "CVE-1"},
+			{Image: "vuln:1", Class: scanner.ClassOS, Package: "libc", InstalledVer: "1", FixedVer: "2", Status: scanner.StatusFixed, Severity: scanner.SeverityHigh, VulnID: "CVE-2"},
+			{Image: "vuln:1", Class: scanner.ClassOS, Package: "zlib", InstalledVer: "1", Status: scanner.StatusAffected, Severity: scanner.SeverityHigh, VulnID: "CVE-3"},
+		}},
+	}}
+}
+
+func TestRunOnce_NoNotifyTarget_FullModeWritesTheResultsToTheLog(t *testing.T) {
+	log, buf := jsonLog()
+	r := Runner{
+		Lister:  fakeLister{containers: refs("vuln:1", "clean:1")},
+		Scanner: noTargetScanner(),
+		Now:     clock,
+		Log:     log,
+	}
+	if err := r.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce without a notify target: %v", err)
+	}
+	warn := records(t, buf, msgNoTarget)
+	if len(warn) != 1 || warn[0]["level"] != "WARN" {
+		t.Errorf("warning records = %v, want one at WARN", warn)
+	}
+	total := records(t, buf, msgTotal)
+	if len(total) != 1 {
+		t.Fatalf("scan results records = %v, want one", total)
+	}
+	// Full mode keeps no record to count new and resolved findings from.
+	wantAttrs(t, total[0], map[string]any{"images": 2, "affected": 1, "critical": 1, "high": 2, "eosl": 0, "scan_errors": 0})
+	images := records(t, buf, msgImage)
+	if len(images) != 1 {
+		t.Fatalf("image results records = %v, want only the image with findings", images)
+	}
+	wantAttrs(t, images[0], map[string]any{"image": "vuln:1", "packages": 2, "fixable": 1, "critical": 1, "high": 2})
+	if got := records(t, buf, "notification sent"); len(got) != 0 {
+		t.Errorf("nothing was sent, but the log says so: %v", got)
+	}
+}
+
+func TestRunOnce_NoNotifyTarget_CleanCycleStillSaysSo(t *testing.T) {
+	log, buf := jsonLog()
+	r := Runner{
+		Lister:  fakeLister{containers: refs("clean:1")},
+		Scanner: &fakeScanner{},
+		Now:     clock,
+		Log:     log,
+	}
+	if err := r.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	total := records(t, buf, msgTotal)
+	if len(total) != 1 {
+		t.Fatalf("scan results records = %v, want one for a clean cycle too", total)
+	}
+	wantAttrs(t, total[0], map[string]any{"images": 1, "affected": 0, "critical": 0, "high": 0, "eosl": 0, "scan_errors": 0})
+	if got := records(t, buf, msgImage); len(got) != 0 {
+		t.Errorf("image results for a clean cycle: %v", got)
+	}
+}
+
+func TestRunOnce_NoNotifyTarget_DiffModeCountsFromTheStateOfTheCycleBefore(t *testing.T) {
+	log, buf := jsonLog()
+	store := &fakeStore{}
+	scn := noTargetScanner()
+	r := Runner{
+		Lister:        fakeLister{containers: refs("vuln:1")},
+		Scanner:       scn,
+		Store:         store,
+		FullReportDay: NoFullReport,
+		Now:           clock,
+		Log:           log,
+	}
+	// cycle runs once on the state the cycle before saved and returns its
+	// totals.
+	cycle := func(wantSaves int) logRecord {
+		t.Helper()
+		if store.saved != nil {
+			store.st = *store.saved
+		}
+		buf.Reset()
+		if err := r.RunOnce(context.Background()); err != nil {
+			t.Fatalf("RunOnce: %v", err)
+		}
+		if store.saveCalls != wantSaves {
+			t.Fatalf("state saves = %d, want %d: the state is saved every cycle", store.saveCalls, wantSaves)
+		}
+		total := records(t, buf, msgTotal)
+		if len(total) != 1 {
+			t.Fatalf("scan results records = %v, want one", total)
+		}
+		return total[0]
+	}
+
+	wantAttrs(t, cycle(1), map[string]any{"images": 1, "affected": 1, "new": 2, "resolved": 0, "critical": 1, "high": 2, "eosl": 0, "scan_errors": 0})
+	wantAttrs(t, cycle(2), map[string]any{"images": 1, "affected": 1, "new": 0, "resolved": 0, "critical": 1, "high": 2, "eosl": 0, "scan_errors": 0})
+	if got := records(t, buf, msgImage); len(got) != 1 {
+		t.Errorf("image results records = %v, want the open findings every cycle", got)
+	}
+
+	// The findings go away: resolved once, then nothing left to resolve.
+	scn.byImage = map[string]scanner.ImageScan{}
+	wantAttrs(t, cycle(3), map[string]any{"images": 1, "affected": 0, "new": 0, "resolved": 2, "critical": 0, "high": 0, "eosl": 0, "scan_errors": 0})
+	wantAttrs(t, cycle(4), map[string]any{"images": 1, "affected": 0, "new": 0, "resolved": 0, "critical": 0, "high": 0, "eosl": 0, "scan_errors": 0})
+}
+
+func TestLogResults_AnImageWhoseFindingsAreAllMutedHasItsLine(t *testing.T) {
+	log, buf := jsonLog()
+	report := analyze.Report{
+		ImagesTotal: 3,
+		Watch: []analyze.ImageFindings{
+			{Image: "quiet:1", Packages: []analyze.PackageGroup{{Package: "a", Status: scanner.StatusAffected, High: 2, Muted: true}}},
+			{Image: "loud:1", Packages: []analyze.PackageGroup{
+				{Package: "b", Status: scanner.StatusAffected, High: 1},
+				{Package: "c", Status: scanner.StatusAffected, Critical: 3, Muted: true},
+			}},
+		},
+		EOSLImages: []string{"old:1"},
+	}
+	Runner{Log: log}.logResults(report, nil, planOutcome{})
+
+	total := records(t, buf, msgTotal)
+	if len(total) != 1 {
+		t.Fatalf("scan results records = %v", total)
+	}
+	// The muted groups are left out of the sums, as in a notification.
+	wantAttrs(t, total[0], map[string]any{"images": 3, "affected": 3, "critical": 0, "high": 1, "eosl": 1, "scan_errors": 0})
+	images := records(t, buf, msgImage)
+	if len(images) != 3 {
+		t.Fatalf("image results records = %v, want one for every affected image", images)
+	}
+	wantAttrs(t, images[0], map[string]any{"image": "loud:1", "packages": 1, "fixable": 0, "critical": 0, "high": 1, "muted": 1})
+	wantAttrs(t, images[1], map[string]any{"image": "old:1", "packages": 0, "fixable": 0, "critical": 0, "high": 0, "eosl": true})
+	wantAttrs(t, images[2], map[string]any{"image": "quiet:1", "packages": 0, "fixable": 0, "critical": 0, "high": 0, "muted": 1})
+}
+
+func TestPullRequests_NoNotifyTarget_AreLoggedAndTheirOperationsMarkedDelivered(t *testing.T) {
+	for _, mode := range []string{"diff", "full"} {
+		t.Run(mode, func(t *testing.T) {
+			log, buf := jsonLog()
+			h := newPRHarness(osFinding("CVE-1"))
+			d := &slackDelivered{}
+			h.r.Plan.Delivered = d
+			h.r.EmailConfigured = true
+			h.r.Notifier = nil
+			h.r.Log = log
+			if mode == "full" {
+				h.r.Store = nil
+			}
+			res := createdResult()
+			res.Problems = []remediation.PRStageProblem{{Code: remediation.PRProblemWriteBlocked, Repo: "ex/deploy", Reason: remediation.ReasonGitHubError, Detail: "token refused"}}
+			h.stage.result = res
+			h.run(t)
+
+			if h.stage.runs != 1 {
+				t.Fatalf("stage runs = %d, want the pull request stage to run without a notify target", h.stage.runs)
+			}
+			unit := createdUnit()
+			units := records(t, buf, "pull request unit")
+			if len(units) != 1 {
+				t.Fatalf("pull request unit records = %v", units)
+			}
+			wantAttrs(t, units[0], map[string]any{"status": "pr_created", "repo": "ex/deploy", "path": unit.Path, "number": 4, "url": unit.URL})
+			ops := records(t, buf, "pull request operation")
+			if len(ops) != 1 {
+				t.Fatalf("pull request operation records = %v", ops)
+			}
+			wantAttrs(t, ops[0], map[string]any{"kind": string(remediation.OpCreatePull), "phase": string(remediation.PhaseResult), "repo": "ex/deploy", "number": 4, "result": string(remediation.ResultOK)})
+			problems := records(t, buf, "pull request problem")
+			if len(problems) != 1 || problems[0]["level"] != "WARN" {
+				t.Fatalf("pull request problem records = %v, want one at WARN", problems)
+			}
+			wantAttrs(t, problems[0], map[string]any{"code": "write_blocked", "repo": "ex/deploy", "reason": string(remediation.ReasonGitHubError), "detail": "token refused"})
+
+			// The events were written to the log, so they are not carried
+			// into the next cycle.
+			if h.prs.file.DeliveredSeq != 7 {
+				t.Errorf("delivered sequence = %d, want 7", h.prs.file.DeliveredSeq)
+			}
+			// No notification carried the plan: none of its delivery records
+			// is written.
+			if len(d.saves) != 0 || len(d.slackSaves) != 0 || len(d.emailSaves) != 0 {
+				t.Errorf("delivery records: plan %v, Slack %v, email %v; want none", d.saves, d.slackSaves, d.emailSaves)
+			}
+			if h.notif.called {
+				t.Fatal("the detached notifier was called")
+			}
+
+			// Once a target is configured, the first notification carries
+			// the plan and records it.
+			h.stage.result = remediation.PRStageResult{Units: []remediation.PRUnit{unit}}
+			if h.r.Store != nil && h.store.saved != nil {
+				h.store.st = *h.store.saved
+			}
+			h.r.Notifier = h.notif
+			h.run(t)
+			if !h.notif.called || h.notif.msg.Plan == nil || h.notif.msg.Plan.Plan == nil {
+				t.Fatalf("the first notification after a target is configured: called %v, plan %+v", h.notif.called, h.notif.msg.Plan)
+			}
+			if !h.notif.msg.Plan.Changed || !h.notif.msg.Plan.SlackChanged {
+				t.Errorf("plan changed %v, Slack changed %v; want both, as nothing was delivered before", h.notif.msg.Plan.Changed, h.notif.msg.Plan.SlackChanged)
+			}
+			if len(d.saves) != 1 || len(d.slackSaves) != 1 {
+				t.Errorf("delivery records after the notification: plan %v, Slack %v; want one of each", d.saves, d.slackSaves)
+			}
+		})
+	}
+}

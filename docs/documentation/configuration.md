@@ -123,7 +123,7 @@ The following option controls the check. See [Outbound communication](outbound-c
 
 ### Notification destinations {#notify-destinations}
 
-At least one destination is required. Email alone satisfies this requirement.
+Notification destinations are optional. If you configure none, KestreLynx sends no notifications and writes the results of every scan to the log.
 
 Configure either a Slack incoming webhook or the bot-token pair, not both. A generic webhook and email can be used alongside either Slack delivery method.
 
@@ -143,6 +143,28 @@ See [Thread reports](slack-display.md#thread-display) for thread placement and f
 | `notify.email.from` | When any `notify.email` field is set | empty | Sender address. |
 | `notify.email.to` | When any `notify.email` field is set | empty | One or more recipient addresses. |
 | `notify.language` | no | `en` | Language for Slack and email notifications and PR bodies: `en` or `ja`; other values are configuration errors. Generic webhook JSON remains in English. |
+
+### Running without a notification destination {#no-notify-destination}
+
+Scanning and remediation PR creation work as usual without a notification destination.
+KestreLynx logs a warning at startup and on every scan, then writes the following log entries for each scan in place of notifications.
+
+| Log entry | Contents |
+| --- | --- |
+| `scan results` | Scan totals for images scanned, images with findings, findings by severity, images with an unsupported OS, and scan errors, plus new and resolved counts since the previous scan in `diff` mode |
+| `image results` | One entry per image with findings, showing the image name, affected package count, how many of those packages have fixes, and findings by severity |
+| `pull request unit` | When remediation PRs are enabled, the status, repository, and path for each update unit, the PR number and URL if a PR exists, and the reason if available |
+| `pull request problem` | When remediation PRs are enabled, a warning about a problem preventing PR creation |
+
+The following example shows the `scan results` and `image results` log entries.
+
+```text
+level=INFO msg="scan results" images=2 affected=1 new=19 resolved=0 critical=5 high=91 eosl=0 scan_errors=0
+level=INFO msg="image results" image=docker.io/rancher/k3s:v1.31.5-k3s1 packages=24 fixable=23 critical=5 high=91
+```
+
+If you start without creating `config.yml`, Docker creates an empty directory at that path, which KestreLynx treats as a missing configuration file, logging a warning (`no config file was found: ...`) and starting with all defaults.
+To configure KestreLynx later, remove that directory, create `config.yml`, and recreate the container.
 
 ### Notification mode {#notify-mode}
 

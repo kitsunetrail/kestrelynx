@@ -706,6 +706,18 @@ func (r Runner) markDelivered(o planOutcome) {
 		}
 	}
 	r.saveSlackPlan(o)
+	r.markOperationsDelivered(o)
+}
+
+// markOperationsDelivered records that the pull request operation events of
+// the cycle were delivered, so that they are not carried into the next one.
+// Without a notify target they are delivered by being written to the log; the
+// plan's own fingerprints are then left unrecorded, so the plan is announced
+// in the first notification once a target is configured.
+func (r Runner) markOperationsDelivered(o planOutcome) {
+	if o.info == nil || r.Plan == nil {
+		return
+	}
 	if o.prLastSeq > 0 && r.Plan.PullRequests != nil && r.Plan.PullRequests.Store != nil {
 		if err := remediation.MarkPROperationsDelivered(r.Plan.PullRequests.Store, o.prLastSeq); err != nil {
 			r.log().Warn("delivered pull request operations could not be recorded; they may be announced again", "err", err)

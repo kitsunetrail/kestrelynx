@@ -123,7 +123,7 @@ KestreLynxは、新しいリリースが出たことを知らせるため、各�
 
 ### 通知先 {#notify-destinations}
 
-少なくとも1つの通知先が必要です。メールだけでも通知先の要件を満たします。
+通知先は省略できます。通知先を1つも設定しない場合は、通知を送らず、スキャンのたびに結果をログに出力します。
 
 Slack Incoming WebhookとBot Tokenの組み合わせを同時には設定できません。汎用Webhookとメールは、どちらのSlack通知方式とも併用できます。
 
@@ -143,6 +143,28 @@ Slack Incoming WebhookとBot Tokenの組み合わせを同時には設定でき�
 | `notify.email.from` | `notify.email`のいずれかの項目を設定する場合 | 空 | 送信元アドレスです。 |
 | `notify.email.to` | `notify.email`のいずれかの項目を設定する場合 | 空 | 1件以上の宛先アドレスです。 |
 | `notify.language` | いいえ | `en` | Slackおよびメール通知とPR本文の言語です。`en`か`ja`を指定し、それ以外は設定エラーです。汎用WebhookのJSONは英語のままです。 |
+
+### 通知先を設定しない場合 {#no-notify-destination}
+
+通知先を設定しなくても、スキャンと修正PRの作成は通常どおり動作します。
+KestreLynxは起動時とスキャンのたびに警告を出し、通知の代わりに各スキャンの結果を次の行でログに出力します。
+
+| ログの行 | 内容 |
+| --- | --- |
+| `scan results` | スキャンしたイメージ数、検出のあるイメージ数、深刻度別の検出件数、OSのサポートが切れたイメージ数、スキャンエラー数の合計と、`diff`モードでの前回からの新規検出・解消件数 |
+| `image results` | 検出のあるイメージごとに1行で、イメージ名、検出のあるパッケージ数、そのうち修正版があるパッケージ数、深刻度別の検出件数 |
+| `pull request unit` | 修正PRが有効な場合、更新単位ごとの状態、リポジトリ、パス、PRがあれば番号とURL、理由があればその内容 |
+| `pull request problem` | 修正PRが有効な場合、PRの作成を妨げている問題を示す警告 |
+
+以下は`scan results`と`image results`の出力例です。
+
+```text
+level=INFO msg="scan results" images=2 affected=1 new=19 resolved=0 critical=5 high=91 eosl=0 scan_errors=0
+level=INFO msg="image results" image=docker.io/rancher/k3s:v1.31.5-k3s1 packages=24 fixable=23 critical=5 high=91
+```
+
+`config.yml`を作成せずに起動すると、Dockerが同名の空のディレクトリを作り、KestreLynxは設定ファイルがないと判断して警告（`no config file was found: ...`）を出し、すべての項目を既定値で起動します。
+あとから設定するには、そのディレクトリを削除して`config.yml`を作成し、コンテナを作り直してください。
 
 ### 通知モード {#notify-mode}
 

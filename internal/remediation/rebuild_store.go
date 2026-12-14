@@ -151,6 +151,21 @@ func (f RebuildStoreFile) validate() error {
 		if r.RunID < 0 || (r.RunID == 0 && r.RunURL != "") || (r.RunID > 0 && r.Request != RebuildRequestAccepted) {
 			return fmt.Errorf("rebuild record %s names a run it cannot have", r.ID)
 		}
+		// Only a run that was named is read, and only a request that went out
+		// is followed up.
+		if r.Run != nil && (r.RunID == 0 || !validRunState(r.Run.State)) {
+			return fmt.Errorf("rebuild record %s holds the state of a run it cannot have", r.ID)
+		}
+		if fu := r.FollowUp; fu != nil {
+			if !r.sent() || !validRebuildClosed(fu.Closed) {
+				return fmt.Errorf("rebuild record %s holds a follow-up it cannot have", r.ID)
+			}
+			for _, w := range fu.Workloads {
+				if w.Workload == "" || !validRebuildImages(w.Images) {
+					return fmt.Errorf("rebuild record %s holds an incomplete follow-up of a workload", r.ID)
+				}
+			}
+		}
 	}
 	if f.NextID < 0 {
 		return errors.New("the next rebuild record number is negative")

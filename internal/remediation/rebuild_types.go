@@ -127,9 +127,10 @@ func (f RebuildFinding) key() string {
 	return strings.Join([]string{rt, f.Type, string(f.Class), f.Name, f.Version, f.Path, f.VulnID}, "\x00")
 }
 
-// RebuildWorkload is a workload a request is made for: the images it ran when
-// the request was made and the findings a rebuild is expected to remove from
-// them.
+// RebuildWorkload is a workload a request is made for: the images the cycle
+// that made the request saw it run and the findings a rebuild is expected to
+// remove from them. A finding is followed up in the workloads it is recorded
+// for and in no other workload of the request.
 type RebuildWorkload struct {
 	Workload string `json:"workload"`
 	// Entities are the entity keys of the images the workload ran, sorted;
@@ -172,6 +173,13 @@ type RebuildUnit struct {
 	// RunID and RunURL identify the run, when GitHub named it in its answer.
 	RunID  int64  `json:"run_id,omitempty"`
 	RunURL string `json:"run_url,omitempty"`
+	// Run is what was last read of that run and FollowUp what the last cycle
+	// that followed the request up found of the running images; each nil
+	// while there is nothing of it. Progress is what the follow-up ended with,
+	// for a notification to say; nil while it goes on.
+	Run      *RebuildRun      `json:"run,omitempty"`
+	FollowUp *RebuildFollowUp `json:"follow_up,omitempty"`
+	Progress *RebuildProgress `json:"progress,omitempty"`
 	// PlanCommit is the commit the Dockerfiles were read from.
 	PlanCommit string `json:"plan_commit,omitempty"`
 	// Pairs are the items and bases the unit's request is for.
@@ -218,11 +226,11 @@ const (
 	RebuildRequestRefused RebuildRequestState = "refused"
 )
 
-// RebuildEvent is one step of a request: the intent to send it, and the
-// answer.
+// RebuildEvent is one step of a request: the intent to send it, the answer,
+// a change in how far its run got, and the end of its follow-up.
 type RebuildEvent struct {
 	At      time.Time `json:"at"`
-	Kind    string    `json:"kind"` // intent or result
+	Kind    string    `json:"kind"` // intent, result, run or closed
 	Outcome string    `json:"outcome,omitempty"`
 	Detail  string    `json:"detail,omitempty"`
 }
@@ -260,8 +268,13 @@ type RebuildRecord struct {
 	RunURL string `json:"run_url,omitempty"`
 
 	Workloads []RebuildWorkload `json:"workloads,omitempty"`
-	Events    []RebuildEvent    `json:"events,omitempty"`
-	UpdatedAt time.Time         `json:"updated_at"`
+	// Run is what was last read of the run GitHub named, and FollowUp what the
+	// last cycle that followed the request up found of the images the
+	// workloads run; nil until a later cycle looked.
+	Run       *RebuildRun      `json:"run,omitempty"`
+	FollowUp  *RebuildFollowUp `json:"follow_up,omitempty"`
+	Events    []RebuildEvent   `json:"events,omitempty"`
+	UpdatedAt time.Time        `json:"updated_at"`
 	// Reported is the state of the record that was last delivered in a
 	// notification (see reportState).
 	Reported string `json:"reported,omitempty"`
@@ -277,9 +290,27 @@ func (r RebuildRecord) unitKey() string {
 }
 
 // reportState is what a notification says of the record; a record whose
-// reportState differs from Reported has news.
+// reportState differs from Reported has news. It starts with the state of the
+// request and its reason. How the run ended and what the images showed follow
+// once there is something of them to say; a run that is still going and
+// images that are still to be looked at say nothing.
 func (r RebuildRecord) reportState() string {
-	return strings.Join([]string{string(r.Request), string(r.Reason)}, "|")
+	s := string(r.Request) + "|" + string(r.Reason)
+	run, progress := r.Run.ended(), r.progress().state()
+	if run == "" && progress == "" {
+		return s
+	}
+	return s + "|" + string(run) + "|" + progress
+}
+
+// reportedRequest reads the state of the request and its reason from what was
+// noted of a notification (see reportState).
+func reportedRequest(reported string) (RebuildRequestState, Reason) {
+	parts := strings.SplitN(reported, "|", 3)
+	if len(parts) < 2 {
+		return RebuildRequestState(parts[0]), ""
+	}
+	return RebuildRequestState(parts[0]), Reason(parts[1])
 }
 
 // addEvent appends a step, dropping the oldest ones after the first two when
@@ -324,6 +355,7 @@ func (u *RebuildUnit) fill(r RebuildRecord) {
 	u.RequestedAt = &at
 	u.Request = r.Request
 	u.RunID, u.RunURL = r.RunID, r.RunURL
+	u.Run, u.FollowUp, u.Progress = r.Run, r.FollowUp, r.progress()
 	u.PlanCommit = r.PlanCommit
 	u.Covered = r.Covered
 	u.reported = r.reportState()

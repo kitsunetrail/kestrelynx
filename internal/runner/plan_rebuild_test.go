@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kitsunetrail/kestrelynx/internal/github"
+	"github.com/kitsunetrail/kestrelynx/internal/inventory"
 	"github.com/kitsunetrail/kestrelynx/internal/remediation"
 )
 
@@ -147,6 +148,11 @@ func (g noRequests) DispatchWorkflow(context.Context, string, string, string, ma
 	return github.WorkflowDispatch{}, nil
 }
 
+func (g noRequests) WorkflowRun(context.Context, string, int64) (github.WorkflowRun, error) {
+	g.t.Error("a workflow run was read")
+	return github.WorkflowRun{}, nil
+}
+
 // An earlier request whose state was not delivered yet, of a workflow the
 // plan no longer has an item for, is sent once: it goes out although nothing
 // else changed, is marked delivered with the notification, and its going away
@@ -206,5 +212,69 @@ func TestPlan_RebuildNewsIsDeliveredOnce(t *testing.T) {
 	h.run(t)
 	if h.notif.called {
 		t.Errorf("a second notification went out: %+v", h.notif.msg.Plan.Plan.Rebuilds)
+	}
+}
+
+// The stage is given the cycle's scanned images with the services that run
+// them, so that earlier requests can be followed up in them.
+func TestPlan_RebuildStageGetsTheCyclesImages(t *testing.T) {
+	h := newPlanHarness(osFinding("CVE-1"))
+	stage := &stubRebuildStage{}
+	withStubStage(h, stage)
+	h.run(t)
+
+	if stage.calls != 1 || len(stage.in.Images) != 1 {
+		t.Fatalf("stage calls = %d, images = %d; want one call with one image", stage.calls, len(stage.in.Images))
+	}
+	im := stage.in.Images[0]
+	if im.Scan.Image != "web:1.25.3" || len(im.Scan.Findings) != 1 || im.Scan.Findings[0].VulnID != "CVE-1" {
+		t.Errorf("scan of the image: %+v", im.Scan)
+	}
+	if len(im.Services) != 1 || im.Services[0].WorkloadKey() != "compose/shop/web" {
+		t.Errorf("services of the image: %+v", im.Services)
+	}
+}
+
+// listCounting is a lister that notes how many times the clock was read when
+// it was asked for the containers.
+type listCounting struct {
+	inner ContainerLister
+	calls *int
+	at    *int
+}
+
+func (l listCounting) RunningContainers(ctx context.Context) ([]inventory.Container, error) {
+	*l.at = *l.calls
+	return l.inner.RunningContainers(ctx)
+}
+
+// The stage is told when the cycle set about listing what runs: the last
+// time the runner read before it listed the containers, not the time the
+// stage runs.
+func TestPlan_RebuildStageGetsTheTimeTheContainersWereListed(t *testing.T) {
+	h := newPlanHarness(osFinding("CVE-1"))
+	start := clock()
+	calls, atList := 0, -1
+	h.r.Now = func() time.Time {
+		calls++
+		return start.Add(time.Duration(calls) * time.Minute)
+	}
+	h.r.Lister = listCounting{inner: h.r.Lister, calls: &calls, at: &atList}
+	stage := &stubRebuildStage{}
+	withStubStage(h, stage)
+	h.run(t)
+
+	if stage.calls != 1 || atList < 0 {
+		t.Fatalf("stage calls = %d, listed after %d clock reads", stage.calls, atList)
+	}
+	if atList == 0 {
+		t.Fatal("the clock was not read before the containers were listed")
+	}
+	want := start.Add(time.Duration(atList) * time.Minute)
+	if !stage.in.ObservedAt.Equal(want) {
+		t.Errorf("ObservedAt = %v, want %v (the read right before listing)", stage.in.ObservedAt, want)
+	}
+	if last := start.Add(time.Duration(calls) * time.Minute); !stage.in.ObservedAt.Before(last) {
+		t.Errorf("ObservedAt = %v is not before the last time read, %v", stage.in.ObservedAt, last)
 	}
 }

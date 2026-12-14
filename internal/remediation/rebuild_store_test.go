@@ -2,10 +2,12 @@ package remediation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -399,5 +401,123 @@ func TestImageOrigins_WithoutAPlan(t *testing.T) {
 	}
 	if got := p.ImageOrigins(context.Background(), Plan{}); len(got) != 0 {
 		t.Errorf("%v", got)
+	}
+}
+
+// storeFollowRecord is an accepted request with a run, a read of the run and
+// a follow-up, as the stage leaves it.
+func storeFollowRecord(at time.Time) RebuildRecord {
+	r := rbRecord("rb-1", at, true)
+	r.RunID, r.RunURL = 42, "https://github.com/ex/app/actions/runs/42"
+	f := func(v, n string) RebuildFinding { return RebuildFinding{VulnID: v, Name: n, Version: "1"} }
+	ent := func(c byte) []string { return []string{"config:sha256:" + hex64(c)} }
+	r.Workloads = []RebuildWorkload{
+		{Workload: "compose/p/app", Entities: ent('a'), Findings: []RebuildFinding{f("CVE-A", "libc")}},
+		{Workload: "compose/p/worker", Entities: ent('b'), Findings: []RebuildFinding{f("CVE-B", "zlib")}},
+		{Workload: "compose/p/web", Entities: ent('e'), Findings: []RebuildFinding{f("CVE-C", "curl")}},
+	}
+	r.Run = &RebuildRun{State: RebuildRunSuccess, Conclusion: "success", HeadBranch: "main", HeadSHA: strings.Repeat("a", 40),
+		Path: ".github/workflows/build.yml", Actor: "octo", Attempt: 2, CheckedAt: at.Add(time.Hour)}
+	// The images of the workloads were all looked at and the request closed:
+	// the app was replaced and its finding is gone, the worker still runs its
+	// image, and the web workload was replaced by images that cannot show
+	// whether its finding is gone.
+	closedAt := at.Add(2 * time.Hour)
+	r.FollowUp = &RebuildFollowUp{
+		CheckedAt: closedAt, Closed: RebuildClosedExpired, ClosedAt: &closedAt,
+		Workloads: []RebuildWorkloadCheck{
+			{Workload: "compose/p/app", Images: RebuildImagesReplaced, Entities: ent('c'), Gone: []RebuildFinding{f("CVE-A", "libc")}},
+			{Workload: "compose/p/worker", Images: RebuildImagesSame, Entities: ent('b')},
+			{Workload: "compose/p/web", Images: RebuildImagesReplaced, Entities: ent('f'), Unverified: []RebuildFinding{f("CVE-C", "curl")}},
+		},
+	}
+	return r
+}
+
+// The run and the follow-up of a record are kept as they are, and a record
+// that holds what it cannot have is refused when it is read and when it is
+// saved.
+func TestRebuildStore_RunAndFollowUp(t *testing.T) {
+	at := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	s := RebuildStore{Dir: t.TempDir()}
+	want := storeFollowRecord(at)
+	if err := s.Save(RebuildStoreFile{Records: []RebuildRecord{want}, NextID: 1}); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := s.Load()
+	if err != nil || !found || len(got.Records) != 1 {
+		t.Fatalf("loaded %+v, found %v, err %v", got, found, err)
+	}
+	if !reflect.DeepEqual(got.Records[0].Run, want.Run) || !reflect.DeepEqual(got.Records[0].FollowUp, want.FollowUp) {
+		t.Errorf("run %+v, follow-up %+v\nwant %+v, %+v", got.Records[0].Run, got.Records[0].FollowUp, want.Run, want.FollowUp)
+	}
+
+	// A follow-up is also fine on a request no answer came to, and any state of
+	// a run and any value of images and of closing is.
+	for _, st := range []RebuildRunState{RebuildRunRunning, RebuildRunSuccess, RebuildRunFailure, RebuildRunCancelled, RebuildRunUnknown} {
+		r := storeFollowRecord(at)
+		r.Run.State = st
+		if err := (RebuildStoreFile{Version: 1, Records: []RebuildRecord{r}}).validate(); err != nil {
+			t.Errorf("run state %q: %v", st, err)
+		}
+	}
+	for _, im := range []RebuildImages{RebuildImagesSame, RebuildImagesReplacing, RebuildImagesReplaced, RebuildImagesAbsent, RebuildImagesUnscanned, RebuildImagesUntracked} {
+		r := storeFollowRecord(at)
+		r.FollowUp.Workloads[0].Images = im
+		if err := (RebuildStoreFile{Version: 1, Records: []RebuildRecord{r}}).validate(); err != nil {
+			t.Errorf("images %q: %v", im, err)
+		}
+	}
+	for _, cl := range []RebuildClosed{"", RebuildClosedResolved, RebuildClosedRemaining, RebuildClosedSuperseded, RebuildClosedExpired, RebuildClosedUntracked} {
+		r := storeFollowRecord(at)
+		r.FollowUp.Closed = cl
+		if err := (RebuildStoreFile{Version: 1, Records: []RebuildRecord{r}}).validate(); err != nil {
+			t.Errorf("closed %q: %v", cl, err)
+		}
+	}
+	unknown := storeFollowRecord(at)
+	unknown.Request, unknown.Reason, unknown.RunID, unknown.RunURL, unknown.Run = RebuildRequestUnknown, ReasonRebuildOutcomeUnknown, 0, "", nil
+	if err := (RebuildStoreFile{Version: 1, Records: []RebuildRecord{unknown}}).validate(); err != nil {
+		t.Errorf("a follow-up of a request no answer came to: %v", err)
+	}
+
+	for name, mod := range map[string]func(r *RebuildRecord){
+		"a run without a run ID": func(r *RebuildRecord) { r.RunID, r.RunURL = 0, "" },
+		"an unknown run state":   func(r *RebuildRecord) { r.Run.State = "exploded" },
+		"an empty run state":     func(r *RebuildRecord) { r.Run.State = "" },
+		"a follow-up of a refused request": func(r *RebuildRecord) {
+			r.Request, r.Covered, r.Reason, r.RunID, r.RunURL, r.Run = RebuildRequestRefused, false, ReasonRebuildForbidden, 0, "", nil
+		},
+		"a follow-up of an intent": func(r *RebuildRecord) {
+			r.Request, r.RunID, r.RunURL, r.Run = RebuildRequestIntent, 0, "", nil
+		},
+		"an unknown closed value":           func(r *RebuildRecord) { r.FollowUp.Closed = "abandoned" },
+		"a workload without a name":         func(r *RebuildRecord) { r.FollowUp.Workloads[0].Workload = "" },
+		"a workload with an unknown images": func(r *RebuildRecord) { r.FollowUp.Workloads[0].Images = "mixed" },
+		"a workload without images":         func(r *RebuildRecord) { r.FollowUp.Workloads[0].Images = "" },
+	} {
+		r := storeFollowRecord(at)
+		mod(&r)
+		file := RebuildStoreFile{Version: RebuildStoreVersion, Records: []RebuildRecord{r}, NextID: 1}
+
+		// It is not saved ...
+		store := RebuildStore{Dir: t.TempDir()}
+		if err := store.Save(file); err == nil {
+			t.Errorf("%s: saved", name)
+		}
+		if _, found, _ := store.Load(); found {
+			t.Errorf("%s: a file was written", name)
+		}
+		// ... and it is not read.
+		data, err := json.Marshal(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(store.Dir, "rebuilds.json"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := store.Load(); err == nil {
+			t.Errorf("%s: read", name)
+		}
 	}
 }

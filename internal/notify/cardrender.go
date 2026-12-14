@@ -293,13 +293,22 @@ func (rd renderer) ciClause(c *ciClause) string {
 	wf := codeSpan(c.Workflow)
 	switch c.Status {
 	case remediation.RebuildTriggered:
-		if c.RunURL == "" {
-			return fmt.Sprintf(msg.CardRebuildCIStarted, wf)
+		text := msg.CardRebuildCIStarted
+		switch c.Run {
+		case remediation.RebuildRunSuccess:
+			text = msg.CardRebuildCIRunSuccess
+		case remediation.RebuildRunFailure:
+			text = msg.CardRebuildCIRunFailure
+		case remediation.RebuildRunCancelled:
+			text = msg.CardRebuildCIRunCancelled
 		}
-		// The words that say the workflow started are the link to its run; a
-		// link label holds no code span, so the file name is plain text.
+		if c.RunURL == "" {
+			return fmt.Sprintf(text, wf)
+		}
+		// The words that say what became of the workflow are the link to its
+		// run; a link label holds no code span, so the file name is plain text.
 		name := strings.NewReplacer("\r", " ", "\n", " ").Replace(c.Workflow)
-		return mrkdwnLink(c.RunURL, fmt.Sprintf(msg.CardRebuildCIStarted, name))
+		return mrkdwnLink(c.RunURL, fmt.Sprintf(text, name))
 	case remediation.RebuildUnknown:
 		return fmt.Sprintf(msg.CardRebuildCIUnknown, wf)
 	case remediation.RebuildRefused:

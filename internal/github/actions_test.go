@@ -255,3 +255,208 @@ func TestDispatchWorkflowInvalidInputSendsNothing(t *testing.T) {
 		t.Errorf("edge inputs: err = %v, requests = %d", err, len(got))
 	}
 }
+
+const runPath = repoPath + "/actions/runs/4242"
+
+const fullRunBody = `{"id":4242,"status":"completed","conclusion":"success","event":"workflow_dispatch","head_branch":"main",` +
+	`"head_sha":"0123456789abcdef0123456789abcdef01234567","path":".github/workflows/rebuild.yml","run_attempt":2,"actor":{"login":"octo-user"}}`
+
+func TestWorkflowRunReadsTheRun(t *testing.T) {
+	var got []recorded
+	w := newWriterTest(t, recorder(200, fullRunBody, &got), tok)
+	run, err := w.WorkflowRun(context.Background(), "example/app", 4242)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := WorkflowRun{ID: 4242, Status: "completed", Conclusion: "success", Event: "workflow_dispatch", HeadBranch: "main",
+		HeadSHA: "0123456789abcdef0123456789abcdef01234567", Path: ".github/workflows/rebuild.yml", Actor: "octo-user", Attempt: 2}
+	if run != want {
+		t.Errorf("run = %+v, want %+v", run, want)
+	}
+	if len(got) != 1 {
+		t.Fatalf("requests = %d, want 1", len(got))
+	}
+	checkHeaders(t, got[0], http.MethodGet, runPath)
+}
+
+func TestWorkflowRunOfARunThatHasNotEnded(t *testing.T) {
+	var got []recorded
+	w := newWriterTest(t, recorder(200, `{"id":4242,"status":"in_progress","conclusion":null}`, &got), tok)
+	run, err := w.WorkflowRun(context.Background(), "example/app", 4242)
+	if err != nil || run != (WorkflowRun{ID: 4242, Status: "in_progress"}) {
+		t.Errorf("run = %+v, err = %v", run, err)
+	}
+}
+
+func TestWorkflowRunBadAnswers(t *testing.T) {
+	for name, body := range map[string]string{
+		"another run":       `{"id":7,"status":"completed"}`,
+		"no id":             `{"status":"completed"}`,
+		"not JSON":          `<html>no</html>`,
+		"JSON array":        `[1]`,
+		"empty":             ``,
+		"no status":         `{"id":4242}`,
+		"empty status":      `{"id":4242,"status":""}`,
+		"upper case status": `{"id":4242,"status":"COMPLETED"}`,
+		"status with space": `{"id":4242,"status":"in progress"}`,
+		"status with digit": `{"id":4242,"status":"queued2"}`,
+		"status too long":   `{"id":4242,"status":"` + strings.Repeat("a", 41) + `"}`,
+		"status not text":   `{"id":4242,"status":5}`,
+	} {
+		var got []recorded
+		w := newWriterTest(t, recorder(200, body, &got), tok)
+		_, err := w.WorkflowRun(context.Background(), "example/app", 4242)
+		if !errors.Is(err, ErrBadResponse) {
+			t.Errorf("%s: err = %v, want ErrBadResponse", name, err)
+		}
+		if len(got) != 1 {
+			t.Errorf("%s: requests = %d", name, len(got))
+		}
+	}
+}
+
+func TestWorkflowRunNotFound(t *testing.T) {
+	var got []recorded
+	w := newWriterTest(t, recorder(404, `{"message":"Not Found"}`, &got), tok)
+	_, err := w.WorkflowRun(context.Background(), "example/app", 4242)
+	if !errors.Is(err, ErrNotFound) || len(got) != 1 {
+		t.Errorf("err = %v, requests = %d", err, len(got))
+	}
+}
+
+func TestWorkflowRunInvalidInputSendsNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		repo string
+		id   int64
+	}{
+		"zero id":     {"example/app", 0},
+		"negative id": {"example/app", -4},
+		"bad repo":    {"nope", 4242},
+		"empty repo":  {"", 4242},
+		"path repo":   {"example/../app", 4242},
+	} {
+		var got []recorded
+		w := newWriterTest(t, recorder(200, fullRunBody, &got), tok)
+		_, err := w.WorkflowRun(context.Background(), tc.repo, tc.id)
+		if !errors.Is(err, ErrInvalidInput) || len(got) != 0 {
+			t.Errorf("%s: err = %v, requests = %d", name, err, len(got))
+		}
+	}
+}
+
+func TestWorkflowRunBudgetExhausted(t *testing.T) {
+	var got []recorded
+	w := newWriterTest(t, recorder(200, fullRunBody, &got), Options{Token: tok.Token, Budget: NewBudget(0)})
+	_, err := w.WorkflowRun(context.Background(), "example/app", 4242)
+	if !errors.Is(err, ErrBudgetExhausted) || len(got) != 0 {
+		t.Errorf("err = %v, requests = %d", err, len(got))
+	}
+}
+
+// A field that is not what it should hold is left empty, and the rest of the
+// run is still returned.
+func TestWorkflowRunKeepsWhatIsUsable(t *testing.T) {
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	run := func(field, value string) string {
+		m := map[string]string{
+			"conclusion": `"success"`, "event": `"push"`, "head_branch": `"main"`, "head_sha": `"` + sha + `"`,
+			"path": `".github/workflows/a.yml"`, "login": `"octo"`,
+		}
+		m[field] = value
+		return `{"id":4242,"status":"completed","conclusion":` + m["conclusion"] + `,"event":` + m["event"] +
+			`,"head_branch":` + m["head_branch"] + `,"head_sha":` + m["head_sha"] + `,"path":` + m["path"] +
+			`,"run_attempt":1,"actor":{"login":` + m["login"] + `}}`
+	}
+	good := WorkflowRun{ID: 4242, Status: "completed", Conclusion: "success", Event: "push", HeadBranch: "main", HeadSHA: sha,
+		Path: ".github/workflows/a.yml", Actor: "octo", Attempt: 1}
+	for name, tc := range map[string]struct {
+		field, value string
+		clear        func(r *WorkflowRun)
+	}{
+		"conclusion upper case": {"conclusion", `"Success"`, func(r *WorkflowRun) { r.Conclusion = "" }},
+		"conclusion with space": {"conclusion", `"timed out"`, func(r *WorkflowRun) { r.Conclusion = "" }},
+		"conclusion with dash":  {"conclusion", `"timed-out"`, func(r *WorkflowRun) { r.Conclusion = "" }},
+		"conclusion null":       {"conclusion", `null`, func(r *WorkflowRun) { r.Conclusion = "" }},
+		"event upper case":      {"event", `"Push"`, func(r *WorkflowRun) { r.Event = "" }},
+		"event with a dot":      {"event", `"a.b"`, func(r *WorkflowRun) { r.Event = "" }},
+		"short sha":             {"head_sha", `"0123abc"`, func(r *WorkflowRun) { r.HeadSHA = "" }},
+		"upper case sha":        {"head_sha", `"` + strings.ToUpper(sha) + `"`, func(r *WorkflowRun) { r.HeadSHA = "" }},
+		"sha not hex":           {"head_sha", `"` + strings.Repeat("g", 40) + `"`, func(r *WorkflowRun) { r.HeadSHA = "" }},
+		"branch with ..":        {"head_branch", `"a..b"`, func(r *WorkflowRun) { r.HeadBranch = "" }},
+		"branch with space":     {"head_branch", `"a b"`, func(r *WorkflowRun) { r.HeadBranch = "" }},
+		"empty branch":          {"head_branch", `""`, func(r *WorkflowRun) { r.HeadBranch = "" }},
+		"path with a newline":   {"path", `"a\nb.yml"`, func(r *WorkflowRun) { r.Path = "" }},
+		"path with a NUL":       {"path", `"a\u0000b.yml"`, func(r *WorkflowRun) { r.Path = "" }},
+		"path over 512 bytes":   {"path", `"` + strings.Repeat("a", 513) + `"`, func(r *WorkflowRun) { r.Path = "" }},
+		"actor with a space":    {"login", `"octo cat"`, func(r *WorkflowRun) { r.Actor = "" }},
+		"actor with a slash":    {"login", `"octo/cat"`, func(r *WorkflowRun) { r.Actor = "" }},
+		"empty actor":           {"login", `""`, func(r *WorkflowRun) { r.Actor = "" }},
+	} {
+		var got []recorded
+		w := newWriterTest(t, recorder(200, run(tc.field, tc.value), &got), tok)
+		r, err := w.WorkflowRun(context.Background(), "example/app", 4242)
+		want := good
+		tc.clear(&want)
+		if err != nil || r != want {
+			t.Errorf("%s: run = %+v, err = %v, want %+v", name, r, err, want)
+		}
+	}
+
+	// The limits themselves are kept, and so is the actor of an app.
+	var got []recorded
+	body := run("path", `"`+strings.Repeat("a", 512)+`"`)
+	w := newWriterTest(t, recorder(200, body, &got), tok)
+	if r, err := w.WorkflowRun(context.Background(), "example/app", 4242); err != nil || len(r.Path) != 512 {
+		t.Errorf("path of 512 bytes: run = %+v, err = %v", r, err)
+	}
+	w = newWriterTest(t, recorder(200, run("login", `"github-actions[bot]"`), &got), tok)
+	if r, err := w.WorkflowRun(context.Background(), "example/app", 4242); err != nil || r.Actor != "github-actions[bot]" {
+		t.Errorf("app actor: run = %+v, err = %v", r, err)
+	}
+}
+
+// A run that was never run again, or a number that is not one, leaves the
+// attempt empty.
+func TestWorkflowRunAttempt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want int
+	}{
+		"absent":   {`{"id":4242,"status":"queued"}`, 0},
+		"negative": {`{"id":4242,"status":"queued","run_attempt":-1}`, 0},
+		"third":    {`{"id":4242,"status":"queued","run_attempt":3}`, 3},
+	} {
+		var got []recorded
+		w := newWriterTest(t, recorder(200, tc.body, &got), tok)
+		r, err := w.WorkflowRun(context.Background(), "example/app", 4242)
+		if err != nil || r.Attempt != tc.want {
+			t.Errorf("%s: run = %+v, err = %v", name, r, err)
+		}
+	}
+}
+
+func TestWorkflowRunErrorsDoNotHoldTheToken(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+	}{
+		"not found":        {404, `{"message":"Not Found ` + token + `"}`},
+		"server error":     {500, `{"message":"boom ` + token + `"}`},
+		"forbidden":        {403, `{"message":"no ` + token + `"}`},
+		"unauthorized":     {401, `{"message":"` + token + `"}`},
+		"other run":        {200, `{"id":1,"status":"completed","note":"` + token + `"}`},
+		"not JSON":         {200, `nope ` + token},
+		"status with echo": {200, `{"id":4242,"status":"` + token + `"}`},
+	} {
+		var got []recorded
+		w := newWriterTest(t, recorder(tc.status, tc.body, &got), tok)
+		_, err := w.WorkflowRun(context.Background(), "example/app", 4242)
+		if err == nil {
+			t.Errorf("%s: no error", name)
+			continue
+		}
+		if strings.Contains(err.Error(), token) {
+			t.Errorf("%s: the error text holds the token", name)
+		}
+	}
+}

@@ -171,6 +171,10 @@ func Fingerprint(p Plan) string {
 		Status RebuildStatus `json:"status"`
 		Reason Reason        `json:"reason,omitempty"`
 		RunID  int64         `json:"run_id,omitempty"`
+		// Run is how the run ended and Progress what the follow-up of the
+		// request has to say; both empty until there is something of them.
+		Run      RebuildRunState `json:"run,omitempty"`
+		Progress string          `json:"progress,omitempty"`
 	}
 	out := struct {
 		Counts       map[Category]int `json:"counts"`
@@ -186,7 +190,8 @@ func Fingerprint(p Plan) string {
 		RBProblems   []Reason         `json:"rebuild_problems,omitempty"`
 	}{Counts: map[Category]int{}, PREnabled: p.PullRequestsEnabled}
 	for _, u := range rebuilds {
-		out.Rebuilds = append(out.Rebuilds, rbUnit{Key: u.Key, Items: sortedCopy(u.Items), Commit: u.PlanCommit, Status: u.Status, Reason: u.Reason, RunID: u.RunID})
+		out.Rebuilds = append(out.Rebuilds, rbUnit{Key: u.Key, Items: sortedCopy(u.Items), Commit: u.PlanCommit, Status: u.Status, Reason: u.Reason, RunID: u.RunID,
+			Run: u.Run.ended(), Progress: u.Progress.state()})
 	}
 	sort.SliceStable(out.Rebuilds, func(i, j int) bool {
 		a, b := out.Rebuilds[i], out.Rebuilds[j]

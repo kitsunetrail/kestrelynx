@@ -24,8 +24,16 @@ type rbGitHub struct {
 	errFor      map[string]error // by workflow file
 	onDispatch  func()
 
+	// runs and runErr script what WorkflowRun answers, by run ID; a run
+	// without either is one that has not ended. onRun is called before each
+	// read and may fail it.
+	runs   map[int64]github.WorkflowRun
+	runErr map[int64]error
+	onRun  func(id int64) error
+
 	dispatched []string
 	refs       int
+	runReads   []int64 // the run IDs read, in order
 }
 
 func (g *rbGitHub) Ref(_ context.Context, repo, branch string) (string, bool, error) {
@@ -48,6 +56,22 @@ func (g *rbGitHub) DispatchWorkflow(_ context.Context, repo, workflow, ref strin
 	return g.dispatchRes, g.dispatchErr
 }
 
+func (g *rbGitHub) WorkflowRun(_ context.Context, _ string, id int64) (github.WorkflowRun, error) {
+	g.runReads = append(g.runReads, id)
+	if g.onRun != nil {
+		if err := g.onRun(id); err != nil {
+			return github.WorkflowRun{}, err
+		}
+	}
+	if err, ok := g.runErr[id]; ok {
+		return github.WorkflowRun{}, err
+	}
+	if run, ok := g.runs[id]; ok {
+		return run, nil
+	}
+	return github.WorkflowRun{ID: id, Status: "in_progress"}, nil
+}
+
 // rbFixture runs the stage over records kept in a directory, at a clock the
 // test moves.
 type rbFixture struct {
@@ -57,6 +81,10 @@ type rbFixture struct {
 	dir   RebuildStore
 	now   time.Time
 	ms    []RebuildMapping
+	// images are the cycle's running images the stage is given.
+	images []ImageInput
+	// observed is when the cycle listed what runs; zero leaves it to the stage.
+	observed time.Time
 }
 
 func newRBFixture(t *testing.T) *rbFixture {
@@ -75,7 +103,7 @@ func (f *rbFixture) runCtx(ctx context.Context, plan Plan, origins map[string]Im
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return s.Run(ctx, RebuildStageInput{Plan: plan, Origins: origins})
+	return s.Run(ctx, RebuildStageInput{Plan: plan, Origins: origins, Images: f.images, ObservedAt: f.observed})
 }
 
 // run runs the stage over the standard plan.

@@ -249,6 +249,8 @@ type ciClause struct {
 	Status   remediation.RebuildStatus
 	Reason   remediation.Reason
 	RunURL   string
+	// Run is how the run the request started ended, "" while it has not.
+	Run remediation.RebuildRunState
 }
 
 // actionKey identifies one fixed finding of a package version in one running

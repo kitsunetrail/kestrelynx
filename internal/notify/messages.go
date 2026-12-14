@@ -407,9 +407,13 @@ type messages struct {
 	// The clauses of the action line about the CI start of a rebuild; %s is
 	// the workflow file name and the last one of a refusal the reason.
 	CardRebuildCIStarted string
-	CardRebuildCIUnknown string
-	CardRebuildCIRefused string
-	CardRebuildCISkipped string
+	// How the run the request started ended.
+	CardRebuildCIRunSuccess   string
+	CardRebuildCIRunFailure   string
+	CardRebuildCIRunCancelled string
+	CardRebuildCIUnknown      string
+	CardRebuildCIRefused      string
+	CardRebuildCISkipped      string
 	// The action lines about the dependency files that install a language
 	// package. In the pull request lines %[1]s names the pull request and
 	// %[2]s the version it updates the package to; %[3]s of
@@ -640,9 +644,31 @@ type messages struct {
 
 	// The CI start of a rebuild in the fix plan: the value of the rebuild line,
 	// where %[1]s is the workflow file name and %[2]s a link to the run or a reason.
-	PlanRebuildCIStarted    string
-	PlanRebuildCIStartedRun string
-	PlanRebuildCIRunLink    string
+	PlanRebuildCIStarted string
+	// PlanRebuildCIWithRun puts the link to the run (%[2]s) after what is said
+	// of the workflow (%[1]s).
+	PlanRebuildCIWithRun string
+	PlanRebuildCIRunLink string
+	// How the run a request started ended; %[1]s is the workflow file name.
+	PlanRebuildCIRunSuccess   string
+	PlanRebuildCIRunFailure   string
+	PlanRebuildCIRunCancelled string
+	PlanRebuildCIRunUnknown   string
+	// What looking at the running images after the request ended with. The
+	// texts say what the check found, and nothing of when the images changed:
+	// that may have been before the request went out.
+	// PlanRebuildCIThen joins it (%[2]s) to what is said of the workflow
+	// (%[1]s). The counts are findings: gone, and remaining where there are
+	// two; the last argument of those texts is when the check of the images began.
+	// The counts are of the whole request, which may be for several images, and
+	// the text is shown under each of them: it says so, and that a finding was
+	// looked for in the images it was expected to leave, not in every image.
+	// The number of PlanRebuildCIExpired is the days a request is followed up.
+	PlanRebuildCIThen       string
+	PlanRebuildCINotSeenYet string
+	PlanRebuildCIResolved   string
+	PlanRebuildCIRemaining  string
+	PlanRebuildCIExpired    string
 	PlanRebuildCIUnknown    string
 	PlanRebuildCIRefused    string
 	PlanRebuildCISkipped    string
@@ -997,21 +1023,24 @@ var enMessages = messages{
 	CardCheckFailed:        "a newer %s could not be checked",
 	CardCheckLater:         "a newer %s will be checked in a later run",
 
-	CardBaseDecision:         "updating the base image needs a decision",
-	CardBaseContentUnchanged: "the tag's content has not changed since the image was built",
-	CardRebuildResolved:      "a rebuild is expected to resolve it",
-	CardRebuildFixedInBase:   "fixed in the current base image %[1]s %[2]s",
-	CardRebuildPartial:       "a rebuild is expected to resolve part of it",
-	CardRebuildComparedBase:  "compared with the current base image %[1]s %[2]s",
-	CardRebuildStillPresent:  "still present in its current content",
-	CardRebuildUnknown:       "whether a rebuild resolves it could not be confirmed",
-	CardRebuildNotInBase:     "the current base image has no package at the same location",
-	CardRebuildUpgrade:       "a rebuild without the build cache is expected to resolve it",
-	CardRebuildUpgradeBy:     "the Dockerfile runs %s",
-	CardRebuildCIStarted:     "started %s in CI",
-	CardRebuildCIUnknown:     "whether %s started in CI is not known",
-	CardRebuildCIRefused:     "could not start %s in CI: %s",
-	CardRebuildCISkipped:     "did not start %s in CI: %s",
+	CardBaseDecision:          "updating the base image needs a decision",
+	CardBaseContentUnchanged:  "the tag's content has not changed since the image was built",
+	CardRebuildResolved:       "a rebuild is expected to resolve it",
+	CardRebuildFixedInBase:    "fixed in the current base image %[1]s %[2]s",
+	CardRebuildPartial:        "a rebuild is expected to resolve part of it",
+	CardRebuildComparedBase:   "compared with the current base image %[1]s %[2]s",
+	CardRebuildStillPresent:   "still present in its current content",
+	CardRebuildUnknown:        "whether a rebuild resolves it could not be confirmed",
+	CardRebuildNotInBase:      "the current base image has no package at the same location",
+	CardRebuildUpgrade:        "a rebuild without the build cache is expected to resolve it",
+	CardRebuildUpgradeBy:      "the Dockerfile runs %s",
+	CardRebuildCIStarted:      "started %s in CI",
+	CardRebuildCIRunSuccess:   "the run of %s in CI succeeded",
+	CardRebuildCIRunFailure:   "the run of %s in CI failed",
+	CardRebuildCIRunCancelled: "the run of %s in CI was cancelled",
+	CardRebuildCIUnknown:      "whether %s started in CI is not known",
+	CardRebuildCIRefused:      "could not start %s in CI: %s",
+	CardRebuildCISkipped:      "did not start %s in CI: %s",
 
 	CardLangPR:               "updated to %[2]s in Pull Request %[1]s",
 	CardLangPRMerged:         "updated to %[2]s in Pull Request %[1]s; merged, but not yet in the running image",
@@ -1220,8 +1249,17 @@ var enMessages = messages{
 	PlanRebuildUnchecked:         " (which findings disappear could not be confirmed)",
 	PlanRebuildPartial:           " (some findings could not be confirmed)",
 	PlanRebuildCIStarted:         "started `%[1]s` in CI",
-	PlanRebuildCIStartedRun:      "started `%[1]s` in CI (%[2]s)",
+	PlanRebuildCIWithRun:         "%[1]s (%[2]s)",
 	PlanRebuildCIRunLink:         "view run",
+	PlanRebuildCIRunSuccess:      "the run of `%[1]s` in CI succeeded",
+	PlanRebuildCIRunFailure:      "the run of `%[1]s` in CI failed",
+	PlanRebuildCIRunCancelled:    "the run of `%[1]s` in CI was cancelled",
+	PlanRebuildCIRunUnknown:      "how the run of `%[1]s` in CI ended could not be read",
+	PlanRebuildCIThen:            "%[1]s; %[2]s",
+	PlanRebuildCINotSeenYet:      "whether the findings are gone from the image is not confirmed yet",
+	PlanRebuildCIResolved:        "across all the images this request covers, with each finding looked for in the running images it was expected to leave: %[1]d gone, none remaining (checked %[2]s)",
+	PlanRebuildCIRemaining:       "across all the images this request covers, with each finding looked for in the running images it was expected to leave: %[1]d gone, %[2]d remaining (checked %[3]s)",
+	PlanRebuildCIExpired:         "checking ended %[1]d days after the request",
 	PlanRebuildCIUnknown:         "whether `%[1]s` started in CI is not known (check the workflow's runs on GitHub; it is not started again automatically)",
 	PlanRebuildCIRefused:         "could not start `%[1]s` in CI: %[2]s (it is tried again next time)",
 	PlanRebuildCISkipped:         "did not start `%[1]s` in CI: %[2]s (it is decided again next time)",
@@ -1571,21 +1609,24 @@ var jaMessages = messages{
 	CardCheckFailed:        "%sの新しい版を確認できなかった",
 	CardCheckLater:         "%sの新しい版は次回以降に確認",
 
-	CardBaseDecision:         "元イメージの更新は要判断",
-	CardBaseContentUnchanged: "タグの内容は作成時から変わっていない",
-	CardRebuildResolved:      "再ビルドで解消する見込み",
-	CardRebuildFixedInBase:   "現在の元イメージ %[1]s %[2]s では修正済み",
-	CardRebuildPartial:       "再ビルドで一部解消する見込み",
-	CardRebuildComparedBase:  "現在の元イメージ %[1]s %[2]s との比較",
-	CardRebuildStillPresent:  "現在の内容にも残る",
-	CardRebuildUnknown:       "再ビルドで解消するか確認できない",
-	CardRebuildNotInBase:     "現在の元イメージに同じ場所のパッケージがない",
-	CardRebuildUpgrade:       "キャッシュを使わない再ビルドで解消する見込み",
-	CardRebuildUpgradeBy:     "Dockerfile に %s あり",
-	CardRebuildCIStarted:     "CI の %s を起動済み",
-	CardRebuildCIUnknown:     "CI の %s を起動できたか分からない",
-	CardRebuildCIRefused:     "CI の %s を起動できなかった: %s",
-	CardRebuildCISkipped:     "CI の %s の起動を見送った: %s",
+	CardBaseDecision:          "元イメージの更新は要判断",
+	CardBaseContentUnchanged:  "タグの内容は作成時から変わっていない",
+	CardRebuildResolved:       "再ビルドで解消する見込み",
+	CardRebuildFixedInBase:    "現在の元イメージ %[1]s %[2]s では修正済み",
+	CardRebuildPartial:        "再ビルドで一部解消する見込み",
+	CardRebuildComparedBase:   "現在の元イメージ %[1]s %[2]s との比較",
+	CardRebuildStillPresent:   "現在の内容にも残る",
+	CardRebuildUnknown:        "再ビルドで解消するか確認できない",
+	CardRebuildNotInBase:      "現在の元イメージに同じ場所のパッケージがない",
+	CardRebuildUpgrade:        "キャッシュを使わない再ビルドで解消する見込み",
+	CardRebuildUpgradeBy:      "Dockerfile に %s あり",
+	CardRebuildCIStarted:      "CI の %s を起動済み",
+	CardRebuildCIRunSuccess:   "CI の %s の実行は成功",
+	CardRebuildCIRunFailure:   "CI の %s の実行は失敗",
+	CardRebuildCIRunCancelled: "CI の %s の実行は取り消された",
+	CardRebuildCIUnknown:      "CI の %s を起動できたか分からない",
+	CardRebuildCIRefused:      "CI の %s を起動できなかった: %s",
+	CardRebuildCISkipped:      "CI の %s の起動を見送った: %s",
 
 	CardLangPR:               "Pull Request %[1]s で %[2]s に更新",
 	CardLangPRMerged:         "Pull Request %[1]s で %[2]s に更新、マージ済み、稼働中のイメージには未反映",
@@ -1794,8 +1835,17 @@ var jaMessages = messages{
 	PlanRebuildUnchecked:         "(消える所見は確認できなかった)",
 	PlanRebuildPartial:           "(一部の所見は確認できなかった)",
 	PlanRebuildCIStarted:         "CI の `%[1]s` を起動済み",
-	PlanRebuildCIStartedRun:      "CI の `%[1]s` を起動済み（%[2]s）",
+	PlanRebuildCIWithRun:         "%[1]s（%[2]s）",
 	PlanRebuildCIRunLink:         "実行を見る",
+	PlanRebuildCIRunSuccess:      "CI の `%[1]s` の実行は成功",
+	PlanRebuildCIRunFailure:      "CI の `%[1]s` の実行は失敗",
+	PlanRebuildCIRunCancelled:    "CI の `%[1]s` の実行は取り消された",
+	PlanRebuildCIRunUnknown:      "CI の `%[1]s` の実行の結果を確認できなかった",
+	PlanRebuildCIThen:            "%[1]s。%[2]s",
+	PlanRebuildCINotSeenYet:      "イメージで所見が消えたかはまだ確認できていない",
+	PlanRebuildCIResolved:        "この起動の要求に含まれる全イメージで、対象の所見 %[1]d 件はどれも、それぞれの稼働中のイメージになかった（%[2]s の確認）",
+	PlanRebuildCIRemaining:       "この起動の要求に含まれる全イメージで、対象の所見をそれぞれの稼働中のイメージで調べたところ、%[1]d 件はなく、%[2]d 件が残っていた（%[3]s の確認）",
+	PlanRebuildCIExpired:         "起動の要求から %[1]d 日たったので確認を終了",
 	PlanRebuildCIUnknown:         "CI の `%[1]s` を起動できたか分からない（GitHub の Actions で実行を確かめる。自動では起動し直さない）",
 	PlanRebuildCIRefused:         "CI の `%[1]s` を起動できなかった: %[2]s（次回もう一度試す）",
 	PlanRebuildCISkipped:         "CI の `%[1]s` の起動を見送った: %[2]s（次回あらためて判断する）",

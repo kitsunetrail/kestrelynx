@@ -376,7 +376,7 @@ func (r Runner) finishPlan(info *notify.PlanInfo, planFingerprint string) planOu
 // buildPlan runs the planner over this cycle's scans and stores the result.
 // Nothing here fails the cycle: a planner or store failure shows up in the
 // outcome only.
-func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Report, containers []inventory.Container, bindings []remediation.DeployBinding, scans []scanner.ImageScan, targets []scanner.ScanTarget, view *analyze.RuntimeView) planOutcome {
+func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Report, containers []inventory.Container, bindings []remediation.DeployBinding, scans []scanner.ImageScan, targets []scanner.ScanTarget, view *analyze.RuntimeView, listedAt time.Time) planOutcome {
 	log := r.log()
 	if !cyc.ok {
 		return r.planUnavailable(notify.PlanDatabasesNotPrepared)
@@ -515,7 +515,7 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 	// are handled, and before the plan is compared with the last one
 	// delivered.
 	if pc.Rebuilds != nil {
-		r.runRebuilds(cycleCtx, pc.Rebuilds, planner, &plan, !info.NotSaved)
+		r.runRebuilds(cycleCtx, pc.Rebuilds, planner, &plan, inputs, listedAt, !info.NotSaved)
 	}
 
 	out := r.finishPlan(info, remediation.Fingerprint(plan))
@@ -538,7 +538,7 @@ func (r Runner) buildPlan(ctx context.Context, cyc planCycle, report analyze.Rep
 // runRebuilds runs the rebuild stage on the saved plan and attaches its
 // result to it, within the stage's own time. A plan that could not be saved
 // is not acted on: no workflow is started.
-func (r Runner) runRebuilds(ctx context.Context, cfg *RebuildConfig, planner *remediation.Planner, plan *remediation.Plan, saved bool) {
+func (r Runner) runRebuilds(ctx context.Context, cfg *RebuildConfig, planner *remediation.Planner, plan *remediation.Plan, inputs []remediation.ImageInput, listedAt time.Time, saved bool) {
 	log := r.log()
 	if !saved {
 		plan.RebuildProblems = []remediation.RebuildProblem{{
@@ -562,7 +562,7 @@ func (r Runner) runRebuilds(ctx context.Context, cfg *RebuildConfig, planner *re
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	res := stage.Run(ctx, remediation.RebuildStageInput{Plan: *plan, Origins: planner.ImageOrigins(ctx, *plan)})
+	res := stage.Run(ctx, remediation.RebuildStageInput{Plan: *plan, Origins: planner.ImageOrigins(ctx, *plan), Images: inputs, ObservedAt: listedAt})
 	res.Attach(plan)
 	counts := map[remediation.RebuildStatus]int{}
 	for _, u := range res.Units {

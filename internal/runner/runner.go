@@ -234,6 +234,10 @@ func (r Runner) RunOnce(ctx context.Context) error {
 	if r.Release != nil {
 		newRelease = r.Release.Check(ctx)
 	}
+	// The time is taken before what runs is listed: what the cycle finds of
+	// the running images is then never older than it, however long the
+	// listing, the scans and the plan take.
+	listedAt := r.now()
 	containers, bindings, err := r.listContainers(ctx)
 	if err != nil {
 		return fmt.Errorf("list running containers: %w", err)
@@ -292,7 +296,7 @@ func (r Runner) RunOnce(ctx context.Context) error {
 	}
 	var plan planOutcome
 	if r.Plan != nil {
-		plan = r.buildPlan(ctx, cyc, report, containers, bindings, scans, targets, view)
+		plan = r.buildPlan(ctx, cyc, report, containers, bindings, scans, targets, view, listedAt)
 	}
 	if r.Store == nil {
 		return r.sendFull(ctx, report, plan)

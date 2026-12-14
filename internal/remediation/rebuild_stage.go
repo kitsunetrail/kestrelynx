@@ -20,6 +20,7 @@ const maxRebuildsPerCycle = 5
 type RebuildGitHub interface {
 	Ref(ctx context.Context, repo, branch string) (sha string, found bool, err error)
 	DispatchWorkflow(ctx context.Context, repo, workflow, ref string, inputs map[string]string) (github.WorkflowDispatch, error)
+	WorkflowRun(ctx context.Context, repo string, id int64) (github.WorkflowRun, error)
 }
 
 var _ RebuildGitHub = (*github.Writer)(nil)
@@ -57,6 +58,13 @@ type RebuildStageInput struct {
 	Plan Plan
 	// Origins say where each running image was built (Planner.ImageOrigins).
 	Origins map[string]ImageOrigin
+	// Images are the cycle's scanned running images, the ones the plan was
+	// made from. The earlier requests are followed up in them.
+	Images []ImageInput
+	// ObservedAt is when the cycle set about listing what runs. What the
+	// follow-up finds of the running images is how they were seen from then
+	// on, and never older. The zero value stands for the time of the stage.
+	ObservedAt time.Time
 }
 
 // RebuildStageResult is what the stage did.
@@ -70,11 +78,11 @@ func (r RebuildStageResult) Attach(p *Plan) {
 	p.Rebuilds, p.RebuildProblems = r.Units, r.Problems
 }
 
-// Run requests a rebuild of every unit of the plan that no earlier request
-// stands for, within the deadline of ctx. A request is recorded before it is
-// sent and sent once. A request no answer came to is not made again: whether
-// it started the workflow is not found out here, and it stands for what it
-// was made for as one that did.
+// Run follows up the earlier requests and then requests a rebuild of every
+// unit of the plan that no earlier request stands for, within the deadline of
+// ctx. A request is recorded before it is sent and sent once. A request no
+// answer came to is not made again: whether it started the workflow is not
+// found out here, and it stands for what it was made for as one that did.
 func (s *RebuildStage) Run(ctx context.Context, in RebuildStageInput) RebuildStageResult {
 	cands := rebuildCandidates(in.Plan, in.Origins, s.cfg.Mappings)
 	blocked := func(detail string) RebuildStageResult {
@@ -99,6 +107,7 @@ func (s *RebuildStage) Run(ctx context.Context, in RebuildStageInput) RebuildSta
 	}
 	r := &rebuildRun{s: s, ctx: ctx, f: f, savedCursor: f.Cursor}
 	r.recover()
+	r.follow(in)
 	units := r.decide(cands)
 	units = append(units, r.news(units)...)
 	return RebuildStageResult{Units: units, Problems: r.problems}
@@ -156,14 +165,14 @@ func (r *rebuildRun) recover() {
 		if rec.Request != RebuildRequestIntent {
 			continue
 		}
-		state, reason, _ := strings.Cut(rec.Reported, "|")
-		switch RebuildRequestState(state) {
+		state, reason := reportedRequest(rec.Reported)
+		switch state {
 		case RebuildRequestAccepted:
 			rec.Request = RebuildRequestAccepted
 			rec.Detail = "the answer was not recorded; the notification of the request said GitHub accepted it"
 		case RebuildRequestRefused:
 			rec.Request, rec.Covered = RebuildRequestRefused, false
-			rec.Reason = Reason(reason)
+			rec.Reason = reason
 			rec.Detail = "the answer was not recorded; the notification of the request said GitHub refused it"
 		default:
 			rec.Request = RebuildRequestUnknown

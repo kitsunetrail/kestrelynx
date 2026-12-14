@@ -148,3 +148,113 @@ func (w *Writer) DispatchWorkflow(ctx context.Context, repo, workflow, ref strin
 	}
 	return d, nil
 }
+
+// WorkflowRun is a run of a workflow as GitHub reports it. A field GitHub
+// left out, or filled with something that is not what the field holds, is
+// empty.
+type WorkflowRun struct {
+	ID int64
+	// Status is how far the run got (queued, in_progress, completed, ...) and
+	// Conclusion how a completed run ended (success, failure, cancelled, ...).
+	Status     string
+	Conclusion string
+	// Event is what started the run, HeadBranch and HeadSHA what it ran on,
+	// Path the workflow file and Actor the login of the account that started
+	// it.
+	Event      string
+	HeadBranch string
+	HeadSHA    string
+	Path       string
+	Actor      string
+	// Attempt counts the times the run was run; a run that is run again keeps
+	// its ID.
+	Attempt int
+}
+
+const (
+	maxRunWordBytes = 40
+	maxRunPathBytes = 512
+	maxActorBytes   = 100
+)
+
+// runWord keeps a status or conclusion as GitHub writes them: lower-case
+// letters and underscores.
+func runWord(s string) string {
+	if s == "" || len(s) > maxRunWordBytes {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		if b := s[i]; !(b >= 'a' && b <= 'z' || b == '_') {
+			return ""
+		}
+	}
+	return s
+}
+
+// runActor keeps a login: the characters of an account name, and the brackets
+// of an app's ("github-actions[bot]").
+func runActor(s string) string {
+	if s == "" || len(s) > maxActorBytes {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' || b == '[' || b == ']') {
+			return ""
+		}
+	}
+	return s
+}
+
+// WorkflowRun reads the run with the given ID of repo (owner/name). It sends
+// one request. A run GitHub does not have, or does not show to the token, is
+// ErrNotFound.
+func (w *Writer) WorkflowRun(ctx context.Context, repo string, id int64) (WorkflowRun, error) {
+	rp, err := ParseRepo(repo)
+	if err != nil {
+		return WorkflowRun{}, err
+	}
+	if id <= 0 {
+		return WorkflowRun{}, fmt.Errorf("%w: workflow run %d", ErrInvalidInput, id)
+	}
+	r, err := w.get(ctx, w.c.repoURL(rp, "/actions/runs/"+strconv.FormatInt(id, 10)), acceptJSON, w.c.opts.MaxListBytes)
+	if err != nil {
+		return WorkflowRun{}, err
+	}
+	var raw struct {
+		ID         int64  `json:"id"`
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+		Event      string `json:"event"`
+		HeadBranch string `json:"head_branch"`
+		HeadSHA    string `json:"head_sha"`
+		Path       string `json:"path"`
+		Attempt    int    `json:"run_attempt"`
+		Actor      struct {
+			Login string `json:"login"`
+		} `json:"actor"`
+	}
+	if err := json.Unmarshal(r.body, &raw); err != nil {
+		return WorkflowRun{}, fmt.Errorf("%w: workflow run response is not a JSON object", ErrBadResponse)
+	}
+	if raw.ID != id {
+		return WorkflowRun{}, fmt.Errorf("%w: workflow run response does not match the request", ErrBadResponse)
+	}
+	run := WorkflowRun{ID: raw.ID, Status: runWord(raw.Status), Conclusion: runWord(raw.Conclusion), Event: runWord(raw.Event), Actor: runActor(raw.Actor.Login)}
+	if run.Status == "" {
+		return WorkflowRun{}, fmt.Errorf("%w: workflow run response holds no status", ErrBadResponse)
+	}
+	if ValidBranch(raw.HeadBranch) {
+		run.HeadBranch = raw.HeadBranch
+	}
+	if validSHA(raw.HeadSHA) {
+		run.HeadSHA = raw.HeadSHA
+	}
+	if len(raw.Path) <= maxRunPathBytes && utf8.ValidString(raw.Path) && !hasControl(raw.Path) {
+		run.Path = raw.Path
+	}
+	if raw.Attempt > 0 {
+		run.Attempt = raw.Attempt
+	}
+	return run, nil
+}

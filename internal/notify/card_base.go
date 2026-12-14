@@ -449,7 +449,7 @@ func (x *cardActionIndex) rebuildCI(it *remediation.DockerfileItem, e *remediati
 			}
 			for _, f := range w.Findings {
 				if f.Name == g.Package && f.Version == g.InstalledVer && slices.Contains(vulns, f.VulnID) {
-					return &ciClause{Workflow: u.Workflow, Status: u.Status, Reason: u.Reason, RunURL: u.RunURL}
+					return &ciClause{Workflow: u.Workflow, Status: u.Status, Reason: u.Reason, RunURL: u.RunURL, Run: rebuildRunEnded(u)}
 				}
 			}
 		}

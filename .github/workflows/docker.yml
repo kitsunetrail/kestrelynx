@@ -78,6 +78,26 @@ jobs:
         env:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: index
 
+      # Nothing is pushed until the image has been checked for secrets
+      # (tokens, keys): it is built into a file first, with the labels and the
+      # build arguments of the push below, and the script has Trivy read every
+      # layer, the configuration and the attestations of both platforms.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: |
+            KESTRELYNX_VERSION=${{ github.sha }}
+            KESTRELYNX_RELEASE=${{ steps.describe.outputs.release }}
+          cache-from: type=gha
+      - run: scripts/scan_image_secrets.py --platforms linux/amd64,linux/arm64 "$RUNNER_TEMP/image.tar"
+
+      # The same build again, now pushed: the same commit, context and build
+      # arguments, reusing the layers of the build above where the builder
+      # still holds them.
       - uses: docker/build-push-action@v7
         with:
           context: .

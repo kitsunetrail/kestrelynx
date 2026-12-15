@@ -432,7 +432,7 @@ var planReasonTexts = map[string]struct{ en, ja string }{
 	// Starting a workflow of the user's repository to rebuild an image.
 	"rebuild_no_dispatch_trigger": {"the workflow has no `workflow_dispatch` trigger", "workflow に `workflow_dispatch` の入口がない"},
 	"rebuild_unexpected_input":    {"the workflow's `workflow_dispatch` does not declare an input the request carries", "workflow の `workflow_dispatch` に、要求に含めた入力が宣言されていない"},
-	"rebuild_required_input":      {"the workflow's `workflow_dispatch` has a required input, and the workflow is started without inputs", "workflow の `workflow_dispatch` に必須の入力があり、入力なしでは起動できない"},
+	"rebuild_required_input":      {"the workflow's `workflow_dispatch` has a required input the request does not carry", "workflow の `workflow_dispatch` に、要求に含めていない必須の入力がある"},
 	"rebuild_token_rejected":      {"GitHub did not accept the token", "GitHub が token を受け付けなかった"},
 	"rebuild_forbidden":           {"the token is not allowed to start workflows (it needs read and write access to Actions)", "token に workflow を起動する権限がない（Actions の読み書きの権限が必要）"},
 	"rebuild_workflow_not_found":  {"the workflow file was not found on the default branch, or the token cannot see the repository", "workflow のファイルが既定のブランチに見つからないか、token からリポジトリが見えない"},
@@ -442,6 +442,7 @@ var planReasonTexts = map[string]struct{ en, ja string }{
 	"rebuild_commits_differ":      {"the Dockerfiles this workflow builds were read at different commits", "この workflow で作る Dockerfile を読んだ時点のコミットがそろわなかった"},
 	"rebuild_head_moved":          {"the branch was updated after the fix plan was made", "修正計画を作った後にブランチが更新された"},
 	"rebuild_head_unconfirmed":    {"the latest commit of the branch could not be read", "ブランチの最新のコミットを確認できなかった"},
+	"rebuild_workflow_unread":     {"the workflow file could not be read", "workflow のファイルを読めなかった"},
 	"rebuild_cycle_limit":         {"the number of rebuilds started at one time was reached", "1回に起動する数の上限に達した"},
 	"rebuild_not_sent":            {"the request could not be sent", "要求を送れなかった"},
 	"rebuild_records_unreadable":  {"the records of earlier rebuild requests cannot be read", "これまでの起動の記録を読めない"},

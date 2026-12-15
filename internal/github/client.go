@@ -639,9 +639,9 @@ type File struct {
 
 // ReadFile reads the regular file path of repo (owner/name) at the commit sha.
 // A directory, symlink or submodule is *NotRegularFileError, a Git LFS pointer
-// is ErrLFSPointer, a file over the per-file cap, or one that would take the
-// cycle past its total cap, is ErrTooLarge; both caps are checked against the
-// size in the tree before the blob is requested. The content is fetched raw,
+// is ErrLFSPointer, a file over the per-file cap is ErrTooLarge, and one that
+// would take the cycle past its total cap is ErrByteBudgetExhausted; both
+// caps are checked against the size in the tree before the blob is requested. The content is fetched raw,
 // read up to the cap, and verified against its blob SHA.
 func (c *Client) ReadFile(ctx context.Context, repo, sha, p string) (File, error) {
 	rp, err := ParseRepo(repo)

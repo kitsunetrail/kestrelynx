@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/kitsunetrail/kestrelynx/internal/analyze"
 	"github.com/kitsunetrail/kestrelynx/internal/remediation"
@@ -272,6 +273,124 @@ func TestPullRequests_NoNotifyTarget_AreLoggedAndTheirOperationsMarkedDelivered(
 			}
 			if len(d.saves) != 1 || len(d.slackSaves) != 1 {
 				t.Errorf("delivery records after the notification: plan %v, Slack %v; want one of each", d.saves, d.slackSaves)
+			}
+		})
+	}
+}
+
+func TestRebuilds_NoNotifyTarget_AreWrittenToTheLog(t *testing.T) {
+	for _, mode := range []string{"diff", "full"} {
+		t.Run(mode, func(t *testing.T) {
+			log, buf := jsonLog()
+			h := newPlanHarness(osFinding("CVE-1"))
+			h.r.Notifier, h.r.Log = nil, log
+			if mode == "full" {
+				h.r.Store = nil
+			}
+			started := remediation.RebuildUnit{
+				Key: "ex/app:build.yml@main", Repository: "ex/app", Workflow: "build.yml", BaseBranch: "main", Status: remediation.RebuildTriggered,
+				NoCache: true, RunURL: "https://github.com/ex/app/actions/runs/42",
+				Run:      &remediation.RebuildRun{State: remediation.RebuildRunSuccess},
+				Progress: &remediation.RebuildProgress{Phase: remediation.RebuildPhaseRemaining, Gone: 2, Remaining: 1},
+			}
+			skipped := remediation.RebuildUnit{
+				Key: "ex/app:web.yml@main", Repository: "ex/app", Workflow: "web.yml", BaseBranch: "main", Status: remediation.RebuildSkipped,
+				Reason: remediation.ReasonRebuildWorkflowUnread, Detail: "the workflow file web.yml could not be read: HTTP 502",
+			}
+			stage := &stubRebuildStage{res: remediation.RebuildStageResult{
+				Units:    []remediation.RebuildUnit{started, skipped},
+				Problems: []remediation.RebuildProblem{{Reason: remediation.ReasonRebuildRecordsUnsaved, Detail: "disk full"}},
+			}}
+			withStubStage(h, stage)
+			h.run(t)
+
+			if stage.calls != 1 {
+				t.Fatalf("stage calls = %d, want the rebuild stage to run without a notify target", stage.calls)
+			}
+			units := records(t, buf, "rebuild request")
+			if len(units) != 2 {
+				t.Fatalf("rebuild request records = %v", units)
+			}
+			wantAttrs(t, units[0], map[string]any{
+				"status": "triggered", "repo": "ex/app", "workflow": "build.yml", "branch": "main", "no_cache": true,
+				"run": "https://github.com/ex/app/actions/runs/42", "run_state": "success", "images": "remaining", "gone": 2, "remaining": 1,
+			})
+			// A request that did not ask for it has no no_cache, and one without
+			// a run has no run.
+			wantAttrs(t, units[1], map[string]any{
+				"status": "skipped", "repo": "ex/app", "workflow": "web.yml", "branch": "main",
+				"reason": "rebuild_workflow_unread", "detail": "the workflow file web.yml could not be read: HTTP 502",
+			})
+			problems := records(t, buf, "rebuild problem")
+			if len(problems) != 1 || problems[0]["level"] != "WARN" {
+				t.Fatalf("rebuild problem records = %v, want one at WARN", problems)
+			}
+			wantAttrs(t, problems[0], map[string]any{"reason": "rebuild_records_unsaved", "detail": "disk full"})
+			if h.notif.called {
+				t.Error("the notifier was called")
+			}
+		})
+	}
+}
+
+// A request that is not about a unit of the plan is written to the log and
+// marked delivered, so that the next cycle does not carry it again.
+func TestRebuilds_NoNotifyTarget_RecordsAreMarkedDelivered(t *testing.T) {
+	for _, mode := range []string{"diff", "full"} {
+		t.Run(mode, func(t *testing.T) {
+			log, buf := jsonLog()
+			h := newPlanHarness(osFinding("CVE-1"))
+			h.r.Notifier, h.r.Log = nil, log
+			if mode == "full" {
+				h.r.Store = nil
+			}
+			store := remediation.RebuildStore{Dir: t.TempDir()}
+			rec := remediation.RebuildRecord{
+				ID: "rb-1", Repository: "ex/app", Workflow: "build.yml", BaseBranch: "main",
+				PlanCommit: "0123456789abcdef0123456789abcdef01234567", Pairs: []remediation.RebuildPair{{Item: "df1", Package: "musl", Fixed: "1.2.4-r1"}},
+				RequestedAt: clock().Add(-time.Hour), Request: remediation.RebuildRequestRefused, Reason: remediation.ReasonRebuildForbidden, NoCache: true,
+			}
+			if err := store.Save(remediation.RebuildStoreFile{Records: []remediation.RebuildRecord{rec}, NextID: 1}); err != nil {
+				t.Fatal(err)
+			}
+			h.r.Plan.Rebuilds = &RebuildConfig{
+				Store: store,
+				NewStage: func() (RebuildStage, error) {
+					return remediation.NewRebuildStage(remediation.RebuildStageConfig{GitHub: noRequests{t}, Store: store, Now: clock})
+				},
+			}
+			reported := func() string {
+				t.Helper()
+				f, _, err := store.Load()
+				if err != nil || len(f.Records) != 1 {
+					t.Fatalf("records %+v, err %v", f.Records, err)
+				}
+				return f.Records[0].Reported
+			}
+			if reported() != "" {
+				t.Fatalf("the record is marked delivered before the cycle: %q", reported())
+			}
+			h.run(t)
+
+			units := records(t, buf, "rebuild request")
+			if len(units) != 1 {
+				t.Fatalf("rebuild request records = %v", units)
+			}
+			wantAttrs(t, units[0], map[string]any{
+				"status": "refused", "repo": "ex/app", "workflow": "build.yml", "branch": "main", "no_cache": true, "reason": "rebuild_forbidden",
+			})
+			if reported() == "" {
+				t.Error("the record was written to the log and not marked delivered")
+			}
+
+			// The state was delivered, so the next cycle does not write it again.
+			buf.Reset()
+			if h.store.saved != nil {
+				h.store.st = *h.store.saved
+			}
+			h.run(t)
+			if got := records(t, buf, "rebuild request"); len(got) != 0 {
+				t.Errorf("the next cycle wrote the request again: %v", got)
 			}
 		})
 	}

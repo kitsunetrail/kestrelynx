@@ -521,3 +521,72 @@ func TestRebuildStore_RunAndFollowUp(t *testing.T) {
 		}
 	}
 }
+
+func TestRebuildStoreFile_ValidatesPairs(t *testing.T) {
+	at := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		pair RebuildPair
+		ok   bool
+	}{
+		"item and base digest":               {RebuildPair{Item: "df1", BaseDigest: rbBaseDigest('1')}, true},
+		"item, package and fixed version":    {RebuildPair{Item: "df1", Package: "musl", Fixed: "1.2.4-r1"}, true},
+		"item only":                          {RebuildPair{Item: "df1"}, false},
+		"package without a fixed version":    {RebuildPair{Item: "df1", Package: "musl"}, false},
+		"fixed version without a package":    {RebuildPair{Item: "df1", Fixed: "1.2.4-r1"}, false},
+		"base digest with a package":         {RebuildPair{Item: "df1", BaseDigest: rbBaseDigest('1'), Package: "musl"}, false},
+		"base digest with a fixed version":   {RebuildPair{Item: "df1", BaseDigest: rbBaseDigest('1'), Fixed: "1.2.4-r1"}, false},
+		"base digest with package and fixed": {RebuildPair{Item: "df1", BaseDigest: rbBaseDigest('1'), Package: "musl", Fixed: "1.2.4-r1"}, false},
+		"no item, with a base digest":        {RebuildPair{BaseDigest: rbBaseDigest('1')}, false},
+		"no item, with a package":            {RebuildPair{Package: "musl", Fixed: "1.2.4-r1"}, false},
+		"nothing":                            {RebuildPair{}, false},
+	} {
+		r := rbRecord("rb-1", at, true)
+		r.Pairs = []RebuildPair{tc.pair}
+		err := (RebuildStoreFile{Version: 1, Records: []RebuildRecord{r}}).validate()
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: validate returned %v", name, err)
+		}
+	}
+	// One incomplete pair among complete ones fails the file.
+	r := rbRecord("rb-1", at, true)
+	r.Pairs = []RebuildPair{rbPair("df1", '1'), {Item: "df1", Package: "musl", Fixed: "1.2.4-r1"}, {Item: "df1", Package: "musl"}}
+	if err := (RebuildStoreFile{Version: 1, Records: []RebuildRecord{r}}).validate(); err == nil {
+		t.Error("a record with an incomplete pair is accepted")
+	}
+}
+
+// A file with a request for an OS package's fixed version, made with the input
+// that turns the build cache off, is read back as it was written.
+func TestRebuildStore_UpgradePairAndNoCacheRoundTrip(t *testing.T) {
+	s := RebuildStore{Dir: filepath.Join(t.TempDir(), "state")}
+	at := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	r := rbRecord("rb-1", at, true)
+	r.Pairs = []RebuildPair{{Item: "df1", Package: "musl", Fixed: "1.2.4-r1"}, rbPair("df1", '1')}
+	r.NoCache = true
+	r.RunID = 42
+	f := RebuildStoreFile{Records: []RebuildRecord{r}}
+	if err := s.Save(f); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := s.Load()
+	if err != nil || !found || len(got.Records) != 1 {
+		t.Fatalf("loaded %+v, found %v, err %v", got, found, err)
+	}
+	if !reflect.DeepEqual(got.Records[0], r) {
+		t.Errorf("read back\n%+v\nwritten\n%+v", got.Records[0], r)
+	}
+	// The pair of a package carries no base digest in the file, and a record
+	// made without the input has no such key.
+	data, _ := os.ReadFile(filepath.Join(s.Dir, "rebuilds.json"))
+	if !strings.Contains(string(data), `"no_cache": true`) || !strings.Contains(string(data), `"package": "musl"`) || !strings.Contains(string(data), `"fixed": "1.2.4-r1"`) {
+		t.Errorf("file %s", data)
+	}
+	r.NoCache = false
+	if err := s.Save(RebuildStoreFile{Records: []RebuildRecord{r}}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(filepath.Join(s.Dir, "rebuilds.json"))
+	if strings.Contains(string(data), "no_cache") {
+		t.Errorf("file %s", data)
+	}
+}

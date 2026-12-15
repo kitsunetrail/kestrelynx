@@ -233,7 +233,7 @@ func (rd renderer) actionLine(c pkgCard) string {
 	case actBaseMergedWait:
 		return wrap(rd.prClause(a.PR))
 	case actRebuildUpgrade:
-		return wrap(msg.CardRebuildUpgrade, fmt.Sprintf(msg.CardRebuildUpgradeBy, codeSpan(a.Command)))
+		return wrap(msg.CardRebuildUpgrade, fmt.Sprintf(msg.CardRebuildUpgradeBy, codeSpan(a.Command)), rd.ciClause(a.CI))
 	case actLangInPR:
 		prs := rd.prNumbers(a.PR)
 		switch a.PR.Kind {

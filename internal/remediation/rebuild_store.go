@@ -133,8 +133,8 @@ func (f RebuildStoreFile) validate() error {
 			return fmt.Errorf("rebuild record %s names nothing it was made for", r.ID)
 		}
 		for _, p := range r.Pairs {
-			if p.Item == "" || p.BaseDigest == "" {
-				return fmt.Errorf("rebuild record %s has an incomplete pair of item and base", r.ID)
+			if !p.valid() {
+				return fmt.Errorf("rebuild record %s has an incomplete pair", r.ID)
 			}
 		}
 		// A request GitHub accepted has no reason to give, and any other has

@@ -460,3 +460,76 @@ func TestWorkflowRunErrorsDoNotHoldTheToken(t *testing.T) {
 		}
 	}
 }
+
+const workflowSource = "name: build\non:\n  workflow_dispatch:\n    inputs:\n      no_cache:\n        type: boolean\n"
+
+func TestWorkflowFile(t *testing.T) {
+	f := newFakeGH()
+	f.addFile(".github/workflows/build.yml", []byte(workflowSource))
+	f.addDir(".github/workflows/dir.yml")
+	f.addSymlink(".github/workflows/link.yml", "build.yml")
+	f.addFile("build.yml", []byte("not under .github/workflows"))
+	f.seal()
+	w := newWriterTest(t, f, tok)
+	ctx := context.Background()
+
+	content, found, err := w.WorkflowFile(ctx, "example/app", sha40, "build.yml")
+	if err != nil || !found || string(content) != workflowSource {
+		t.Fatalf("found %v, err %v, content %q", found, err, content)
+	}
+
+	// A file that is not there, one that is another kind of entry (a directory
+	// or a link) and a file of another folder are all a file that is not found.
+	for _, name := range []string{"other.yml", "dir.yml", "link.yml", "deploy.yaml"} {
+		content, found, err := w.WorkflowFile(ctx, "example/app", sha40, name)
+		if err != nil || found || content != nil {
+			t.Errorf("%s: found %v, err %v, content %q", name, found, err, content)
+		}
+	}
+}
+
+func TestWorkflowFileOverTheSizeCapIsNotFound(t *testing.T) {
+	f := newFakeGH()
+	f.addFile(".github/workflows/big.yml", []byte(strings.Repeat("a", 200)))
+	f.addFile(".github/workflows/lfs.yml", []byte("version https://git-lfs.github.com/spec/v1\noid sha256:"+strings.Repeat("a", 64)+"\nsize 12345\n"))
+	f.seal()
+	opts := tok
+	opts.MaxFileBytes = 100
+	w := newWriterTest(t, f, opts)
+	for _, name := range []string{"big.yml", "lfs.yml"} {
+		if content, found, err := w.WorkflowFile(context.Background(), "example/app", sha40, name); err != nil || found || content != nil {
+			t.Errorf("%s: found %v, err %v, content %q", name, found, err, content)
+		}
+	}
+}
+
+func TestWorkflowFileServerErrorIsAnError(t *testing.T) {
+	for _, status := range []int{500, 502, 403} {
+		var hits atomic.Int32
+		w := newWriterTest(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			jsonResp(rw, status, `{"message":"no"}`)
+		}), tok)
+		content, found, err := w.WorkflowFile(context.Background(), "example/app", sha40, "build.yml")
+		if err == nil || found || content != nil || errors.Is(err, ErrNotFound) {
+			t.Errorf("status %d: found %v, err %v, content %q", status, found, err, content)
+		}
+		if hits.Load() == 0 {
+			t.Errorf("status %d: the server was not asked", status)
+		}
+	}
+}
+
+func TestWorkflowFileInvalidNameNeverReachesTheNetwork(t *testing.T) {
+	var hits atomic.Int32
+	w := newWriterTest(t, http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { hits.Add(1) }), tok)
+	for _, name := range []string{"", "../build.yml", "a/b.yml", "build.txt", ".yml", "build.yml\n"} {
+		content, found, err := w.WorkflowFile(context.Background(), "example/app", sha40, name)
+		if !errors.Is(err, ErrInvalidInput) || found || content != nil {
+			t.Errorf("%q: found %v, err %v", name, found, err)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Errorf("server hit %d times", hits.Load())
+	}
+}

@@ -596,11 +596,11 @@ func (r *run) dockerfileItem(g *dfGroup, members []int, own bool, inputs []Image
 	if own {
 		// The OS packages of the running images, among which the ones the
 		// Dockerfile may install at a version are looked for.
-		packages := map[string]bool{}
+		packages := osPackages{}
 		for _, idx := range members {
 			for _, f := range inputs[idx].Scan.Findings {
 				if f.Class == inventory.ClassOS {
-					packages[f.Package] = true
+					packages.add(f.Package, f.InstalledVer)
 				}
 			}
 		}

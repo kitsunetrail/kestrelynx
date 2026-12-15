@@ -41,6 +41,18 @@ type DockerfileUpgrade struct {
 	Pinned []string `json:"pinned,omitempty"`
 }
 
+// osPackages are OS packages of running images: the versions each is
+// installed at, by its name.
+type osPackages map[string]map[string]bool
+
+// add takes one package at the version it is installed at.
+func (p osPackages) add(name, version string) {
+	if p[name] == nil {
+		p[name] = map[string]bool{}
+	}
+	p[name][version] = true
+}
+
 // upgradeEcosystems are the distributions each package manager updates.
 var upgradeEcosystems = map[string][]inventory.Ecosystem{
 	UpgradeManagerAPK: {inventory.EcosystemAlpine, inventory.EcosystemWolfi, inventory.EcosystemChainguard},
@@ -501,6 +513,13 @@ var (
 	// variablePinRE matches a word that installs at a version a package
 	// whose name is a variable.
 	variablePinRE = regexp.MustCompile(`^\$(?:\{[A-Za-z_][A-Za-z0-9_]*\}|[A-Za-z_][A-Za-z0-9_]*)[:@=<>~-]`)
+	// variableNameRE matches the start of a word that may be a package whose
+	// name has a variable in it: the start of a name, then a variable
+	// ("postgresql${PG_MAJOR}" of "postgresql${PG_MAJOR}-client=${PG_VERSION}").
+	variableNameRE = regexp.MustCompile(`^[A-Za-z0-9+._-]+\$(?:\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*)`)
+	// rpmVersionRE matches where a version may follow in a word the way an
+	// RPM is given: after a "-" or a "_", a digit or a variable.
+	rpmVersionRE = regexp.MustCompile(`[-_][0-9$]`)
 )
 
 // holdWords are the words of the commands that keep packages at a version
@@ -570,11 +589,19 @@ type fileHolds struct {
 	// of jq-1.6-15.el9). Most are no packages; the ones that are packages of
 	// a running image are taken for installed at a version.
 	pinned map[string]bool
+	// versions are what follows a "=" in a word, or stands as the default
+	// of a variable ("3.5.1-r0" of libssl3=3.5.1-r0). A package of a running
+	// image that is installed at one of them is taken for installed at that
+	// version, whatever the word names: a package may be asked for by a name
+	// another one provides (openssh-client, which openssh-client-default
+	// provides), and one installed at a version brings the ones built with
+	// it at the same version.
+	versions map[string]bool
 	// blocked are the package managers that are not said to update at all:
 	// the file names their configuration (a file that makes an update only
 	// download, a preference or a world file that keeps versions), holds or
 	// locks packages, installs the file of a package, or installs at a
-	// version a package whose name is a variable.
+	// version a package whose name is a variable or has one in it.
 	blocked map[string]bool
 }
 
@@ -632,6 +659,7 @@ func (h *fileHolds) read(text []byte) {
 				}
 				rest = rest[i+len(op):]
 				h.word(rest)
+				h.version(rest)
 			}
 		}
 		for n := 0; n <= maxPinValues; n++ {
@@ -641,8 +669,34 @@ func (h *fileHolds) read(text []byte) {
 				break
 			}
 			w = w[i+1:]
+			if n < maxPinValues {
+				h.version(w)
+			}
 		}
 	}
+}
+
+// version takes what may be the version a package is installed at.
+func (h *fileHolds) version(v string) {
+	// The default of a variable ends with the variable.
+	v = strings.TrimRight(v, "}")
+	if v != "" && len(v) <= maxPinWord {
+		h.versions[v] = true
+	}
+}
+
+// installs reports whether the file may install a package at a version it
+// names: name is the package and versions are the ones it is installed at.
+func (h *fileHolds) installs(name string, versions map[string]bool) bool {
+	if h.pinned[name] {
+		return true
+	}
+	for v := range versions {
+		if h.versions[v] {
+			return true
+		}
+	}
+	return false
 }
 
 // word takes one word, or the value a word gives a variable.
@@ -650,6 +704,18 @@ func (h *fileHolds) word(w string) {
 	// A package whose name is a variable is not known here.
 	if variablePinRE.MatchString(w) {
 		h.block(UpgradeManagerAPK, UpgradeManagerAPT, UpgradeManagerDNF)
+	}
+	// Neither is one whose name has a variable in it: the start of the word
+	// is not the name of the package. It is installed at a version when an
+	// operator of one follows the variable, and the way an RPM is given it
+	// may be when a "-" or a "_" does with a digit or a variable after it.
+	if m := variableNameRE.FindString(w); m != "" {
+		rest := w[len(m):]
+		if strings.ContainsAny(rest, "=<>~") {
+			h.block(UpgradeManagerAPK, UpgradeManagerAPT, UpgradeManagerDNF)
+		} else if rpmVersionRE.MatchString(rest) {
+			h.block(UpgradeManagerDNF)
+		}
 	}
 	if end := nameEnd(w); end > 0 && end < len(w) && end <= maxPinWord {
 		h.pinned[w[:end]] = true
@@ -723,7 +789,7 @@ func (d *Dockerfile) upgradesRead() *fileRead {
 	if d.HasEscape || len(d.content) == 0 {
 		return nil
 	}
-	r := &fileRead{stages: make([][]DockerfileUpgrade, len(d.Stages)), holds: fileHolds{pinned: map[string]bool{}, blocked: map[string]bool{}}}
+	r := &fileRead{stages: make([][]DockerfileUpgrade, len(d.Stages)), holds: fileHolds{pinned: map[string]bool{}, versions: map[string]bool{}, blocked: map[string]bool{}}}
 	stage := -1
 	line, at := 1, 0
 	for _, ins := range d.instrs {
@@ -760,7 +826,7 @@ func (d *Dockerfile) upgradesRead() *fileRead {
 // packageUpgrades gives the commands that update every OS package in the
 // stages in chain, the stages an image is built through, one for each
 // package manager; packages are the OS packages of the image.
-func (d *Dockerfile) packageUpgrades(chain []int, packages map[string]bool) []DockerfileUpgrade {
+func (d *Dockerfile) packageUpgrades(chain []int, packages osPackages) []DockerfileUpgrade {
 	return d.upgradesOver([][]int{chain}, packages)
 }
 
@@ -768,7 +834,7 @@ func (d *Dockerfile) packageUpgrades(chain []int, packages map[string]bool) []Do
 // being the stages one build target is built through. Each carries the ones
 // among packages, the OS packages of the running images, that the file may
 // install at a version.
-func (d *Dockerfile) upgradesOver(chains [][]int, packages map[string]bool) []DockerfileUpgrade {
+func (d *Dockerfile) upgradesOver(chains [][]int, packages osPackages) []DockerfileUpgrade {
 	if d == nil || len(chains) == 0 {
 		return nil
 	}
@@ -806,8 +872,8 @@ func (d *Dockerfile) upgradesOver(chains [][]int, packages map[string]bool) []Do
 		return nil
 	}
 	var pinned []string
-	for name := range packages {
-		if r.holds.pinned[name] {
+	for name, versions := range packages {
+		if r.holds.installs(name, versions) {
 			pinned = append(pinned, name)
 		}
 	}
@@ -825,7 +891,7 @@ func (d *Dockerfile) upgradesOver(chains [][]int, packages map[string]bool) []Do
 // runs: an item stands for all of its targets, and a target without the
 // update is not rebuilt with it. packages are the OS packages of the item's
 // running images.
-func sharedUpgrades(d *Dockerfile, bases map[string]DockerfileBase, packages map[string]bool) []DockerfileUpgrade {
+func sharedUpgrades(d *Dockerfile, bases map[string]DockerfileBase, packages osPackages) []DockerfileUpgrade {
 	targets := make([]string, 0, len(bases))
 	for t := range bases {
 		targets = append(targets, t)

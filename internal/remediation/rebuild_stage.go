@@ -19,6 +19,7 @@ const maxRebuildsPerCycle = 5
 // uses. DispatchWorkflow is its only write.
 type RebuildGitHub interface {
 	Ref(ctx context.Context, repo, branch string) (sha string, found bool, err error)
+	WorkflowFile(ctx context.Context, repo, sha, workflow string) (content []byte, found bool, err error)
 	DispatchWorkflow(ctx context.Context, repo, workflow, ref string, inputs map[string]string) (github.WorkflowDispatch, error)
 	WorkflowRun(ctx context.Context, repo string, id int64) (github.WorkflowRun, error)
 }
@@ -59,7 +60,9 @@ type RebuildStageInput struct {
 	// Origins say where each running image was built (Planner.ImageOrigins).
 	Origins map[string]ImageOrigin
 	// Images are the cycle's scanned running images, the ones the plan was
-	// made from. The earlier requests are followed up in them.
+	// made from. The earlier requests are followed up in them, and their
+	// findings of OS packages are what the Dockerfiles' updates of every
+	// package are expected to remove.
 	Images []ImageInput
 	// ObservedAt is when the cycle set about listing what runs. What the
 	// follow-up finds of the running images is how they were seen from then
@@ -84,7 +87,7 @@ func (r RebuildStageResult) Attach(p *Plan) {
 // answer came to is not made again: whether it started the workflow is not
 // found out here, and it stands for what it was made for as one that did.
 func (s *RebuildStage) Run(ctx context.Context, in RebuildStageInput) RebuildStageResult {
-	cands := rebuildCandidates(in.Plan, in.Origins, s.cfg.Mappings)
+	cands := rebuildCandidates(in.Plan, in.Origins, in.Images, s.cfg.Mappings)
 	blocked := func(detail string) RebuildStageResult {
 		res := RebuildStageResult{Problems: []RebuildProblem{{Reason: ReasonRebuildRecordsUnreadable, Detail: detail}}}
 		for _, c := range cands {
@@ -251,7 +254,9 @@ func (r *rebuildRun) decide(cands []rebuildCandidate) []RebuildUnit {
 			u.Status, u.Reason = RebuildSkipped, ReasonRebuildCommitsDiffer
 			u.Detail = "the Dockerfile items this workflow builds were read from different commits of the branch"
 		} else if standing, ok := r.covering(c); ok {
-			u.fill(*reportOf(standing))
+			rec := reportOf(standing)
+			u.fill(*rec)
+			u.describe(*rec)
 		} else {
 			pending = append(pending, i)
 		}
@@ -289,9 +294,38 @@ func (r *rebuildRun) decide(cands []rebuildCandidate) []RebuildUnit {
 	return units
 }
 
+// noCache reports whether the request of the candidate is to ask the workflow
+// to build without its cache: the candidate has a pair of an OS package the
+// Dockerfile's update is expected to bring to its fixed version, and the
+// workflow file at the plan's commit declares the input for it. A workflow
+// that does not declare it is started without inputs: one that keeps no cache
+// builds every step anew as it is. ok is false when the file could not be
+// read, so that it is not known which request to make; the unit is then left
+// to the next cycle.
+func (r *rebuildRun) noCache(u *RebuildUnit, c rebuildCandidate) (noCache, ok bool) {
+	if !c.upgrades {
+		return false, true
+	}
+	content, found, err := r.s.cfg.GitHub.WorkflowFile(r.ctx, c.repo, c.commit, c.workflow)
+	if err != nil {
+		u.Status, u.Reason = RebuildSkipped, ReasonRebuildWorkflowUnread
+		u.Detail = "the workflow file " + c.workflow + " could not be read: " + clipDetail(err.Error())
+		var limited *github.RateLimitedError
+		switch {
+		case errors.As(err, &limited):
+			r.stop = "GitHub is rate limiting the requests"
+		case errors.Is(err, github.ErrBudgetExhausted), errors.Is(err, github.ErrByteBudgetExhausted), r.ctx.Err() != nil:
+			r.stop = "the GitHub requests, the file reads or the time of the rebuild stage ran out"
+		}
+		return false, false
+	}
+	return found && workflowTakesNoCache(content), true
+}
+
 // trigger requests the rebuild of one unit: it reads the head of the branch
-// again, records the intent, sends the request once and records the answer.
-// It reports whether the request went out.
+// again, looks up whether the workflow is to build without its cache, records
+// the intent, sends the request once and records the answer. It reports
+// whether the request went out.
 func (r *rebuildRun) trigger(u *RebuildUnit, c rebuildCandidate) bool {
 	// The head is read again, not taken from the plan: the request starts the
 	// workflow on whatever the branch points at now. A head this run already
@@ -327,6 +361,16 @@ func (r *rebuildRun) trigger(u *RebuildUnit, c rebuildCandidate) bool {
 		u.Detail = "the branch " + c.branch + " moved on from the commit the plan was made from"
 		return false
 	}
+	noCache, ok := r.noCache(u, c)
+	if !ok {
+		return false
+	}
+	// The name and the value of the input are fixed: nothing that was read
+	// from outside goes into a request but whether it carries this input.
+	var inputs map[string]string
+	if noCache {
+		inputs = map[string]string{RebuildNoCacheInput: "true"}
+	}
 
 	// before is what the records were; a request that did not go out leaves
 	// them as they were, the requests it would have pushed out included.
@@ -337,7 +381,7 @@ func (r *rebuildRun) trigger(u *RebuildUnit, c rebuildCandidate) bool {
 		PlanCommit: c.commit, Pairs: append([]RebuildPair(nil), c.pairs...),
 		// The pairs count as requested from here on: if nothing more is
 		// recorded, the request may have gone out.
-		Covered: true, RequestedAt: at, Request: RebuildRequestIntent,
+		Covered: true, NoCache: noCache, RequestedAt: at, Request: RebuildRequestIntent,
 		Workloads: c.workloads,
 	}
 	rec.addEvent(at, "intent", "", "")
@@ -355,7 +399,7 @@ func (r *rebuildRun) trigger(u *RebuildUnit, c rebuildCandidate) bool {
 		return false
 	}
 
-	d, err := r.s.cfg.GitHub.DispatchWorkflow(r.ctx, c.repo, c.workflow, c.branch, nil)
+	d, err := r.s.cfg.GitHub.DispatchWorkflow(r.ctx, c.repo, c.workflow, c.branch, inputs)
 	p := &r.f.Records[i]
 	done := r.now()
 	var limited *github.RateLimitedError

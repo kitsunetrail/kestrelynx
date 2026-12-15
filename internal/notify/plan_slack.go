@@ -277,13 +277,19 @@ func (b *planBuilder) summary() string {
 // that have no pull request.
 func (b *planBuilder) build() {
 	plan := b.plan
-	for _, u := range plan.PullRequests {
+	for i, u := range plan.PullRequests {
 		if b.opts.openOnly && (u.Status == remediation.PRStatusMerged || u.Status == remediation.PRStatusSuppressed) {
 			continue
 		}
 		switch u.Kind {
 		case "dockerfile":
-			b.add(b.dockerfileUnit(u))
+			e := b.dockerfileUnit(u)
+			for _, di := range plan.DockerfileItems {
+				if dockerfileUnitOf(di, plan.PullRequests) == &plan.PullRequests[i] {
+					b.rebuildStarted(&e, di, "")
+				}
+			}
+			b.add(e)
 		case "language":
 			b.add(b.languageUnit(u))
 		case "package_removal":
@@ -1047,11 +1053,31 @@ func (b *planBuilder) ownerText(o remediation.ChainOwner) string {
 
 // --- Dockerfile base images ---
 
+// rebuildStarted adds what became of the workflows started for a Dockerfile
+// item to an entry that has no guidance to rebuild of its own: the item's
+// base gives no reason to rebuild, and the workflow was started because the
+// Dockerfile updates the OS packages when the image is built. file is the
+// line that names the Dockerfile, added first when the entry says nothing
+// yet; "" when the entry names it already.
+func (b *planBuilder) rebuildStarted(e *planEntry, it remediation.DockerfileItem, file string) {
+	texts, _ := b.rebuildTexts(it)
+	if len(texts) == 0 {
+		return
+	}
+	if len(e.lines) == 0 && file != "" {
+		e.plain(file)
+	}
+	for _, t := range texts {
+		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, t))
+	}
+}
+
 // rebuildLines proposes a rebuild when comparing the running images with the
 // current base shows that something is expected to disappear, or when that
 // could not be established. A comparison that shows nothing going away has
-// nothing to propose, so the plan does not mention it.
-func (b *planBuilder) rebuildLines(e *planEntry, it remediation.DockerfileItem, file string) {
+// nothing to propose, so the plan does not mention it. It reports whether it
+// said what became of the workflows started for the item.
+func (b *planBuilder) rebuildLines(e *planEntry, it remediation.DockerfileItem, file string) bool {
 	c := it.RebuildCheck
 	base := litMrkdwn(it.BaseRef)
 	gone := c.HasGone()
@@ -1064,7 +1090,7 @@ func (b *planBuilder) rebuildLines(e *planEntry, it remediation.DockerfileItem, 
 		}
 	}
 	if c != nil && c.Status == remediation.RebuildChecked && !gone {
-		return
+		return false
 	}
 	guide := b.msg.PlanDockerfileRebuild
 	switch {
@@ -1100,6 +1126,7 @@ func (b *planBuilder) rebuildLines(e *planEntry, it remediation.DockerfileItem, 
 	for _, r := range runtimes {
 		e.plain(r)
 	}
+	return true
 }
 
 // rebuildDetails lists the packages of each outcome of a check.
@@ -1197,6 +1224,7 @@ func (b *planBuilder) dockerfileItem(it remediation.DockerfileItem) planEntry {
 		image, old := splitImageRef(it.BaseRef)
 		return fmt.Sprintf(b.msg.PlanBaseImageValue, litMrkdwn(image), litMrkdwn(old), litMrkdwn(it.Candidate.Tag))
 	}
+	started := false
 	switch {
 	case it.Category == remediation.CategoryPRCandidate && it.Candidate != nil:
 		var parts []string
@@ -1230,12 +1258,15 @@ func (b *planBuilder) dockerfileItem(it remediation.DockerfileItem) planEntry {
 		e.plain(file)
 		e.line(tagNotComparable, kv(b.msg.PlanLblNotComparable, fmt.Sprintf(b.msg.PlanBaseLayersMismatch, litMrkdwn(it.BaseRef))))
 	case it.Category == remediation.CategoryNotComparable && it.Reason == remediation.ReasonFloatingBaseUnconfirmed:
-		b.rebuildLines(&e, it, file)
+		started = b.rebuildLines(&e, it, file)
 	default:
 		if label, tag, ok := b.outcome(it.Category); ok {
 			e.plain(file)
 			e.line(tag, kv(label, b.reason(it.Reason)))
 		}
+	}
+	if !started {
+		b.rebuildStarted(&e, it, file)
 	}
 	image, old := splitImageRef(it.BaseRef)
 	newer := func(to string) string {

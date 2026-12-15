@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/kitsunetrail/kestrelynx/internal/inventory"
+	"github.com/kitsunetrail/kestrelynx/internal/scanner"
 )
 
 // upgradesOf reads the updates of the build target of a Dockerfile, packages
@@ -24,10 +25,13 @@ func upgradesOf(t *testing.T, content, target string, packages ...string) []Dock
 	return d.packageUpgrades(b.Chain, packageSet(packages...))
 }
 
-func packageSet(names ...string) map[string]bool {
-	set := map[string]bool{}
+// packageSet are packages by their names; one given as name@version is
+// installed at that version.
+func packageSet(names ...string) osPackages {
+	set := osPackages{}
 	for _, n := range names {
-		set[n] = true
+		name, version, _ := strings.Cut(n, "@")
+		set.add(name, version)
 	}
 	return set
 }
@@ -75,6 +79,8 @@ func TestPackageUpgradesFound(t *testing.T) {
 		{"apt with a repository added", "FROM debian:12\nCOPY node.list /etc/apt/sources.list.d/node.list\nCOPY node.gpg /etc/apt/keyrings/node.gpg\nRUN apt-get update && apt-get -y upgrade\n", "apt", "apt-get upgrade", 4},
 		{"apk with a repository added", "FROM alpine:3.22\nRUN echo https://example.com/alpine/edge/community >> /etc/apk/repositories\nRUN apk upgrade\n", "apk", "apk upgrade", 3},
 		{"dnf with a repository added", "FROM rockylinux:9\nCOPY extra.repo /etc/yum.repos.d/extra.repo\nRUN dnf -y upgrade\n", "dnf", "dnf upgrade", 3},
+		{"apk adding a package with a variable in its name and no version", "FROM alpine:3.22\nARG PHP=83\nRUN apk upgrade --no-cache && apk add --no-cache \"php${PHP}-fpm\" php${PHP}-pecl-redis\n", "apk", "apk upgrade", 3},
+		{"apk beside a file named with variables", "FROM alpine:3.22\nARG V=1.2.3\nARG TARGETARCH\nRUN apk upgrade --no-cache && tar xzf tool-${V}-linux-${TARGETARCH}.tar.gz\n", "apk", "apk upgrade", 4},
 		{"in the stage the target builds on", "FROM node:24-alpine AS base\nRUN apk upgrade --no-cache\nFROM base AS build\nRUN npm ci\nFROM base\nCOPY --from=build /app /app\n", "apk", "apk upgrade", 2},
 	}
 	for _, c := range cases {
@@ -189,6 +195,10 @@ func TestPackageUpgradesNotFound(t *testing.T) {
 		{"apt holding by dpkg", "FROM debian:12\nRUN echo libc6 hold | dpkg --set-selections\nRUN apt-get update && apt-get -y upgrade\n"},
 		{"apt installing a package named by a variable at a version", "FROM debian:12\nARG PKG=libssl3\nRUN apt-get update && apt-get install -y \"$PKG=3.0.11-1~deb12u2\"\nRUN apt-get update && apt-get -y upgrade\n"},
 		{"apk adding a package named by a variable at a version", "FROM alpine:3.22\nARG PKG=libssl3\nRUN apk add \"${PKG}=3.5.1-r0\"\nRUN apk upgrade\n"},
+		{"apk adding at a version a package with a variable in its name", "FROM alpine:3.22\nARG PG_MAJOR=17\nARG PG_VERSION=17.11-r0\nRUN apk upgrade --no-cache\nRUN apk add --no-cache \\\n    \"postgresql${PG_MAJOR}-client=${PG_VERSION}\" \\\n    \"libpq=${PG_VERSION}\"\n"},
+		{"apt installing at a version a package with a variable in its name", "FROM debian:12\nARG PG_MAJOR=17\nRUN apt-get update && apt-get -y upgrade && apt-get install -y postgresql-client-$PG_MAJOR=17.5-1.pgdg120+1\n"},
+		{"apk adding below a version a package with a variable in its name", "FROM alpine:3.22\nARG PY=3\nRUN apk upgrade && apk add \"python${PY}<3.13\"\n"},
+		{"dnf installing at a version a package with a variable in its name", "FROM rockylinux:9\nARG PG_MAJOR=16\nARG PG_VERSION=16.4-1PGDG.rhel9\nRUN dnf -y upgrade && dnf -y install postgresql${PG_MAJOR}-server-${PG_VERSION}\n"},
 		{"dnf locking versions", "FROM rockylinux:9\nRUN dnf versionlock add 'openssl*'\nRUN dnf -y upgrade\n"},
 		{"dnf locking a version with a redirection", "FROM rockylinux:9\nRUN dnf versionlock add openssl-libs>/dev/null\nRUN dnf -y upgrade\n"},
 		{"dnf with its directory written", "FROM rockylinux:9\nCOPY conf/ /etc/dnf/\nRUN dnf -y upgrade\n"},
@@ -348,6 +358,92 @@ func TestPackageUpgradesPinned(t *testing.T) {
 	}
 }
 
+// A package of the image is taken for installed at a version when the file
+// names the very version it is installed at, whatever name the file asks for
+// it by: another package may provide that name, and a package installed at a
+// version brings the ones built with it at the same version.
+func TestPackageUpgradesPinnedByVersion(t *testing.T) {
+	cases := []struct {
+		name, file string
+		packages   []string
+		pinned     []string
+	}{
+		{"apk by a name another package provides",
+			"FROM alpine:3.22\nRUN apk upgrade --no-cache\nRUN apk add --no-cache openssh-client=10.0_p1-r11\n",
+			[]string{"openssh-client-default@10.0_p1-r11", "musl@1.2.5-r10"},
+			[]string{"openssh-client-default"}},
+		{"apk by that name beside the packages it brings",
+			"FROM alpine:3.22\nRUN apk upgrade --no-cache\nRUN apk add --no-cache \\\n    openssh-client=10.0_p1-r11 \\\n    openssh-client-common=10.0_p1-r11 \\\n    openssh-keygen=10.0_p1-r11\n",
+			[]string{"openssh-client-default@10.0_p1-r11", "openssh-keygen@10.0_p1-r11", "musl@1.2.5-r10"},
+			[]string{"openssh-client-default", "openssh-keygen"}},
+		{"apk with the version in a variable the file sets",
+			"FROM alpine:3.22\nARG OPENSSH_VERSION=10.0_p1-r11\nRUN apk upgrade --no-cache && apk add \"openssh-client=${OPENSSH_VERSION}\"\n",
+			[]string{"openssh-client-default@10.0_p1-r11", "musl@1.2.5-r10"},
+			[]string{"openssh-client-default"}},
+		{"apk with the version as the default of a variable",
+			"FROM alpine:3.22\nRUN apk upgrade --no-cache && apk add \"openssh-client=${OPENSSH_VERSION:-10.0_p1-r11}\"\n",
+			[]string{"openssh-client-default@10.0_p1-r11", "musl@1.2.5-r10"},
+			[]string{"openssh-client-default"}},
+		{"apt with a library the package is built with",
+			"FROM debian:12\nRUN apt-get update && apt-get -y upgrade && apt-get install -y curl=7.88.1-10+deb12u5\n",
+			[]string{"curl@7.88.1-10+deb12u5", "libcurl4@7.88.1-10+deb12u5", "libssl3@3.0.11-1~deb12u2"},
+			[]string{"curl", "libcurl4"}},
+		{"apt with an epoch in the version",
+			"FROM debian:12\nRUN apt-get update && apt-get -y upgrade && apt-get install -y git=1:2.39.2-1.1\n",
+			[]string{"git-man@1:2.39.2-1.1", "libssl3@3.0.11-1~deb12u2"},
+			[]string{"git-man"}},
+		{"another version than the package is installed at",
+			"FROM alpine:3.22\nRUN apk upgrade --no-cache\nRUN apk add --no-cache openssh-client=10.0_p1-r11\n",
+			[]string{"openssh-client-default@10.0_p1-r12", "musl@1.2.5-r10"},
+			nil},
+		{"a start of the version, which lets a newer one in",
+			"FROM alpine:3.22\nRUN apk upgrade --no-cache\nRUN apk add --no-cache openssh-client=~10\n",
+			[]string{"openssh-client-default@10.0_p1-r11", "musl@1.2.5-r10"},
+			nil},
+		{"no version",
+			"FROM alpine:3.22\nRUN apk upgrade --no-cache\nRUN apk add --no-cache openssh-client\n",
+			[]string{"openssh-client-default@10.0_p1-r11", "musl@1.2.5-r10"},
+			nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := upgradesOf(t, c.file, "", c.packages...)
+			if len(got) != 1 {
+				t.Fatalf("got %+v, want one update", got)
+			}
+			if !reflect.DeepEqual(got[0].Pinned, c.pinned) {
+				t.Errorf("pinned = %v, want %v", got[0].Pinned, c.pinned)
+			}
+		})
+	}
+}
+
+// From the Dockerfile to the findings a rebuild is asked for: the finding of
+// a package the file installs at its version, under a name another package
+// provides, is none of them, and the finding of a package the update is free
+// to bring forward is.
+func TestDockerfileItemPinsByVersionKeepFindingsFromARebuild(t *testing.T) {
+	e := newDFEnv()
+	e.standard()
+	e.gh.put("ex/app", ".", "Dockerfile", "FROM python:3.12.3-slim\nRUN apt-get update && apt-get upgrade -y && apt-get install -y curl=7.88.1-10+deb12u5 && rm -rf /var/lib/apt/lists/*\nCOPY . /app\n")
+	in := dfInput("myapp:1", 'a', "app", appLayers,
+		layered(finding("CVE-C", "libcurl4", "7.88.1-10+deb12u5", "7.88.1-10+deb12u6", scanner.SeverityHigh), 'c'),
+		layered(finding("CVE-S", "libssl3", "3.0.11-1~deb12u2", "3.0.13-1~deb12u1", scanner.SeverityHigh), 'a'))
+	plan := e.plan(t, bigLimits, []DockerfileMapping{dfMapping("compose/p/app", "Dockerfile", "")}, nil, in)
+	it := onlyDockerfile(t, plan)
+	want := []DockerfileUpgrade{{Manager: "apt", Command: "apt-get upgrade", Line: 2, Pinned: []string{"libcurl4"}}}
+	if !reflect.DeepEqual(it.PackageUpgrades, want) {
+		t.Fatalf("package upgrades = %+v, want %+v", it.PackageUpgrades, want)
+	}
+	var got []string
+	for _, f := range upgradeFindings(it, in.Scan.Findings) {
+		got = append(got, f.Package)
+	}
+	if !reflect.DeepEqual(got, []string{"libssl3"}) {
+		t.Errorf("findings of %v, want those of libssl3 alone", got)
+	}
+}
+
 // A word gives a bounded number of names however long it is.
 func TestPackageUpgradesPinnedNamesPerWord(t *testing.T) {
 	word := "x" + strings.Repeat("-1", 10000)
@@ -441,8 +537,9 @@ func TestDockerfileItemRecordsPackageUpgrades(t *testing.T) {
 	e := newDFEnv()
 	e.standard()
 	// openssl and libc are OS packages of the running image; the Dockerfile
-	// names a version for the first, and for a package the image has not.
-	e.gh.put("ex/app", ".", "Dockerfile", "FROM python:3.12.3-slim\nRUN apt-get update && apt-get upgrade -y && apt-get install -y openssl=1 libc curl=8 && rm -rf /var/lib/apt/lists/*\nCOPY . /app\n")
+	// names a version for the first, and for a package the image has not;
+	// neither is a version a package of the image is installed at.
+	e.gh.put("ex/app", ".", "Dockerfile", "FROM python:3.12.3-slim\nRUN apt-get update && apt-get upgrade -y && apt-get install -y openssl=1.0 libc curl=8 && rm -rf /var/lib/apt/lists/*\nCOPY . /app\n")
 	plan := e.plan(t, bigLimits, []DockerfileMapping{dfMapping("compose/p/app", "Dockerfile", "")}, nil,
 		dfInput("myapp:1", 'a', "app", appLayers, standardFindings()...))
 	it := onlyDockerfile(t, plan)

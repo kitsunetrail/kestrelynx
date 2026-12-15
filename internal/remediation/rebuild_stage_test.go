@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/kitsunetrail/kestrelynx/internal/github"
+	"github.com/kitsunetrail/kestrelynx/internal/inventory"
+	"github.com/kitsunetrail/kestrelynx/internal/scanner"
 )
 
 // rbGitHub is the GitHub of the rebuild stage's tests. Every dispatch gets the
@@ -31,7 +33,17 @@ type rbGitHub struct {
 	runErr map[int64]error
 	onRun  func(id int64) error
 
+	// wfContent, wfFound and wfErr script what WorkflowFile answers; onWorkflowFile
+	// is called before each read.
+	wfContent      []byte
+	wfFound        bool
+	wfErr          error
+	wfErrFor       map[string]error // by workflow file; before wfErr
+	onWorkflowFile func()
+
 	dispatched []string
+	inputs     []map[string]string // the inputs of each dispatch, in order
+	wfReads    []string            // repo@sha:workflow of each file read
 	refs       int
 	runReads   []int64 // the run IDs read, in order
 }
@@ -45,8 +57,23 @@ func (g *rbGitHub) Ref(_ context.Context, repo, branch string) (string, bool, er
 	return sha, ok, nil
 }
 
+func (g *rbGitHub) WorkflowFile(_ context.Context, repo, sha, workflow string) ([]byte, bool, error) {
+	g.wfReads = append(g.wfReads, repo+"@"+sha+":"+workflow)
+	if g.onWorkflowFile != nil {
+		g.onWorkflowFile()
+	}
+	if err, ok := g.wfErrFor[workflow]; ok {
+		return nil, false, err
+	}
+	if g.wfErr != nil {
+		return nil, false, g.wfErr
+	}
+	return g.wfContent, g.wfFound, nil
+}
+
 func (g *rbGitHub) DispatchWorkflow(_ context.Context, repo, workflow, ref string, inputs map[string]string) (github.WorkflowDispatch, error) {
 	g.dispatched = append(g.dispatched, fmt.Sprintf("%s %s %s %d", repo, workflow, ref, len(inputs)))
+	g.inputs = append(g.inputs, inputs)
 	if g.onDispatch != nil {
 		g.onDispatch()
 	}
@@ -220,6 +247,50 @@ func TestRebuildStage_NoCandidateDoesNothing(t *testing.T) {
 	res := f.runCtx(context.Background(), Plan{}, nil, []RebuildMapping{rbMapping("compose/p/app", "build.yml")})
 	if len(res.Units) != 0 || len(res.Problems) != 0 || len(f.gh.dispatched) != 0 {
 		t.Errorf("%+v, dispatched %v", res, f.gh.dispatched)
+	}
+}
+
+// Two earlier requests stand for a unit together, each made for another
+// workload. The unit reports the newer one, and says of the plan only what
+// that request was made for: the run of the request for the worker says
+// nothing of the finding the request for the app was made for.
+func TestRebuildStage_UnitReportingOneOfSeveralRequestsHoldsWhatThatOneWasFor(t *testing.T) {
+	f := newRBFixture(t)
+	at := f.now.Add(-48 * time.Hour)
+	finding := func(vuln, name string) RebuildFinding {
+		return RebuildFinding{VulnID: vuln, Name: name, Version: "1", Class: inventory.ClassOS, Type: "debian"}
+	}
+	app := RebuildWorkload{Workload: "compose/p/app", Entities: []string{rbEntityKey('a')}, Findings: []RebuildFinding{finding("CVE-A", "libc")}}
+	worker := RebuildWorkload{Workload: "compose/p/worker", Entities: []string{rbEntityKey('b')}, Findings: []RebuildFinding{finding("CVE-B", "zlib")}}
+	f.seed(
+		RebuildRecord{Pairs: []RebuildPair{rbPair("df1", '1')}, Covered: true, RequestedAt: at, Request: RebuildRequestAccepted, RunID: 41,
+			RunURL: "https://github.com/ex/app/actions/runs/41", Workloads: []RebuildWorkload{app}},
+		RebuildRecord{Pairs: []RebuildPair{rbPair("df2", '1')}, Covered: true, RequestedAt: at.Add(24 * time.Hour), Request: RebuildRequestAccepted, RunID: 42,
+			RunURL: "https://github.com/ex/app/actions/runs/42", Workloads: []RebuildWorkload{worker}},
+	)
+	f.gh.runs = map[int64]github.WorkflowRun{
+		41: {ID: 41, Status: "completed", Conclusion: "failure"},
+		42: {ID: 42, Status: "completed", Conclusion: "success"},
+	}
+	plan := Plan{DockerfileItems: []DockerfileItem{
+		rbItem("df1", rbEntity("ghcr.io/ex/app:1", 'a', "app", '1', rbGone("CVE-A", "libc"))),
+		rbItem("df2", rbEntity("ghcr.io/ex/worker:1", 'b', "worker", '1', rbGone("CVE-B", "zlib"))),
+	}}
+	origins := map[string]ImageOrigin{rbOriginKey("ghcr.io/ex/app:1", 'a'): ImageFromRegistry, rbOriginKey("ghcr.io/ex/worker:1", 'b'): ImageFromRegistry}
+	ms := []RebuildMapping{rbMapping("compose/p/app", "build.yml"), rbMapping("compose/p/worker", "build.yml")}
+
+	u := only(t, f.runCtx(context.Background(), plan, origins, ms))
+	if len(f.gh.dispatched) != 0 {
+		t.Fatalf("dispatched %v", f.gh.dispatched)
+	}
+	if u.Status != RebuildTriggered || u.RunID != 42 || u.Run == nil || u.Run.State != RebuildRunSuccess {
+		t.Fatalf("unit %+v", u)
+	}
+	if !reflect.DeepEqual(u.Items, []string{"df2"}) || !reflect.DeepEqual(u.Pairs, []RebuildPair{rbPair("df2", '1')}) {
+		t.Errorf("items %v, pairs %v: want those of the request the unit reports", u.Items, u.Pairs)
+	}
+	if len(u.Workloads) != 1 || u.Workloads[0].Workload != "compose/p/worker" || len(u.Workloads[0].Findings) != 1 || u.Workloads[0].Findings[0].VulnID != "CVE-B" {
+		t.Errorf("workloads %+v: want the worker's alone", u.Workloads)
 	}
 }
 
@@ -1075,5 +1146,272 @@ func TestFingerprint_Rebuilds(t *testing.T) {
 	}
 	if RebuildNews([]RebuildUnit{refused, deferred}) || !RebuildNews([]RebuildUnit{refused, news}) || RebuildNews(nil) {
 		t.Error("RebuildNews")
+	}
+}
+
+// --- Requests made for the Dockerfile's update of the OS packages ---
+
+const (
+	// rbDeclaresNoCache is a workflow whose dispatch trigger takes no_cache.
+	rbDeclaresNoCache = "on:\n  workflow_dispatch:\n    inputs:\n      no_cache:\n        type: boolean\n"
+	// rbDeclaresNothing is a workflow whose dispatch trigger takes no input.
+	rbDeclaresNothing = "on:\n  workflow_dispatch:\n"
+)
+
+// runUpgrade runs the stage over the plan in which the Dockerfile updates the
+// OS packages and the running image has the finding of musl.
+func (f *rbFixture) runUpgrade() RebuildStageResult {
+	f.t.Helper()
+	plan, origins, images, ms := rbUpgradeStandard()
+	return f.cycleOf(plan, origins, ms, images...)
+}
+
+// rbUpgradeSeven is rbSeven for the plan of the update.
+func rbUpgradeSeven() (Plan, map[string]ImageOrigin, []ImageInput, []RebuildMapping) {
+	plan, origins, images, _ := rbUpgradeStandard()
+	_, _, ms := rbSeven()
+	return plan, origins, images, ms
+}
+
+func TestRebuildStage_UpgradeAsksTheWorkflowToBuildWithoutItsCache(t *testing.T) {
+	f := newRBFixture(t)
+	f.gh.wfContent, f.gh.wfFound = []byte(rbDeclaresNoCache), true
+	f.gh.dispatchRes = github.WorkflowDispatch{RunID: 42, URL: "https://github.com/ex/app/actions/runs/42"}
+	u := only(t, f.runUpgrade())
+	if u.Status != RebuildTriggered || !u.NoCache || len(f.gh.dispatched) != 1 {
+		t.Fatalf("unit %+v, dispatched %v", u, f.gh.dispatched)
+	}
+	if want := []string{"ex/app@" + rbCommit + ":build.yml"}; !reflect.DeepEqual(f.gh.wfReads, want) {
+		t.Errorf("workflow files read %v, want %v", f.gh.wfReads, want)
+	}
+	if want := []map[string]string{{"no_cache": "true"}}; !reflect.DeepEqual(f.gh.inputs, want) {
+		t.Errorf("inputs %v, want %v", f.gh.inputs, want)
+	}
+	recs := f.records()
+	if len(recs) != 1 || !recs[0].NoCache {
+		t.Fatalf("records %+v", recs)
+	}
+	if want := []RebuildPair{{Item: "df1", Package: "musl", Fixed: "1.2.4-r1"}}; !reflect.DeepEqual(recs[0].Pairs, want) {
+		t.Errorf("pairs %v", recs[0].Pairs)
+	}
+
+	// The unit of a later cycle carries what the request was.
+	f.later(time.Hour)
+	if u := only(t, f.runUpgrade()); !u.NoCache || len(f.gh.dispatched) != 1 {
+		t.Errorf("later cycle: unit %+v, dispatched %v", u, f.gh.dispatched)
+	}
+}
+
+func TestRebuildStage_UpgradeWithoutTheInputIsRequestedWithoutInputs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		content string
+		found   bool
+	}{
+		"the workflow does not declare it":      {rbDeclaresNothing, true},
+		"the declared input is of another type": {"on:\n  workflow_dispatch:\n    inputs:\n      no_cache:\n        type: choice\n        options: ['true']\n", true},
+		"the file is not there":                 {rbDeclaresNoCache, false},
+	} {
+		f := newRBFixture(t)
+		f.gh.wfContent, f.gh.wfFound = []byte(tc.content), tc.found
+		u := only(t, f.runUpgrade())
+		if u.Status != RebuildTriggered || u.NoCache || len(f.gh.dispatched) != 1 || len(f.gh.wfReads) != 1 {
+			t.Errorf("%s: unit %+v, dispatched %v, files read %v", name, u, f.gh.dispatched, f.gh.wfReads)
+		}
+		if len(f.gh.inputs) != 1 || len(f.gh.inputs[0]) != 0 {
+			t.Errorf("%s: inputs %v", name, f.gh.inputs)
+		}
+		if r := f.records(); len(r) != 1 || r[0].NoCache {
+			t.Errorf("%s: records %+v", name, r)
+		}
+	}
+}
+
+// A workflow file that cannot be read leaves the request undecided: nothing
+// is recorded or sent, and the request does not use up the cycle's requests.
+func TestRebuildStage_UpgradeWorkflowFileThatCannotBeRead(t *testing.T) {
+	f := newRBFixture(t)
+	f.gh.wfContent, f.gh.wfFound = []byte(rbDeclaresNoCache), true
+	f.gh.wfErrFor = map[string]error{
+		"wf-1.yml": errors.New("github: api.github.com answered HTTP 502"),
+		"wf-2.yml": errors.New("github: api.github.com answered HTTP 502"),
+	}
+	plan, origins, images, ms := rbUpgradeSeven()
+	f.images = images
+	res := f.runCtx(context.Background(), plan, origins, ms)
+	if len(res.Units) != 7 {
+		t.Fatalf("%d units", len(res.Units))
+	}
+	for i, u := range res.Units {
+		switch {
+		case i < 2 && (u.Status != RebuildSkipped || u.Reason != ReasonRebuildWorkflowUnread || u.RecordID != "" || u.Detail == "" || u.Covered):
+			t.Errorf("unit %d: %+v", i, u)
+		case i >= 2 && (u.Status != RebuildTriggered || !u.NoCache):
+			t.Errorf("unit %d: %+v", i, u)
+		}
+	}
+	// Five requests went out although two units came before them.
+	if len(f.gh.dispatched) != 5 || f.gh.dispatched[0] != "ex/app wf-3.yml main 1" || len(f.records()) != 5 {
+		t.Errorf("dispatched %v, %d records", f.gh.dispatched, len(f.records()))
+	}
+	for _, r := range f.records() {
+		if r.Workflow == "wf-1.yml" || r.Workflow == "wf-2.yml" {
+			t.Errorf("record %+v", r)
+		}
+	}
+
+	// The next cycle reads the files again and requests them when it can.
+	f.gh.wfErrFor = nil
+	f.later(time.Hour)
+	f.gh.dispatched = nil
+	res = f.runCtx(context.Background(), plan, origins, ms)
+	if len(f.gh.dispatched) != 2 || res.Units[0].Status != RebuildTriggered || res.Units[1].Status != RebuildTriggered {
+		t.Errorf("next cycle: dispatched %v, units %+v", f.gh.dispatched, res.Units[:2])
+	}
+}
+
+// A file that could not be read for a limit ends the cycle's requests, as the
+// same limit does when the head of the branch is read.
+func TestRebuildStage_UpgradeWorkflowFileReadStoppedByALimit(t *testing.T) {
+	for name, err := range map[string]error{
+		"rate limited":             &github.RateLimitedError{RetryAfter: time.Minute},
+		"rate limited, wrapped":    fmt.Errorf("reading the file: %w", &github.RateLimitedError{RetryAfter: time.Minute}),
+		"out of requests":          github.ErrBudgetExhausted,
+		"out of requests, wrapped": fmt.Errorf("reading the file: %w", github.ErrBudgetExhausted),
+		"out of file reads":        fmt.Errorf("reading the file: %w", github.ErrByteBudgetExhausted),
+	} {
+		f := newRBFixture(t)
+		f.gh.wfErr = err
+		plan, origins, images, ms := rbUpgradeSeven()
+		f.images = images
+		res := f.runCtx(context.Background(), plan, origins, ms)
+		if u := res.Units[0]; u.Status != RebuildSkipped || u.Reason != ReasonRebuildWorkflowUnread || u.RecordID != "" {
+			t.Errorf("%s: unit %+v", name, u)
+		}
+		for i, u := range res.Units[1:] {
+			if u.Status != RebuildDeferred || u.Reason != ReasonRebuildNotSent || u.RecordID != "" {
+				t.Errorf("%s: unit %d: %+v", name, i+1, u)
+			}
+		}
+		if len(f.gh.wfReads) != 1 || len(f.gh.dispatched) != 0 || len(f.records()) != 0 {
+			t.Errorf("%s: files read %v, dispatched %v, records %+v", name, f.gh.wfReads, f.gh.dispatched, f.records())
+		}
+	}
+}
+
+// A unit that has only pairs of a base does not read the workflow file, and
+// carries no input, whatever the file declares.
+func TestRebuildStage_BasePairsAloneReadNoWorkflowFile(t *testing.T) {
+	f := newRBFixture(t)
+	f.gh.wfContent, f.gh.wfFound = []byte(rbDeclaresNoCache), true
+	u := only(t, f.run())
+	if u.Status != RebuildTriggered || u.NoCache || len(f.gh.dispatched) != 1 {
+		t.Fatalf("unit %+v", u)
+	}
+	if len(f.gh.wfReads) != 0 || len(f.gh.inputs) != 1 || len(f.gh.inputs[0]) != 0 {
+		t.Errorf("files read %v, inputs %v", f.gh.wfReads, f.gh.inputs)
+	}
+	if r := f.records(); len(r) != 1 || r[0].NoCache {
+		t.Errorf("records %+v", r)
+	}
+}
+
+// The head of the branch is read before the file: a request that is not made
+// for the commit of the plan does not read it.
+func TestRebuildStage_UpgradeReadsNoFileWhenTheHeadMoved(t *testing.T) {
+	for name, setup := range map[string]func(g *rbGitHub){
+		"moved":          func(g *rbGitHub) { g.heads["ex/app@main"] = rbOtherCommit },
+		"not found":      func(g *rbGitHub) { delete(g.heads, "ex/app@main") },
+		"cannot be read": func(g *rbGitHub) { g.headErr = errors.New("github: api.github.com answered HTTP 502") },
+	} {
+		f := newRBFixture(t)
+		f.gh.wfContent, f.gh.wfFound = []byte(rbDeclaresNoCache), true
+		setup(f.gh)
+		u := only(t, f.runUpgrade())
+		if u.Status != RebuildSkipped || u.Reason == ReasonRebuildWorkflowUnread || len(f.gh.wfReads) != 0 || len(f.gh.dispatched) != 0 {
+			t.Errorf("%s: unit %+v, files read %v", name, u, f.gh.wfReads)
+		}
+	}
+}
+
+// A request for the same commit stands for the pairs it was made for: the same
+// pairs, or fewer, are not requested again, and a fixed version that came out
+// since is another pair.
+func TestRebuildStage_UpgradePairsAreCoveredAcrossCycles(t *testing.T) {
+	two := func(muslFixed string) []ImageInput {
+		return []ImageInput{rbUpgradeImage("ghcr.io/ex/app:1", 'a', "app",
+			rbUpgradeFinding("CVE-M", "musl", "1.2.4-r0", muslFixed),
+			rbUpgradeFinding("CVE-B", "busybox", "1.36.1-r0", "1.36.1-r1"))}
+	}
+	run := func(f *rbFixture, images []ImageInput) RebuildUnit {
+		f.t.Helper()
+		plan, origins, _, ms := rbUpgradeStandard()
+		return only(f.t, f.cycleOf(plan, origins, ms, images...))
+	}
+	f := newRBFixture(t)
+	f.gh.wfContent, f.gh.wfFound = []byte(rbDeclaresNoCache), true
+	if u := run(f, two("1.2.4-r1")); u.Status != RebuildTriggered || len(f.gh.dispatched) != 1 {
+		t.Fatalf("first cycle: unit %+v", u)
+	}
+
+	// The same pairs.
+	f.later(time.Hour)
+	if u := run(f, two("1.2.4-r1")); u.Status != RebuildTriggered || !u.NoCache || len(f.gh.dispatched) != 1 {
+		t.Errorf("the same pairs: unit %+v, %d requests", u, len(f.gh.dispatched))
+	}
+	// A subset of them.
+	f.later(time.Hour)
+	subset := []ImageInput{rbUpgradeImage("ghcr.io/ex/app:1", 'a', "app", rbUpgradeFinding("CVE-M", "musl", "1.2.4-r0", "1.2.4-r1"))}
+	if u := run(f, subset); u.Status != RebuildTriggered || len(f.gh.dispatched) != 1 {
+		t.Errorf("a subset: unit %+v, %d requests", u, len(f.gh.dispatched))
+	}
+	if len(f.gh.wfReads) != 1 {
+		t.Errorf("the file was read %d times for one request", len(f.gh.wfReads))
+	}
+
+	// A new fixed version of musl: a new request, made for all the pairs of the cycle.
+	f.later(time.Hour)
+	u := run(f, two("1.2.4-r2"))
+	if u.Status != RebuildTriggered || len(f.gh.dispatched) != 2 || u.RecordID != "rb-2" || len(f.gh.wfReads) != 2 {
+		t.Fatalf("new fixed version: unit %+v, %d requests", u, len(f.gh.dispatched))
+	}
+	recs := f.records()
+	if len(recs) != 2 {
+		t.Fatalf("records %+v", recs)
+	}
+	want := []RebuildPair{{Item: "df1", Package: "busybox", Fixed: "1.36.1-r1"}, {Item: "df1", Package: "musl", Fixed: "1.2.4-r2"}}
+	if !reflect.DeepEqual(recs[1].Pairs, want) {
+		t.Errorf("pairs %v, want %v", recs[1].Pairs, want)
+	}
+}
+
+// A request made for an upgrade finding is followed up like any other: the
+// workload that runs another image without the finding closes it as resolved,
+// and one that still has the finding as remaining.
+func TestRebuildStage_UpgradeRequestIsFollowedUp(t *testing.T) {
+	_, _, _, ms := rbUpgradeStandard()
+	for name, tc := range map[string]struct {
+		later  []scanner.Finding
+		closed RebuildClosed
+		gone   int
+	}{
+		"the finding is gone":  {nil, RebuildClosedResolved, 1},
+		"the finding is there": {[]scanner.Finding{rbUpgradeFinding("CVE-M", "musl", "1.2.4-r0", "1.2.4-r1")}, RebuildClosedRemaining, 0},
+	} {
+		f := newRBFixture(t)
+		f.gh.dispatchRes = fwRun42
+		if u := f.runUpgrade(); only(t, u).Status != RebuildTriggered {
+			t.Fatalf("%s: %+v", name, u)
+		}
+		f.later(time.Hour)
+		// The workload runs another image now (the entity c).
+		res := f.cycleOf(Plan{}, nil, ms, rbUpgradeImage("ghcr.io/ex/app:1", 'c', "app", tc.later...))
+		r := f.record()
+		if r.FollowUp == nil || r.FollowUp.Closed != tc.closed || len(f.gh.dispatched) != 1 {
+			t.Fatalf("%s: follow-up %+v, %d requests", name, r.FollowUp, len(f.gh.dispatched))
+		}
+		u := only(t, res)
+		if u.Progress == nil || u.Progress.Gone != tc.gone {
+			t.Errorf("%s: unit %+v", name, u)
+		}
 	}
 }

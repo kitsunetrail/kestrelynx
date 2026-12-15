@@ -810,10 +810,11 @@ func (r Runner) markDelivered(o planOutcome) {
 }
 
 // markOperationsDelivered records that the pull request operation events of
-// the cycle were delivered, so that they are not carried into the next one.
-// Without a notify target they are delivered by being written to the log; the
-// plan's own fingerprints are then left unrecorded, so the plan is announced
-// in the first notification once a target is configured.
+// the cycle and the states of its rebuild requests were delivered, so that
+// they are not carried into the next one. Without a notify target they are
+// delivered by being written to the log; the plan's own fingerprints are then
+// left unrecorded, so the plan is announced in the first notification once a
+// target is configured.
 func (r Runner) markOperationsDelivered(o planOutcome) {
 	if o.info == nil || r.Plan == nil {
 		return

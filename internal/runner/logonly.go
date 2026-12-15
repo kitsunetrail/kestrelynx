@@ -94,8 +94,9 @@ func imageResults(report analyze.Report) ([]imageResult, severityCounts) {
 // logResults writes the results of a cycle to the log, in place of the
 // notification, for an installation without a notify target: that nothing is
 // sent, the totals, one line for every image with findings, and what the fix
-// plan and its pull requests came to when they are on. diff is nil in full
-// mode, which keeps no record to compare with.
+// plan, its pull requests and the workflows started to rebuild images came to
+// when they are on. diff is nil in full mode, which keeps no record to compare
+// with.
 func (r Runner) logResults(report analyze.Report, diff *state.Diff, plan planOutcome) {
 	log := r.log()
 	log.Warn("no notify target is configured: the results of this scan are written to this log only")
@@ -168,6 +169,38 @@ func (r Runner) logResults(report analyze.Report, diff *state.Diff, plan planOut
 		}
 		log.Warn("pull request problem", attrs...)
 	}
+	for _, u := range p.Rebuilds {
+		logRebuildUnit(r, u)
+	}
+	for _, rp := range p.RebuildProblems {
+		log.Warn("rebuild problem", "reason", string(rp.Reason), "detail", rp.Detail)
+	}
+}
+
+// logRebuildUnit writes one workflow the rebuild stage is about: where it is,
+// what became of its request, the run when GitHub named one, and what looking
+// at the running images ended with.
+func logRebuildUnit(r Runner, u remediation.RebuildUnit) {
+	attrs := []any{"status", string(u.Status), "repo", u.Repository, "workflow", u.Workflow, "branch", u.BaseBranch}
+	if u.NoCache {
+		attrs = append(attrs, "no_cache", true)
+	}
+	if u.RunURL != "" {
+		attrs = append(attrs, "run", u.RunURL)
+	}
+	if u.Run != nil {
+		attrs = append(attrs, "run_state", string(u.Run.State))
+	}
+	if p := u.Progress; p != nil {
+		attrs = append(attrs, "images", string(p.Phase), "gone", p.Gone, "remaining", p.Remaining)
+	}
+	if u.Reason != "" {
+		attrs = append(attrs, "reason", string(u.Reason))
+	}
+	if u.Detail != "" {
+		attrs = append(attrs, "detail", u.Detail)
+	}
+	r.log().Info("rebuild request", attrs...)
 }
 
 // logPRUnit writes one update unit of the pull request stage: where it is,

@@ -2,6 +2,9 @@ package remediation
 
 import (
 	"sort"
+
+	"github.com/kitsunetrail/kestrelynx/internal/inventory"
+	"github.com/kitsunetrail/kestrelynx/internal/scanner"
 )
 
 // rebuildCandidate is one unit the plan gives a reason to request a rebuild
@@ -19,6 +22,10 @@ type rebuildCandidate struct {
 	commits   map[string]bool
 	pairs     []RebuildPair
 	workloads []RebuildWorkload
+	// upgrades says one of the pairs is of an OS package the Dockerfile's
+	// update of every package is expected to bring to its fixed version: a
+	// build that takes that update from a cache changes nothing.
+	upgrades bool
 }
 
 // unit starts the unit a candidate is reported as.
@@ -86,42 +93,93 @@ func entityGone(e DockerfileEntity, item map[string]RebuildFinding) []RebuildFin
 	return out
 }
 
+// cycleFindings are the findings of the cycle's scans of the running images,
+// keyed as the items of the plan are: the reference, "|" and the entity. An
+// image whose scan failed has none.
+func cycleFindings(images []ImageInput) map[string][]scanner.Finding {
+	out := map[string][]scanner.Finding{}
+	for _, in := range images {
+		if in.Scan.Err != nil {
+			continue
+		}
+		ref := in.Scan.Subject.Ref
+		if ref == "" {
+			ref = in.Scan.Image
+		}
+		k := ref + "|" + entityString(in.Scan.Subject.Key)
+		out[k] = append(out[k], in.Scan.Findings...)
+	}
+	return out
+}
+
+// upgradeFindings are, among the findings of one running image of the item,
+// those the Dockerfile's update of every OS package is expected to remove
+// when the image is built again: the findings of an OS package a fixed version
+// exists of, of a distribution one of the updates is of, which the Dockerfile
+// does not install at a version it names.
+func upgradeFindings(it DockerfileItem, findings []scanner.Finding) []scanner.Finding {
+	var out []scanner.Finding
+	for _, f := range findings {
+		if f.Class != inventory.ClassOS || f.Status != scanner.StatusFixed || f.FixedVer == "" {
+			continue
+		}
+		eco := inventory.ParseEcosystem(f.Type)
+		for _, u := range it.PackageUpgrades {
+			if u.Reaches(eco) && !containsString(u.Pinned, f.Package) {
+				out = append(out, f)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // rebuildCandidates picks, from the plan, the units a rebuild is to be
 // requested for. origins say where each running image was built (see
-// Planner.ImageOrigins); an image missing from it counts as unknown.
+// Planner.ImageOrigins); an image missing from it counts as unknown. images
+// are the cycle's scans of the running images.
 //
-// A Dockerfile item qualifies when the floating tag of its base moved away
-// from the base of every running image, the comparison with the base the tag
-// points at now covered every finding, and it shows a finding gone. Of its
-// workloads those stay whose images all come from a registry, are not already
-// rebuilt (a floating tag of their own that points at other content than what
-// runs) and have a finding of their own among the ones gone. A mapping that
-// names a workflow gives a unit when its workload stays.
-func rebuildCandidates(plan Plan, origins map[string]ImageOrigin, mappings []RebuildMapping) []rebuildCandidate {
+// A Dockerfile item gives a reason in two ways. The floating tag of its base
+// moved away from the base of every running image, the comparison with the
+// base the tag points at now covered every finding, and it shows a finding
+// gone. Or the Dockerfile updates every OS package when it is built, and a
+// running image has a finding of an OS package that update is expected to
+// bring to its fixed version.
+//
+// Of the item's workloads those stay whose images all come from a registry,
+// are not already rebuilt (a floating tag of their own that points at other
+// content than what runs) and have a finding of their own among the ones
+// expected to go. A mapping that names a workflow gives a unit when its
+// workload stays.
+func rebuildCandidates(plan Plan, origins map[string]ImageOrigin, images []ImageInput, mappings []RebuildMapping) []rebuildCandidate {
 	deployed := map[string]*Item{}
 	for i := range plan.Items {
 		if it := &plan.Items[i]; deployed[it.Key] == nil {
 			deployed[it.Key] = it
 		}
 	}
+	var scans map[string][]scanner.Finding
 	units := map[string]*rebuildCandidate{}
 	for _, it := range plan.DockerfileItems {
-		if it.Reason != ReasonFloatingBaseUnconfirmed || !allFloating(it) || it.Source.CommitSHA == "" {
+		if it.Source.CommitSHA == "" {
 			continue
 		}
-		if it.RebuildCheck == nil || it.RebuildCheck.Status != RebuildChecked {
+		var gone map[string]RebuildFinding
+		if it.Reason == ReasonFloatingBaseUnconfirmed && allFloating(it) && it.RebuildCheck != nil && it.RebuildCheck.Status == RebuildChecked {
+			gone = itemGone(it)
+		}
+		if len(gone) == 0 && len(it.PackageUpgrades) == 0 {
 			continue
 		}
-		gone := itemGone(it)
-		if len(gone) == 0 {
-			continue
+		if scans == nil && len(it.PackageUpgrades) > 0 {
+			scans = cycleFindings(images)
 		}
 		for _, m := range mappings {
 			if m.Workflow == "" || !containsString(it.Workloads, m.Workload) || !sameRepoName(m.Repository, it.Source.Repository) ||
 				m.BaseBranch != it.Source.BaseBranch || m.Path != it.Source.Path || !containsString(it.Source.Targets, m.Target) {
 				continue
 			}
-			wl, pairs, ok := rebuildWorkload(it, m.Workload, gone, origins, deployed)
+			wl, pairs, ok := rebuildWorkload(it, m.Workload, gone, scans, origins, deployed)
 			if !ok {
 				continue
 			}
@@ -138,6 +196,7 @@ func rebuildCandidates(plan Plan, origins map[string]ImageOrigin, mappings []Reb
 			u.addWorkload(wl)
 			for _, p := range pairs {
 				u.addPair(p)
+				u.upgrades = u.upgrades || p.upgrade()
 			}
 		}
 	}
@@ -157,13 +216,22 @@ func rebuildCandidates(plan Plan, origins map[string]ImageOrigin, mappings []Reb
 	return out
 }
 
-// rebuildWorkload decides whether a workload of a qualifying item stays, and
-// gives what a request is made for it with: its images, its findings among
-// the ones gone and the pairs of the item with its images' current bases.
-func rebuildWorkload(it DockerfileItem, workload string, gone map[string]RebuildFinding, origins map[string]ImageOrigin, deployed map[string]*Item) (RebuildWorkload, []RebuildPair, bool) {
+// rebuildWorkload decides whether a workload of an item stays, and gives what
+// a request is made for it with: its images, its findings among the ones
+// expected to go and the pairs they give.
+//
+// gone are the findings the item's comparison with the current base shows
+// gone, empty when the item has no such comparison; they count for the
+// workload when the current base of every one of its images is known. scans
+// are the cycle's findings by image; the findings the Dockerfile's update of
+// the OS packages is expected to remove count for the workload unless one of
+// its images runs under another reference than the workload declares, which
+// is then not known to be what the Dockerfile builds.
+func rebuildWorkload(it DockerfileItem, workload string, gone map[string]RebuildFinding, scans map[string][]scanner.Finding, origins map[string]ImageOrigin, deployed map[string]*Item) (RebuildWorkload, []RebuildPair, bool) {
 	wl := RebuildWorkload{Workload: workload}
-	var pairs []RebuildPair
-	found := map[string]RebuildFinding{}
+	baseOK, upgradeOK := len(gone) > 0, len(it.PackageUpgrades) > 0
+	var basePairs, upgradePairs []RebuildPair
+	baseFound, upgradeFound := map[string]RebuildFinding{}, map[string]RebuildFinding{}
 	images := 0
 	for _, e := range it.Entities {
 		runs := false
@@ -184,17 +252,43 @@ func rebuildWorkload(it DockerfileItem, workload string, gone map[string]Rebuild
 			// image was built again, and pulling it is what is left.
 			return wl, nil, false
 		}
-		if e.CurrentBase == nil || e.CurrentBase.ManifestDigest == "" {
-			return wl, nil, false
-		}
-		pairs = append(pairs, RebuildPair{Item: it.Key, BaseDigest: e.CurrentBase.ManifestDigest})
 		if e.Running.Entity == "" || e.Running.Entity == Unconfirmed {
 			wl.EntitiesUnknown = true
 		} else if !containsString(wl.Entities, e.Running.Entity) {
 			wl.Entities = append(wl.Entities, e.Running.Entity)
 		}
-		for _, f := range entityGone(e, gone) {
-			found[f.key()] = f
+		if e.CurrentBase == nil || e.CurrentBase.ManifestDigest == "" {
+			baseOK = false
+		}
+		if baseOK {
+			basePairs = append(basePairs, RebuildPair{Item: it.Key, BaseDigest: e.CurrentBase.ManifestDigest})
+			for _, f := range entityGone(e, gone) {
+				baseFound[f.key()] = f
+			}
+		}
+		if e.Reason == ReasonDeclaredRefMismatch || e.Reason == ReasonDeclaredRefUnavailable {
+			upgradeOK = false
+		}
+		if upgradeOK {
+			for _, f := range upgradeFindings(it, scans[key]) {
+				upgradePairs = append(upgradePairs, RebuildPair{Item: it.Key, Package: f.Package, Fixed: f.FixedVer})
+				rf := RebuildFinding{VulnID: f.VulnID, Name: f.Package, Version: f.InstalledVer, Class: f.Class, Type: f.Type}
+				upgradeFound[rf.key()] = rf
+			}
+		}
+	}
+	found := map[string]RebuildFinding{}
+	var pairs []RebuildPair
+	if baseOK && len(baseFound) > 0 {
+		pairs = append(pairs, basePairs...)
+		for k, f := range baseFound {
+			found[k] = f
+		}
+	}
+	if upgradeOK && len(upgradeFound) > 0 {
+		pairs = append(pairs, upgradePairs...)
+		for k, f := range upgradeFound {
+			found[k] = f
 		}
 	}
 	if images == 0 || len(found) == 0 {

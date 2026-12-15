@@ -143,6 +143,11 @@ func (g noRequests) Ref(context.Context, string, string) (string, bool, error) {
 	return "", false, nil
 }
 
+func (g noRequests) WorkflowFile(context.Context, string, string, string) ([]byte, bool, error) {
+	g.t.Error("a workflow file was read")
+	return nil, false, nil
+}
+
 func (g noRequests) DispatchWorkflow(context.Context, string, string, string, map[string]string) (github.WorkflowDispatch, error) {
 	g.t.Error("a workflow was started")
 	return github.WorkflowDispatch{}, nil

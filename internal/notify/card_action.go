@@ -237,8 +237,8 @@ type cardAction struct {
 	Left, Missing []string
 
 	// CI is what became of the workflow of the user's repository that was
-	// started to rebuild the image, of actRebuildResolved and
-	// actRebuildPartial; nil when none stands for the card's findings.
+	// started to rebuild the image, of actRebuildResolved, actRebuildPartial
+	// and actRebuildUpgrade; nil when none stands for the card's findings.
 	CI *ciClause
 }
 
@@ -528,7 +528,7 @@ func (x *cardActionIndex) upgrade(img analyze.ImageFindings, entity string, g an
 	it := bs[0].item
 	for i, u := range it.PackageUpgrades {
 		if u.Reaches(g.Ecosystem) && !x.pinnedBy(it, i)[g.Package] {
-			return &cardAction{Kind: actRebuildUpgrade, Base: true, Command: u.Command}
+			return &cardAction{Kind: actRebuildUpgrade, Base: true, Command: u.Command, CI: x.rebuildCI(it, bs[0].ent, g, fixedVulns(g))}
 		}
 	}
 	return nil

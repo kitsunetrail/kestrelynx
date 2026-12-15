@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -147,6 +148,26 @@ func (w *Writer) DispatchWorkflow(ctx context.Context, repo, workflow, ref strin
 		d.URL = runPageURL(rp, raw.RunID)
 	}
 	return d, nil
+}
+
+// WorkflowFile reads the workflow file (a name under .github/workflows) of
+// repo (owner/name) as it is at the commit sha. found is false, with a nil
+// error, when the commit holds no such file that can be read as one: no file
+// of that name, something else in its place, or a file over the size cap. Any
+// other failure is an error: whether the file is there is then not known.
+func (w *Writer) WorkflowFile(ctx context.Context, repo, sha, workflow string) (content []byte, found bool, err error) {
+	if !ValidWorkflowFile(workflow) {
+		return nil, false, fmt.Errorf("%w: workflow file %q", ErrInvalidInput, workflow)
+	}
+	f, err := w.c.ReadFile(ctx, repo, sha, ".github/workflows/"+workflow)
+	var irregular *NotRegularFileError
+	switch {
+	case err == nil:
+		return f.Content, true, nil
+	case errors.Is(err, ErrNotFound), errors.Is(err, ErrLFSPointer), errors.Is(err, ErrTooLarge), errors.As(err, &irregular):
+		return nil, false, nil
+	}
+	return nil, false, err
 }
 
 // WorkflowRun is a run of a workflow as GitHub reports it. A field GitHub

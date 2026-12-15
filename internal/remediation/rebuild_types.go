@@ -11,9 +11,11 @@ import (
 // The rebuild part starts a workflow of the user's own repository when a
 // rebuild alone is expected to remove findings: the floating tag of a
 // Dockerfile's base moved, and the base it points at now no longer has
-// findings the running image has. Nothing is built here; the workflow the
-// user named is asked to run on the branch the Dockerfile was read from, once
-// for the same source commit and the same current base.
+// findings the running image has; or the Dockerfile updates every OS package
+// when it is built, and a running image has an OS package a fixed version
+// exists of. Nothing is built here; the workflow the user named is asked to
+// run on the branch the Dockerfile was read from, once for the same source
+// commit and the same current base or fixed versions.
 
 // RebuildMapping ties a workload to the workflow of its repository that
 // builds its image.
@@ -63,6 +65,9 @@ const (
 	// ReasonRebuildHeadUnconfirmed: the head of the branch could not be read
 	// just before the request.
 	ReasonRebuildHeadUnconfirmed Reason = "rebuild_head_unconfirmed"
+	// ReasonRebuildWorkflowUnread: the workflow file could not be read to see
+	// whether it takes the input that turns the build cache off.
+	ReasonRebuildWorkflowUnread Reason = "rebuild_workflow_unread"
 	// ReasonRebuildCycleLimit: the cycle's number of requests was used up.
 	ReasonRebuildCycleLimit Reason = "rebuild_cycle_limit"
 	// ReasonRebuildNotSent: the request was not sent (the stage's time or the
@@ -96,8 +101,9 @@ const (
 	// RebuildRefused: GitHub refused the request. It is tried again in the
 	// next cycle.
 	RebuildRefused RebuildStatus = "refused"
-	// RebuildSkipped: no request was made because the commits do not agree.
-	// The next cycle decides with a new plan.
+	// RebuildSkipped: no request was made because the commits do not agree or
+	// something the request depends on could not be read. The next cycle
+	// decides with a new plan.
 	RebuildSkipped RebuildStatus = "skipped"
 	// RebuildDeferred: no request was made for a limit; it is left to the
 	// next cycle.
@@ -140,12 +146,35 @@ type RebuildWorkload struct {
 	Findings        []RebuildFinding `json:"findings,omitempty"`
 }
 
-// RebuildPair is one Dockerfile item together with the manifest digest of the
-// base its tag points at now, for one platform. A request covers pairs: the
-// same pair of the same source commit is not requested again.
+// RebuildPair is one thing of one Dockerfile item a rebuild is requested for.
+// A request covers pairs: the same pair of the same source commit is not
+// requested again.
+//
+// A pair is of one of two kinds. With BaseDigest it is the item together with
+// the manifest digest of the base its tag points at now, for one platform.
+// With Package and Fixed it is the item together with an OS package of a
+// running image and the version that fixes findings of it, which the update
+// of every OS package in the Dockerfile is expected to install: a fixed
+// version that comes out later is another pair.
 type RebuildPair struct {
 	Item       string `json:"item"`
-	BaseDigest string `json:"base_digest"`
+	BaseDigest string `json:"base_digest,omitempty"`
+	Package    string `json:"package,omitempty"`
+	Fixed      string `json:"fixed,omitempty"`
+}
+
+// upgrade reports whether the pair is of an OS package and its fixed version.
+func (p RebuildPair) upgrade() bool { return p.Package != "" }
+
+// valid reports whether the pair is complete and of exactly one kind.
+func (p RebuildPair) valid() bool {
+	if p.Item == "" {
+		return false
+	}
+	if p.BaseDigest != "" {
+		return p.Package == "" && p.Fixed == ""
+	}
+	return p.Package != "" && p.Fixed != ""
 }
 
 // RebuildUnit is one workflow of one repository on one branch, with what the
@@ -156,7 +185,10 @@ type RebuildUnit struct {
 	Workflow   string `json:"workflow"`
 	BaseBranch string `json:"base_branch"`
 	// Items are the keys of the Dockerfile items of the plan the unit is
-	// about; empty for a unit reported from its record alone.
+	// about; empty for a unit reported from its record alone. Workloads are
+	// the workloads a request is made for, with their findings. A unit that
+	// reports a request holds what that request was made for: of the items,
+	// those the request has a pair of.
 	Items     []string          `json:"items,omitempty"`
 	Workloads []RebuildWorkload `json:"workloads,omitempty"`
 
@@ -170,6 +202,8 @@ type RebuildUnit struct {
 	RecordID    string              `json:"record_id,omitempty"`
 	RequestedAt *time.Time          `json:"requested_at,omitempty"`
 	Request     RebuildRequestState `json:"request,omitempty"`
+	// NoCache says the request asked the workflow to build without its cache.
+	NoCache bool `json:"no_cache,omitempty"`
 	// RunID and RunURL identify the run, when GitHub named it in its answer.
 	RunID  int64  `json:"run_id,omitempty"`
 	RunURL string `json:"run_url,omitempty"`
@@ -182,7 +216,7 @@ type RebuildUnit struct {
 	Progress *RebuildProgress `json:"progress,omitempty"`
 	// PlanCommit is the commit the Dockerfiles were read from.
 	PlanCommit string `json:"plan_commit,omitempty"`
-	// Pairs are the items and bases the unit's request is for.
+	// Pairs are what the unit's request is for.
 	Pairs []RebuildPair `json:"pairs,omitempty"`
 	// Covered says the request keeps the pairs from being requested again.
 	Covered bool `json:"covered,omitempty"`
@@ -249,10 +283,13 @@ type RebuildRecord struct {
 	// the head of the branch when the request was made; it is part of what
 	// the record covers.
 	PlanCommit string `json:"plan_commit"`
-	// Pairs are the items and bases the request was made for. Covered says
-	// they are not to be requested again for PlanCommit.
+	// Pairs are what the request was made for. Covered says they are not to be
+	// requested again for PlanCommit.
 	Pairs   []RebuildPair `json:"pairs"`
 	Covered bool          `json:"covered"`
+	// NoCache says the request carried the input that asks the workflow to
+	// build without its cache.
+	NoCache bool `json:"no_cache,omitempty"`
 
 	RequestedAt time.Time `json:"requested_at"`
 
@@ -354,6 +391,7 @@ func (u *RebuildUnit) fill(r RebuildRecord) {
 	at := r.RequestedAt
 	u.RequestedAt = &at
 	u.Request = r.Request
+	u.NoCache = r.NoCache
 	u.RunID, u.RunURL = r.RunID, r.RunURL
 	u.Run, u.FollowUp, u.Progress = r.Run, r.FollowUp, r.progress()
 	u.PlanCommit = r.PlanCommit
@@ -361,11 +399,38 @@ func (u *RebuildUnit) fill(r RebuildRecord) {
 	u.reported = r.reportState()
 }
 
+// describe makes a unit that reports an earlier request say what that request
+// was made for, in place of what the cycle's plan gives a reason for: the
+// request's workloads with their findings, its pairs, and of the plan's items
+// those it has a pair of. Earlier requests can stand for a unit together, each
+// for a part of it, and what became of one says nothing of the findings
+// another was made for.
+func (u *RebuildUnit) describe(r RebuildRecord) {
+	u.Workloads = r.Workloads
+	u.Pairs = append([]RebuildPair(nil), r.Pairs...)
+	var items []string
+	for _, k := range u.Items {
+		for _, p := range r.Pairs {
+			if p.Item == k {
+				items = append(items, k)
+				break
+			}
+		}
+	}
+	u.Items = items
+}
+
 func sortPairs(ps []RebuildPair) {
 	sort.Slice(ps, func(i, j int) bool {
-		if ps[i].Item != ps[j].Item {
-			return ps[i].Item < ps[j].Item
+		a, b := ps[i], ps[j]
+		switch {
+		case a.Item != b.Item:
+			return a.Item < b.Item
+		case a.BaseDigest != b.BaseDigest:
+			return a.BaseDigest < b.BaseDigest
+		case a.Package != b.Package:
+			return a.Package < b.Package
 		}
-		return ps[i].BaseDigest < ps[j].BaseDigest
+		return a.Fixed < b.Fixed
 	})
 }

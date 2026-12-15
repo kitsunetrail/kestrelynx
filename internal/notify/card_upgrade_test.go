@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/kitsunetrail/kestrelynx/internal/analyze"
@@ -204,4 +205,62 @@ func TestCardUpgrade_LineInThreadAndEmail(t *testing.T) {
 	if n := countLines(email, want); n != 2 {
 		t.Errorf("email: the line appears %d times, want 2:\n%s", n, email)
 	}
+}
+
+// The card of an OS package the Dockerfile's update is expected to fix says
+// what became of the workflow started for it, after the clause about the
+// update.
+func TestCardUpgrade_RebuildCI(t *testing.T) {
+	const a, workload = "CVE-2031-1111", "compose/shop/es"
+	ja, en := strings.TrimSuffix(upgradeJA, "）"), strings.TrimSuffix(upgradeEN, ")")
+	fs := libsslFindings()
+	finding := func(name, version, vuln string) remediation.RebuildFinding {
+		return remediation.RebuildFinding{VulnID: vuln, Name: name, Version: version, Class: scanner.ClassOS, Type: "alpine"}
+	}
+	plan := func(status remediation.RebuildStatus, reason remediation.Reason, runURL string, mutate func(*remediation.RebuildUnit)) *PlanInfo {
+		p := upgradePlan(t, remediation.TagFloating, remediation.CategoryNoCandidate, remediation.ReasonBaseUnchanged, fs, apkUpgrade())
+		it := &p.Plan.DockerfileItems[0]
+		it.Entities[0].Services = []remediation.ServiceRef{{Workload: workload}}
+		u := remediation.RebuildUnit{
+			Repository: "ex/es", Workflow: "build.yml", BaseBranch: "main", Items: []string{it.Key}, Status: status, Reason: reason, RunURL: runURL,
+			Pairs:     []remediation.RebuildPair{{Item: it.Key, Package: "libssl3", Fixed: "3.5.10-r0"}},
+			Workloads: []remediation.RebuildWorkload{{Workload: workload, Findings: []remediation.RebuildFinding{finding("libssl3", "3.5.9-r1", a)}}},
+		}
+		if mutate != nil {
+			mutate(&u)
+		}
+		p.Plan.Rebuilds = []remediation.RebuildUnit{u}
+		return p
+	}
+	runBaseCases(t, upgradeReport(t, fs...), []baseCase{
+		{"started", plan(remediation.RebuildTriggered, "", "", nil),
+			ja + "、CI の `build.yml` を起動済み）", en + ", started `build.yml` in CI)"},
+		{"started with its run", plan(remediation.RebuildTriggered, "", ciRunURL, nil),
+			ja + "、<" + ciRunURL + "|CI の build.yml を起動済み>）", en + ", <" + ciRunURL + "|started build.yml in CI>)"},
+		{"unknown", plan(remediation.RebuildUnknown, remediation.ReasonRebuildOutcomeUnknown, "", nil),
+			ja + "、CI の `build.yml` を起動できたか分からない）", en + ", whether `build.yml` started in CI is not known)"},
+		{"skipped for a file that could not be read", plan(remediation.RebuildSkipped, remediation.ReasonRebuildWorkflowUnread, "", nil),
+			ja + "、CI の `build.yml` の起動を見送った: workflow のファイルを読めなかった）",
+			en + ", did not start `build.yml` in CI: the workflow file could not be read)"},
+
+		// Nothing is added when no unit stands for the card's findings.
+		{"deferred", plan(remediation.RebuildDeferred, remediation.ReasonRebuildCycleLimit, "", nil), upgradeJA, upgradeEN},
+		{"record only", plan(remediation.RebuildTriggered, "", "", func(u *remediation.RebuildUnit) { u.RecordOnly = true }), upgradeJA, upgradeEN},
+		{"another workload", plan(remediation.RebuildTriggered, "", "", func(u *remediation.RebuildUnit) { u.Workloads[0].Workload = "compose/shop/other" }), upgradeJA, upgradeEN},
+		{"another package", plan(remediation.RebuildTriggered, "", "", func(u *remediation.RebuildUnit) {
+			u.Workloads[0].Findings = []remediation.RebuildFinding{finding("openssl", "3.5.9-r1", a)}
+		}), upgradeJA, upgradeEN},
+		{"another version", plan(remediation.RebuildTriggered, "", "", func(u *remediation.RebuildUnit) {
+			u.Workloads[0].Findings = []remediation.RebuildFinding{finding("libssl3", "3.5.0-r0", a)}
+		}), upgradeJA, upgradeEN},
+		{"another finding", plan(remediation.RebuildTriggered, "", "", func(u *remediation.RebuildUnit) {
+			u.Workloads[0].Findings = []remediation.RebuildFinding{finding("libssl3", "3.5.9-r1", "CVE-2031-9999")}
+		}), upgradeJA, upgradeEN},
+		{"another item", plan(remediation.RebuildTriggered, "", "", func(u *remediation.RebuildUnit) { u.Items = []string{"another item"} }), upgradeJA, upgradeEN},
+	})
+
+	// Without a unit the line is the one of the update alone.
+	p := plan(remediation.RebuildTriggered, "", "", nil)
+	p.Plan.Rebuilds = nil
+	runBaseCases(t, upgradeReport(t, fs...), []baseCase{{"no unit", p, upgradeJA, upgradeEN}})
 }

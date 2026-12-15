@@ -766,3 +766,161 @@ func TestWebhook_RebuildFollowUp(t *testing.T) {
 		}
 	}
 }
+
+// --- Workflows started for the Dockerfile's update of the OS packages ---
+
+const (
+	ciStartedJA = "再ビルド: CI の `build.yml` を起動済み"
+	ciStartedEN = "Rebuild: started `build.yml` in CI"
+)
+
+// The line of a started workflow is shown for an item that is not a floating
+// base the rebuild check is about, and is not shown when no unit has the item.
+func TestPlanMessage_RebuildCIOfItemsWithoutARebuildCheck(t *testing.T) {
+	noCandidate := remediation.DockerfileItem{
+		Key: "dockerfile:ex/app@main:cron/Dockerfile#stages[0]", Workloads: []string{ciAPI},
+		Category: remediation.CategoryNoCandidate, Reason: remediation.ReasonBaseUnchanged, Source: dockerfileSource(),
+		BaseRef: "python:3.12-slim", BaseKind: remediation.TagFloating,
+	}
+	manual := remediation.DockerfileItem{
+		Key: "dockerfile:ex/app@main:Dockerfile#stages[0]", Workloads: []string{ciAPI},
+		Category: remediation.CategoryManual, Reason: remediation.ReasonIntroducedKEV, Source: dockerfileSource(),
+		BaseRef: "node:20.1.0-slim", BaseKind: remediation.TagPinned,
+		Candidate: &remediation.ImageState{Ref: "node:20.1.4-slim", Tag: "20.1.4-slim"},
+	}
+	for name, it := range map[string]remediation.DockerfileItem{"no candidate": noCandidate, "manual": manual} {
+		for _, l := range []struct {
+			lang Language
+			line string
+		}{{LanguageJA, ciStartedJA}, {LanguageEN, ciStartedEN}} {
+			with := ciPlanText(t, ciPlan(it, []remediation.RebuildUnit{ciUnit(it, remediation.RebuildTriggered, "", ciAPI)}), l.lang)
+			if n := strings.Count(with, l.line); n != 1 {
+				t.Errorf("%s (%s): the line appears %d times in\n%s", name, l.lang, n, with)
+			}
+			// A unit of another item does not show here.
+			elsewhere := ciUnit(it, remediation.RebuildTriggered, "", ciAPI)
+			elsewhere.Items = []string{"another item"}
+			without := ciPlanText(t, ciPlan(it, nil), l.lang)
+			other := ciPlanText(t, ciPlan(it, []remediation.RebuildUnit{elsewhere}), l.lang)
+			if strings.Contains(without, "build.yml") || strings.Contains(other, "build.yml") {
+				t.Errorf("%s (%s): the workflow is named without a unit of the item:\n%s\n%s", name, l.lang, without, other)
+			}
+		}
+	}
+
+	// A unit left to a later cycle says nothing.
+	u := ciUnit(noCandidate, remediation.RebuildDeferred, remediation.ReasonRebuildCycleLimit, ciAPI)
+	if got := ciPlanText(t, ciPlan(noCandidate, []remediation.RebuildUnit{u}), LanguageEN); strings.Contains(got, "build.yml") {
+		t.Errorf("deferred: %s", got)
+	}
+}
+
+// An item that has a pull request unit shows the line in the entry of the unit.
+func TestPlanMessage_RebuildCIOfAnItemWithAPullRequest(t *testing.T) {
+	r, _, _ := planCycleFixture()
+	adopted := dockerfilePRInfo().Plan.DockerfileItems[0]
+	for _, l := range []struct {
+		lang Language
+		line string
+	}{{LanguageJA, ciStartedJA}, {LanguageEN, ciStartedEN}} {
+		p := dockerfilePRInfo()
+		if got := slackPlanText(r, p, l.lang); strings.Contains(got, "build.yml") {
+			t.Fatalf("%s: the workflow is named without a unit:\n%s", l.lang, got)
+		}
+		p.Plan.Rebuilds = []remediation.RebuildUnit{ciUnit(adopted, remediation.RebuildTriggered, "", "compose/shop/app")}
+		got := slackPlanText(r, p, l.lang)
+		if n := strings.Count(got, l.line); n != 1 {
+			t.Fatalf("%s: the line appears %d times in\n%s", l.lang, n, got)
+		}
+		// It is in the entry of the pull request, before the entry of the next item.
+		entry := got[strings.Index(got, "pull/7"):]
+		if i, j := strings.Index(entry, l.line), strings.Index(entry, "python:3.12-slim"); i < 0 || (j >= 0 && j < i) {
+			t.Errorf("%s: the line is not in the entry of the pull request:\n%s", l.lang, got)
+		}
+	}
+}
+
+// A floating base whose comparison shows nothing going away has no guidance
+// to rebuild, and still shows the workflow that was started for it. One with
+// something going away shows it once, in place of the guidance.
+func TestPlanMessage_RebuildCIOfAFloatingBase(t *testing.T) {
+	nothing := rebuildCheckItem(rebuildNothingGone())
+	nothing.Workloads = []string{ciAPI}
+	for _, l := range []struct {
+		lang Language
+		line string
+	}{{LanguageJA, ciStartedJA}, {LanguageEN, ciStartedEN}} {
+		without := ciPlanText(t, ciPlan(nothing, nil), l.lang)
+		if strings.Contains(without, "build.yml") || strings.Contains(without, l.line) {
+			t.Errorf("%s: without a unit:\n%s", l.lang, without)
+		}
+		with := ciPlanText(t, ciPlan(nothing, []remediation.RebuildUnit{ciUnit(nothing, remediation.RebuildTriggered, "", ciAPI)}), l.lang)
+		if n := strings.Count(with, l.line); n != 1 {
+			t.Errorf("%s: nothing gone: the line appears %d times in\n%s", l.lang, n, with)
+		}
+		if !strings.Contains(with, nothing.Source.Path) {
+			t.Errorf("%s: nothing gone: the Dockerfile is not named:\n%s", l.lang, with)
+		}
+
+		gone := ciItem()
+		got := ciPlanText(t, ciPlan(gone, []remediation.RebuildUnit{ciUnit(gone, remediation.RebuildTriggered, "", ciAPI, ciWeb)}), l.lang)
+		if n := strings.Count(got, l.line); n != 1 {
+			t.Errorf("%s: something gone: the line appears %d times in\n%s", l.lang, n, got)
+		}
+		if n := strings.Count(got, "build.yml"); n != 1 {
+			t.Errorf("%s: something gone: the workflow is named %d times in\n%s", l.lang, n, got)
+		}
+	}
+}
+
+func TestPlanReasonText_RebuildWorkflowUnread(t *testing.T) {
+	if got := planReasonText(LanguageEN, "rebuild_workflow_unread"); got != "the workflow file could not be read" {
+		t.Errorf("en: %q", got)
+	}
+	if got := planReasonText(LanguageJA, "rebuild_workflow_unread"); got != "workflow のファイルを読めなかった" {
+		t.Errorf("ja: %q", got)
+	}
+	it := ciItem()
+	u := ciUnit(it, remediation.RebuildSkipped, remediation.ReasonRebuildWorkflowUnread, ciAPI, ciWeb)
+	if got, want := ciPlanText(t, ciPlan(it, []remediation.RebuildUnit{u}), LanguageEN),
+		"did not start `build.yml` in CI: the workflow file could not be read (it is decided again next time)"; !strings.Contains(got, want) {
+		t.Errorf("missing %q in\n%s", want, got)
+	}
+}
+
+// A unit that asked the workflow to build without its cache says so in the
+// payload, with the pairs of the OS packages it was made for; any other unit
+// has neither key of a package nor the input.
+func TestWebhook_RebuildUnitNoCache(t *testing.T) {
+	r, changed, _ := planCycleFixture()
+	it := ciItem()
+	asked := ciUnit(it, remediation.RebuildTriggered, "", ciAPI)
+	asked.NoCache = true
+	asked.Pairs = []remediation.RebuildPair{{Item: it.Key, Package: "musl", Fixed: "1.2.4-r1"}}
+	plain := ciUnit(it, remediation.RebuildTriggered, "", ciWeb)
+	plain.Workflow = "web.yml"
+	plain.Pairs = []remediation.RebuildPair{{Item: it.Key, BaseDigest: "sha256:" + strings.Repeat("1", 64)}}
+	rem := webhookJSON(t, BuildWebhookPayloadWithPlan(r, &changed, ciPlan(it, []remediation.RebuildUnit{asked, plain})))["remediation"].(map[string]any)
+	units, ok := rem["rebuilds"].([]any)
+	if !ok || len(units) != 2 {
+		t.Fatalf("rebuilds: %v", rem["rebuilds"])
+	}
+	first, second := units[0].(map[string]any), units[1].(map[string]any)
+	if first["no_cache"] != true {
+		t.Errorf("the unit that asked for no cache: %v", first)
+	}
+	if _, has := second["no_cache"]; has {
+		t.Errorf("a unit that did not ask for it carries the key: %v", second)
+	}
+	pair := first["pairs"].([]any)[0].(map[string]any)
+	if pair["package"] != "musl" || pair["fixed"] != "1.2.4-r1" || pair["item"] != it.Key {
+		t.Errorf("pair of a package: %v", pair)
+	}
+	if _, has := pair["base_digest"]; has {
+		t.Errorf("a pair of a package carries a base digest: %v", pair)
+	}
+	pair = second["pairs"].([]any)[0].(map[string]any)
+	if pair["base_digest"] == nil || pair["package"] != nil || pair["fixed"] != nil {
+		t.Errorf("pair of a base: %v", pair)
+	}
+}

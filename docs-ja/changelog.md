@@ -11,6 +11,7 @@ KestreLynxの各版の主な変更をまとめています。版のリンクを�
 
 | 版 | 公開日 | 主な変更 |
 | --- | --- | --- |
+| [v0.14.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.0) | 2026年12月16日 | 脆弱性修正のためにGitHub Actionsで再ビルドを起動する機能を追加 |
 | [v0.13.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.13.0) | 2026年12月14日 | 通知先の設定を任意に変更 |
 | [v0.12.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.12.0) | 2026年12月10日 | Sensorの導入手順を簡略化 |
 | [v0.11.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.11.0) | 2026年12月10日 | 未使用のapkパッケージを`Dockerfile`から削除するPRの作成に対応 |

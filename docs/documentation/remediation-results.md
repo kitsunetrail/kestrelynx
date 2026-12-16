@@ -199,7 +199,8 @@ The following example reports that the target findings for an earlier rebuild re
 ```text
 CI rebuilds
 example/application (main)
-Rebuild: the run of `build.yml` in CI succeeded (view run); across all the images this request covers, with each finding looked for in the running images it was expected to leave: 2 gone, none remaining (checked 12-14 09:00)
+Rebuild: the run of `build.yml` in CI succeeded (view run)
+  • targeted findings: all 2 resolved
 ```
 
 When a problem prevents rebuilds from starting, the reason appears as follows.

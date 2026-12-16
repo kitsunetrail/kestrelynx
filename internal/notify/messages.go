@@ -654,35 +654,35 @@ type messages struct {
 	PlanRebuildCIRunFailure   string
 	PlanRebuildCIRunCancelled string
 	PlanRebuildCIRunUnknown   string
-	// What looking at the running images after the request ended with. The
-	// texts say what the check found, and nothing of when the images changed:
-	// that may have been before the request went out.
-	// PlanRebuildCIThen joins it (%[2]s) to what is said of the workflow
-	// (%[1]s). The counts are findings: gone, and remaining where there are
-	// two; the last argument of those texts is when the check of the images began.
-	// The counts are of the whole request, which may be for several images, and
-	// the text is shown under each of them: it says so, and that a finding was
-	// looked for in the images it was expected to leave, not in every image.
-	// The number of PlanRebuildCIExpired is the days a request is followed up.
-	PlanRebuildCIThen       string
+	// What looking at the running images after the request ended with. Each is
+	// a bullet line (it starts with "  • ") under the rebuild line of the
+	// request, and says what the check found and nothing of when the images
+	// changed: that may have been before the request went out. The counts are
+	// findings, of the whole request, which may be for several images: the
+	// arguments of PlanRebuildCIRemaining are the total, those gone and those
+	// remaining. The number of PlanRebuildCIExpired is the days a request is
+	// followed up.
 	PlanRebuildCINotSeenYet string
 	PlanRebuildCIResolved   string
 	PlanRebuildCIRemaining  string
 	PlanRebuildCIExpired    string
-	PlanRebuildCIUnknown    string
-	PlanRebuildCIRefused    string
-	PlanRebuildCISkipped    string
-	PlanRebuildCIBlocked    string
-	PlanRebuildCIHeading    string
-	PlanRebuildCIUnit       string
-	PlanRebuildCIProblem    string
-	PlanRebuildGone         string // "  • gone if the current base's version carries over: %s"
-	PlanRebuildRemaining    string // "  • also in the current base: %s"
-	PlanRebuildNotInBase    string // "  • not in the current base: %s"
-	PlanRebuildOnlyInBase   string // "  • new in the current base: %s"
-	PlanRebuildOwner        string // "%[1]s %[2]s (%[3]d packages with what it bundles)"
-	PlanRebuildOwnerPart    string // "%[2]d packages bundled with %[1]s"
-	PlanBaseNotDeployed     string // "PR %[1]s (base image %[2]s %[3]s → %[4]s) is merged, but ..." (pull request link, image, old tag, new tag)
+	// PlanRebuildCIUnknown is the rebuild line of a request whose start is not
+	// known; PlanRebuildCIUnknownNote is the bullet line under it.
+	PlanRebuildCIUnknown     string
+	PlanRebuildCIUnknownNote string
+	PlanRebuildCIRefused     string
+	PlanRebuildCISkipped     string
+	PlanRebuildCIBlocked     string
+	PlanRebuildCIHeading     string
+	PlanRebuildCIUnit        string
+	PlanRebuildCIProblem     string
+	PlanRebuildGone          string // "  • gone if the current base's version carries over: %s"
+	PlanRebuildRemaining     string // "  • also in the current base: %s"
+	PlanRebuildNotInBase     string // "  • not in the current base: %s"
+	PlanRebuildOnlyInBase    string // "  • new in the current base: %s"
+	PlanRebuildOwner         string // "%[1]s %[2]s (%[3]d packages with what it bundles)"
+	PlanRebuildOwnerPart     string // "%[2]d packages bundled with %[1]s"
+	PlanBaseNotDeployed      string // "PR %[1]s (base image %[2]s %[3]s → %[4]s) is merged, but ..." (pull request link, image, old tag, new tag)
 	// The removal of packages no container was seen to use.
 	PlanLblRemoval           string // "Removal"
 	PlanLblRemovalCandidate  string // "Removal candidate"
@@ -703,7 +703,7 @@ type messages struct {
 	PlanRemovalNotProposed   string // "Build stages with no package removal proposed: %s" (reasons with counts)
 	PlanRemovalReasonCount   string // "%[1]s ×%[2]d" (reason, count)
 	PlanBaseLayersMismatch   string // "the running image was not built from %s, which the FROM names (...)" (base image reference)
-	PlanRebuildRuntime       string // "%[1]s has %[2]s %[3]s now; ... %[5]d of the %[6]d findings of %[2]s %[4]s are expected to disappear ..." (base ref, runtime, base version, installed version, disappearing, total)
+	PlanRebuildRuntime       string // "  • expected to be resolved: %[1]s (%[2]d of %[3]d findings)" (runtime change from the installed to the base version, disappearing, total)
 	PlanRuntimeEOL           string // "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating" (runtime name, date)
 	PlanRuntimeEOLNoDate     string // the same for a runtime the table has no date for (runtime name)
 	PlanRubyCooldown         string // "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets" (days)
@@ -1255,12 +1255,12 @@ var enMessages = messages{
 	PlanRebuildCIRunFailure:      "the run of `%[1]s` in CI failed",
 	PlanRebuildCIRunCancelled:    "the run of `%[1]s` in CI was cancelled",
 	PlanRebuildCIRunUnknown:      "how the run of `%[1]s` in CI ended could not be read",
-	PlanRebuildCIThen:            "%[1]s; %[2]s",
-	PlanRebuildCINotSeenYet:      "whether the findings are gone from the image is not confirmed yet",
-	PlanRebuildCIResolved:        "across all the images this request covers, with each finding looked for in the running images it was expected to leave: %[1]d gone, none remaining (checked %[2]s)",
-	PlanRebuildCIRemaining:       "across all the images this request covers, with each finding looked for in the running images it was expected to leave: %[1]d gone, %[2]d remaining (checked %[3]s)",
-	PlanRebuildCIExpired:         "checking ended %[1]d days after the request",
-	PlanRebuildCIUnknown:         "whether `%[1]s` started in CI is not known (check the workflow's runs on GitHub; it is not started again automatically)",
+	PlanRebuildCINotSeenYet:      "  • whether the findings are resolved is not confirmed yet",
+	PlanRebuildCIResolved:        "  • targeted findings: all %[1]d resolved",
+	PlanRebuildCIRemaining:       "  • targeted findings: %[2]d of %[1]d resolved, %[3]d remaining",
+	PlanRebuildCIExpired:         "  • checking ended %[1]d days after the request",
+	PlanRebuildCIUnknown:         "whether `%[1]s` started in CI is not known",
+	PlanRebuildCIUnknownNote:     "  • check the workflow's runs on GitHub (it is not started again automatically)",
 	PlanRebuildCIRefused:         "could not start `%[1]s` in CI: %[2]s (it is tried again next time)",
 	PlanRebuildCISkipped:         "did not start `%[1]s` in CI: %[2]s (it is decided again next time)",
 	PlanRebuildCIBlocked:         "did not start `%[1]s` in CI: %[2]s",
@@ -1293,7 +1293,7 @@ var enMessages = messages{
 	PlanRemovalNotProposed:       "Build stages with no package removal proposed: %s",
 	PlanRemovalReasonCount:       "%[1]s ×%[2]d",
 	PlanBaseLayersMismatch:       "the running image was not built from %s, which the FROM names (the image was not rebuilt after the Dockerfile changed, or the tag was moved after the build)",
-	PlanRebuildRuntime:           "%[2]s in the current %[1]s is %[3]s; if the rebuild takes over this version, %[5]d of the %[6]d findings of the detected %[2]s %[4]s are expected to disappear (the rebuilt image is not checked)",
+	PlanRebuildRuntime:           "  • expected to be resolved: %[1]s (%[2]d of %[3]d findings)",
 	PlanRuntimeEOL:               "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating",
 	PlanRuntimeEOLNoDate:         "%[1]s is past the end of its support; upgrade the runtime before updating",
 	PlanRubyCooldown:             "a version the update brings in was published less than %d days ago, the cooldown the Gemfile sets",
@@ -1841,12 +1841,12 @@ var jaMessages = messages{
 	PlanRebuildCIRunFailure:      "CI の `%[1]s` の実行は失敗",
 	PlanRebuildCIRunCancelled:    "CI の `%[1]s` の実行は取り消された",
 	PlanRebuildCIRunUnknown:      "CI の `%[1]s` の実行の結果を確認できなかった",
-	PlanRebuildCIThen:            "%[1]s。%[2]s",
-	PlanRebuildCINotSeenYet:      "イメージで所見が消えたかはまだ確認できていない",
-	PlanRebuildCIResolved:        "この起動の要求に含まれる全イメージで、対象の所見 %[1]d 件はどれも、それぞれの稼働中のイメージになかった（%[2]s の確認）",
-	PlanRebuildCIRemaining:       "この起動の要求に含まれる全イメージで、対象の所見をそれぞれの稼働中のイメージで調べたところ、%[1]d 件はなく、%[2]d 件が残っていた（%[3]s の確認）",
-	PlanRebuildCIExpired:         "起動の要求から %[1]d 日たったので確認を終了",
-	PlanRebuildCIUnknown:         "CI の `%[1]s` を起動できたか分からない（GitHub の Actions で実行を確かめる。自動では起動し直さない）",
+	PlanRebuildCINotSeenYet:      "  • 所見が解消したかは未確認",
+	PlanRebuildCIResolved:        "  • 対象の所見 %[1]d 件は解消",
+	PlanRebuildCIRemaining:       "  • 対象の所見 %[1]d 件のうち %[2]d 件は解消、%[3]d 件が残っている",
+	PlanRebuildCIExpired:         "  • 起動の要求から %[1]d 日たったので確認を終了",
+	PlanRebuildCIUnknown:         "CI の `%[1]s` を起動できたか分からない",
+	PlanRebuildCIUnknownNote:     "  • GitHub の Actions で実行を確認（自動では起動し直さない）",
 	PlanRebuildCIRefused:         "CI の `%[1]s` を起動できなかった: %[2]s（次回もう一度試す）",
 	PlanRebuildCISkipped:         "CI の `%[1]s` の起動を見送った: %[2]s（次回あらためて判断する）",
 	PlanRebuildCIBlocked:         "CI の `%[1]s` の起動を見送った: %[2]s",
@@ -1879,7 +1879,7 @@ var jaMessages = messages{
 	PlanRemovalNotProposed:       "パッケージの削除を提案しなかったビルドステージ: %s",
 	PlanRemovalReasonCount:       "%[1]s（%[2]d件）",
 	PlanBaseLayersMismatch:       "稼働中のイメージが FROM の %s から作られていない（Dockerfile を変えた後にイメージを作り直していないか、タグの中身が作成後に差し替わった）",
-	PlanRebuildRuntime:           "現在の %[1]s の %[2]s は %[3]s。この版を引き継げば、検出中の %[2]s %[4]s の %[6]d 件のうち %[5]d 件は出なくなる見込み(再ビルド後のイメージは未確認)",
+	PlanRebuildRuntime:           "  • 解消する見込み: %[1]s（%[3]d 件中 %[2]d 件）",
 	PlanRuntimeEOL:               "%[1]s は %[2]s にサポート終了。実行環境を上げてから更新してください",
 	PlanRuntimeEOLNoDate:         "%[1]s はサポート終了。実行環境を上げてから更新してください",
 	PlanRubyCooldown:             "更新で入る版の公開から、Gemfile の cooldown の %d 日が経っていない",

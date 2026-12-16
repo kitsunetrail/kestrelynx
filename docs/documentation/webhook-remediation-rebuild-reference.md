@@ -338,7 +338,6 @@ The timestamp fields differ as follows.
 | `follow_up.closed_at` | string | Time KestreLynx began checking earlier rebuild requests in the cycle when follow-up checks ended | omitted while checks continue |
 | `progress.at` | string | Time KestreLynx began retrieving the list of running containers in the cycle when follow-up checks ended | omitted when `progress` is absent |
 
-Slack and email use `progress.at` for the check time shown alongside the counts.
 After follow-up checks end, KestreLynx displays the results and timestamps recorded at completion without checking the run or images again for the same request.
 
 Even when KestreLynx confirms that the findings have been resolved, it cannot establish that the running images were built by that run.

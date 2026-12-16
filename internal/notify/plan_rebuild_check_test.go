@@ -102,12 +102,12 @@ func TestPlanMessage_RebuildCheckRuntime(t *testing.T) {
 	it := rebuildCheckItem(&remediation.RebuildCheck{Status: remediation.RebuildChecked})
 	it.RebuildRuntimes = rr(nil, []string{"CVE-1"})
 	got := rebuildPlanText(t, it, LanguageJA)
-	if strings.Contains(got, "再ビルド") || strings.Contains(got, "件のうち") {
+	if strings.Contains(got, "再ビルド") || strings.Contains(got, "解消する見込み") {
 		t.Errorf("only remaining:\n%s", got)
 	}
 	it.RebuildRuntimes = rr([]string{"CVE-1"}, nil)
 	got = rebuildPlanText(t, it, LanguageJA)
-	if !strings.Contains(got, "再ビルド 1件") || !strings.Contains(got, "1 件のうち 1 件") {
+	if !strings.Contains(got, "再ビルド 1件") || !strings.Contains(got, "（1 件中 1 件）") {
 		t.Errorf("disappearing:\n%s", got)
 	}
 }

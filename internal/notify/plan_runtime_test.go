@@ -41,8 +41,8 @@ func TestPlanMessage_DockerfileRebuildRuntime(t *testing.T) {
 		LanguageEN: "pull the base again, rebuild the image (for example with `docker build --pull`) and deploy it again",
 	}
 	line := map[Language]string{
-		LanguageJA: "現在の node:22-alpine の Node.js は 22.23.4。この版を引き継げば、検出中の Node.js 22.23.3 の 3 件のうち 3 件は出なくなる見込み(再ビルド後のイメージは未確認)",
-		LanguageEN: "Node.js in the current node:22-alpine is 22.23.4; if the rebuild takes over this version, 3 of the 3 findings of the detected Node.js 22.23.3 are expected to disappear (the rebuilt image is not checked)",
+		LanguageJA: "  • 解消する見込み: Node.js 22.23.3 → 22.23.4（3 件中 3 件）",
+		LanguageEN: "  • expected to be resolved: Node.js 22.23.3 → 22.23.4 (3 of 3 findings)",
 	}
 	for _, lang := range []Language{LanguageJA, LanguageEN} {
 		for origin, guide := range map[remediation.DockerfileOrigin]map[Language]string{
@@ -69,12 +69,27 @@ func TestPlanMessage_DockerfileRebuildRuntime(t *testing.T) {
 	it := runtimeRebuildItem(remediation.DockerfileFromCompose)
 	it.RebuildRuntimes[0].Disappearing = []string{"CVE-1"}
 	it.RebuildRuntimes[0].Remaining = []string{"CVE-2", "CVE-3"}
-	if got := rebuildPlanText(t, it, LanguageJA); !strings.Contains(got, "22.23.3 の 3 件のうち 1 件は出なくなる") {
+	if got := rebuildPlanText(t, it, LanguageJA); !strings.Contains(got, "（3 件中 1 件）") {
 		t.Errorf("partial: %s", got)
+	}
+	if got := rebuildPlanText(t, it, LanguageEN); !strings.Contains(got, "(1 of 3 findings)") {
+		t.Errorf("partial: %s", got)
+	}
+	// The runtime line comes before the lines of the packages compared with
+	// the current base.
+	it.RebuildCheck = &remediation.RebuildCheck{Status: remediation.RebuildChecked,
+		Gone: []remediation.RebuildPackage{{Name: "openssl", Version: "3.5.1", BaseVersion: "3.5.2"}}}
+	for lang, want := range map[Language]string{
+		LanguageJA: "  • 解消する見込み: Node.js 22.23.3 → 22.23.4（3 件中 1 件）\n  • 現在のベースの版を引き継げば消える見込み: openssl 3.5.1 → 3.5.2",
+		LanguageEN: "  • expected to be resolved: Node.js 22.23.3 → 22.23.4 (1 of 3 findings)\n  • gone if the current base's version carries over: openssl 3.5.1 → 3.5.2",
+	} {
+		if got := rebuildPlanText(t, it, lang); !strings.Contains(got, want) {
+			t.Errorf("%s: missing the two lines in order %q in\n%s", lang, want, got)
+		}
 	}
 	// No record, no runtime line.
 	it.RebuildRuntimes = nil
-	if got := rebuildPlanText(t, it, LanguageJA); strings.Contains(got, "引き継げば") {
+	if got := rebuildPlanText(t, it, LanguageJA); strings.Contains(got, "解消する見込み") {
 		t.Errorf("a runtime line without a record: %s", got)
 	}
 }

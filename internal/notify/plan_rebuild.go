@@ -17,31 +17,32 @@ func workflowInCode(workflow string) string {
 }
 
 // rebuildUnitText is what the plan message says of what became of a unit's
-// request. It is "" for a unit that has nothing to say: one left to a later
+// request: the text of the rebuild line and the bullet lines that go under it.
+// The head is "" for a unit that has nothing to say: one left to a later
 // cycle for a limit, or one whose status is not known.
 //
-// A request that went out is followed by how its run ended and by what
-// looking at the running images ended with. Both are said as what was seen
-// after the request, not as what the request did.
-func (b *planBuilder) rebuildUnitText(u remediation.RebuildUnit) string {
+// A request that went out is followed by how its run ended, in the head, and
+// by what looking at the running images ended with, in the notes. Both are
+// said as what was seen after the request, not as what the request did.
+func (b *planBuilder) rebuildUnitText(u remediation.RebuildUnit) (head string, notes []string) {
 	msg := b.msg
 	wf := workflowInCode(u.Workflow)
 	switch u.Status {
 	case remediation.RebuildTriggered:
-		head, run := msg.PlanRebuildCIStarted, rebuildRunEnded(u)
+		format, run := msg.PlanRebuildCIStarted, rebuildRunEnded(u)
 		switch run {
 		case remediation.RebuildRunSuccess:
-			head = msg.PlanRebuildCIRunSuccess
+			format = msg.PlanRebuildCIRunSuccess
 		case remediation.RebuildRunFailure:
-			head = msg.PlanRebuildCIRunFailure
+			format = msg.PlanRebuildCIRunFailure
 		case remediation.RebuildRunCancelled:
-			head = msg.PlanRebuildCIRunCancelled
+			format = msg.PlanRebuildCIRunCancelled
 		case remediation.RebuildRunUnknown:
-			head = msg.PlanRebuildCIRunUnknown
+			format = msg.PlanRebuildCIRunUnknown
 		}
-		text := fmt.Sprintf(head, wf)
+		head = fmt.Sprintf(format, wf)
 		if u.RunURL != "" {
-			text = fmt.Sprintf(msg.PlanRebuildCIWithRun, text, mrkdwnLink(u.RunURL, msg.PlanRebuildCIRunLink))
+			head = fmt.Sprintf(msg.PlanRebuildCIWithRun, head, mrkdwnLink(u.RunURL, msg.PlanRebuildCIRunLink))
 		}
 		seen := b.rebuildProgressText(u.Progress)
 		// A run that succeeded says nothing of the images. While they are still
@@ -50,17 +51,24 @@ func (b *planBuilder) rebuildUnitText(u remediation.RebuildUnit) string {
 		if seen == "" && run == remediation.RebuildRunSuccess && (u.FollowUp == nil || u.FollowUp.Closed == "") {
 			seen = msg.PlanRebuildCINotSeenYet
 		}
-		return b.rebuildThen(text, seen)
+		if seen != "" {
+			notes = append(notes, seen)
+		}
+		return head, notes
 	case remediation.RebuildUnknown:
-		return b.rebuildThen(fmt.Sprintf(msg.PlanRebuildCIUnknown, wf), b.rebuildProgressText(u.Progress))
+		notes = append(notes, msg.PlanRebuildCIUnknownNote)
+		if seen := b.rebuildProgressText(u.Progress); seen != "" {
+			notes = append(notes, seen)
+		}
+		return fmt.Sprintf(msg.PlanRebuildCIUnknown, wf), notes
 	case remediation.RebuildRefused:
-		return fmt.Sprintf(msg.PlanRebuildCIRefused, wf, b.reason(u.Reason))
+		return fmt.Sprintf(msg.PlanRebuildCIRefused, wf, b.reason(u.Reason)), nil
 	case remediation.RebuildSkipped:
-		return fmt.Sprintf(msg.PlanRebuildCISkipped, wf, b.reason(u.Reason))
+		return fmt.Sprintf(msg.PlanRebuildCISkipped, wf, b.reason(u.Reason)), nil
 	case remediation.RebuildBlocked:
-		return fmt.Sprintf(msg.PlanRebuildCIBlocked, wf, b.reason(u.Reason))
+		return fmt.Sprintf(msg.PlanRebuildCIBlocked, wf, b.reason(u.Reason)), nil
 	}
-	return ""
+	return "", nil
 }
 
 // rebuildRunEnded is how the run of a unit's request ended, "" while it has
@@ -72,29 +80,19 @@ func rebuildRunEnded(u remediation.RebuildUnit) remediation.RebuildRunState {
 	return u.Run.State
 }
 
-// rebuildThen joins what is said of the workflow with what was seen since.
-func (b *planBuilder) rebuildThen(text, seen string) string {
-	if seen == "" {
-		return text
-	}
-	return fmt.Sprintf(b.msg.PlanRebuildCIThen, text, seen)
-}
-
 // rebuildProgressText is what following the request up ended with, "" when
-// there is nothing of it to say. What the images showed is said with the time
-// the check of them began: the request is not looked at again after that, and
-// the text stays as it is for as long as the unit is reported.
+// there is nothing of it to say. It is a bullet line for under the rebuild
+// line of the unit; the counts are of the whole request.
 func (b *planBuilder) rebuildProgressText(p *remediation.RebuildProgress) string {
 	if p == nil {
 		return ""
 	}
 	msg := b.msg
-	at := p.At.In(b.plan.GeneratedAt.Location()).Format("01-02 15:04")
 	switch p.Phase {
 	case remediation.RebuildPhaseResolved:
-		return fmt.Sprintf(msg.PlanRebuildCIResolved, p.Gone, at)
+		return fmt.Sprintf(msg.PlanRebuildCIResolved, p.Gone)
 	case remediation.RebuildPhaseRemaining:
-		return fmt.Sprintf(msg.PlanRebuildCIRemaining, p.Gone, p.Remaining, at)
+		return fmt.Sprintf(msg.PlanRebuildCIRemaining, p.Gone+p.Remaining, p.Gone, p.Remaining)
 	case remediation.RebuildPhaseExpired:
 		return fmt.Sprintf(msg.PlanRebuildCIExpired, remediation.RebuildFollowUpDays)
 	}
@@ -125,20 +123,26 @@ func rebuildInForce(u remediation.RebuildUnit) bool {
 	return true
 }
 
+// rebuildTextOf is the head and the notes of a unit of the plan.
+type rebuildTextOf struct {
+	head  string
+	notes []string
+}
+
 // rebuildTexts are the texts of the units of the plan that are about the
 // Dockerfile item it, in plan order, and whether the requests in force
 // together cover every workload of the item.
-func (b *planBuilder) rebuildTexts(it remediation.DockerfileItem) (texts []string, covered bool) {
+func (b *planBuilder) rebuildTexts(it remediation.DockerfileItem) (texts []rebuildTextOf, covered bool) {
 	in := map[string]bool{}
 	for _, u := range b.plan.Rebuilds {
 		if u.RecordOnly || !u.HasItem(it.Key) {
 			continue
 		}
-		text := b.rebuildUnitText(u)
-		if text == "" {
+		head, notes := b.rebuildUnitText(u)
+		if head == "" {
 			continue
 		}
-		texts = append(texts, text)
+		texts = append(texts, rebuildTextOf{head, notes})
 		if !rebuildInForce(u) {
 			continue
 		}
@@ -171,12 +175,15 @@ func (b *planBuilder) buildRebuildStage() {
 		if !u.RecordOnly || b.opts.normalize {
 			continue
 		}
-		text := b.rebuildUnitText(u)
-		if text == "" {
+		head, notes := b.rebuildUnitText(u)
+		if head == "" {
 			continue
 		}
 		e.plain(fmt.Sprintf(b.msg.PlanRebuildCIUnit, litMrkdwn(u.Repository), litMrkdwn(u.BaseBranch)))
-		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, text))
+		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, head))
+		for _, n := range notes {
+			e.plain(n)
+		}
 	}
 	for _, p := range b.plan.RebuildProblems {
 		e.plain(fmt.Sprintf(b.msg.PlanRebuildCIProblem, b.reason(p.Reason)))

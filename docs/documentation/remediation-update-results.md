@@ -154,7 +154,7 @@ The lines and notes accompanying rebuild guidance have the following meanings.
 | `also in the current base` | The current base also contains the target findings, so they are expected to remain after rebuilding |
 | `not in the current base` | The package is absent from the corresponding location in the current base, so whether rebuilding changes the findings is unknown |
 | `new in the current base` | The current base contains findings absent from the corresponding location in the running image, so rebuilding is expected to introduce those findings |
-| `Node.js in the current … is …; if the rebuild takes over this version` | Expected findings if the current base's runtime version carries over |
+| `expected to be resolved: Node.js … → … (… of … findings)` | Expected findings if the current base's runtime version carries over |
 | `(some findings could not be confirmed)` or `(which findings disappear could not be confirmed)` | Some findings or the findings expected to disappear could not be confirmed |
 
 Estimates are not results from checking the rebuilt image.
@@ -165,12 +165,14 @@ If no fixed Go version is displayed, see [Standard library rebuild guidance](rem
 
 ### Workflow start and follow-up results {#workflow-results}
 
-A line beginning with `Rebuild:` and containing `in CI` shows the workflow start result, run result, and check of the running images in that order on a single line, as far as the results are known.
+The first line, which begins with `Rebuild:` and contains `in CI`, shows the workflow start or run result.
+The result of checking the running images appears on a bulleted line below it.
 
 In the following example, the run succeeded and both target findings disappeared.
 
 ```text
-Rebuild: the run of `build.yml` in CI succeeded (view run); across all the images this request covers, with each finding looked for in the running images it was expected to leave: 2 gone, none remaining (checked 12-14 09:00)
+Rebuild: the run of `build.yml` in CI succeeded (view run)
+  • targeted findings: all 2 resolved
 ```
 
 The following table shows the displays and actions for each start and run result.
@@ -180,7 +182,7 @@ The following table shows the displays and actions for each start and run result
 | ``started `build.yml` in CI`` | GitHub accepted the rebuild request | Check the run in GitHub Actions |
 | ``could not start `build.yml` in CI: … (it is tried again next time)`` | GitHub refused the rebuild request | Correct the workflow or settings according to the displayed reason |
 | ``did not start `build.yml` in CI: … (it is decided again next time)`` | KestreLynx did not request a rebuild this time | Check the next cycle's remediation plan |
-| ``whether `build.yml` started in CI is not known (…)`` | It is unknown whether GitHub accepted the rebuild request | Check GitHub Actions for a run before starting the workflow manually |
+| ``whether `build.yml` started in CI is not known`` | It is unknown whether GitHub accepted the rebuild request | Check GitHub Actions for a run before starting the workflow manually |
 | ``the run of `build.yml` in CI succeeded`` | The workflow run succeeded | Check where the image was published and the deployment result |
 | ``the run of `build.yml` in CI failed`` | The run failed or timed out | Check the logs in GitHub Actions and correct the cause |
 | ``the run of `build.yml` in CI was cancelled`` | The workflow run was cancelled | Check why it was cancelled and whether there is a replacement run |
@@ -190,9 +192,9 @@ The following table shows the displays and actions for the check of the running 
 
 | Display | Meaning | What to do |
 | --- | --- | --- |
-| `whether the findings are gone from the image is not confirmed yet` | The check of the running images is still in progress | Check whether the rebuilt image has been deployed |
-| `with each finding looked for in the running images it was expected to leave: … gone, none remaining` | All target findings disappeared | — |
-| `… gone, … remaining` | Some target findings remained | Check whether the build pulled the current base again, ran without the build cache, and was followed by deployment of the rebuilt image |
+| `whether the findings are resolved is not confirmed yet` | The check of the running images is still in progress | Check whether the rebuilt image has been deployed |
+| `targeted findings: all … resolved` | All target findings disappeared | — |
+| `targeted findings: … of … resolved, … remaining` | Some target findings remained | Check whether the build pulled the current base again, ran without the build cache, and was followed by deployment of the rebuilt image |
 | `checking ended 14 days after the request` | The check ended without confirming whether the findings disappeared | Check the deployed image and the latest scan results |
 
 See [Reasons for CI rebuilds and follow-up checks](remediation-update-reason-codes.md#rebuild-reasons) for reasons and [CI rebuilds and checks of running images](remediation-rebuild-logic.md) for the rules governing rebuilds and follow-up checks.

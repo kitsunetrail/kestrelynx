@@ -1068,7 +1068,10 @@ func (b *planBuilder) rebuildStarted(e *planEntry, it remediation.DockerfileItem
 		e.plain(file)
 	}
 	for _, t := range texts {
-		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, t))
+		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, t.head))
+		for _, n := range t.notes {
+			e.plain(n)
+		}
 	}
 }
 
@@ -1085,8 +1088,8 @@ func (b *planBuilder) rebuildLines(e *planEntry, it remediation.DockerfileItem, 
 	for _, rr := range it.RebuildRuntimes {
 		if total := len(rr.Disappearing) + len(rr.Remaining); total > 0 {
 			gone = gone || len(rr.Disappearing) > 0
-			runtimes = append(runtimes, fmt.Sprintf(b.msg.PlanRebuildRuntime, base, litMrkdwn(rr.Package), litMrkdwn(rr.BaseVersion),
-				litMrkdwn(rr.Installed), len(rr.Disappearing), total))
+			runtimes = append(runtimes, fmt.Sprintf(b.msg.PlanRebuildRuntime, b.change(rr.Package, rr.Installed, rr.BaseVersion),
+				len(rr.Disappearing), total))
 		}
 	}
 	if c != nil && c.Status == remediation.RebuildChecked && !gone {
@@ -1113,18 +1116,21 @@ func (b *planBuilder) rebuildLines(e *planEntry, it remediation.DockerfileItem, 
 	// rebuild to the user.
 	started, covered := b.rebuildTexts(it)
 	for _, t := range started {
-		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, t))
+		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, t.head))
+		for _, n := range t.notes {
+			e.plain(n)
+		}
 	}
 	if !covered {
 		e.line(tagRebuild, kv(b.msg.PlanLblRebuild, text))
+	}
+	for _, r := range runtimes {
+		e.plain(r)
 	}
 	if c != nil {
 		for _, d := range b.rebuildDetails(c) {
 			e.plain(d)
 		}
-	}
-	for _, r := range runtimes {
-		e.plain(r)
 	}
 	return true
 }

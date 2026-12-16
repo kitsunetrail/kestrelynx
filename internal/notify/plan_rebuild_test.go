@@ -67,8 +67,8 @@ func TestPlanMessage_RebuildCIStatuses(t *testing.T) {
 		{"started with its run", run(ciUnit(it, remediation.RebuildTriggered, "", ciAPI, ciWeb)),
 			"再ビルド: CI の `build.yml` を起動済み（<" + ciRunURL + "|実行を見る>）", "Rebuild: started `build.yml` in CI (<" + ciRunURL + "|view run>)"},
 		{"unknown", ciUnit(it, remediation.RebuildUnknown, remediation.ReasonRebuildOutcomeUnknown, ciAPI, ciWeb),
-			"CI の `build.yml` を起動できたか分からない（GitHub の Actions で実行を確かめる。自動では起動し直さない）",
-			"whether `build.yml` started in CI is not known (check the workflow's runs on GitHub; it is not started again automatically)"},
+			"CI の `build.yml` を起動できたか分からない\n  • GitHub の Actions で実行を確認（自動では起動し直さない）\n",
+			"whether `build.yml` started in CI is not known\n  • check the workflow's runs on GitHub (it is not started again automatically)\n"},
 		{"refused", ciUnit(it, remediation.RebuildRefused, remediation.ReasonRebuildNoDispatchTrigger, ciAPI, ciWeb),
 			"CI の `build.yml` を起動できなかった: workflow に `workflow_dispatch` の入口がない（次回もう一度試す）",
 			"could not start `build.yml` in CI: the workflow has no `workflow_dispatch` trigger (it is tried again next time)"},
@@ -123,6 +123,23 @@ func TestPlanMessage_RebuildCICoverage(t *testing.T) {
 	if strings.Contains(both, enGuide) || strings.Index(both, "started `build.yml`") > strings.Index(both, "started `web.yml`") {
 		t.Errorf("two units:\n%s", both)
 	}
+	// The note of a unit comes on the line directly after its own head.
+	first := ciUnit(it, remediation.RebuildTriggered, "", ciAPI)
+	first.Run = ciRun(remediation.RebuildRunSuccess)
+	first.Progress = &remediation.RebuildProgress{Phase: remediation.RebuildPhaseResolved, Gone: 2, At: ciAt}
+	second := other
+	second.Run = ciRun(remediation.RebuildRunSuccess)
+	for _, c := range []struct {
+		lang Language
+		want string
+	}{
+		{LanguageEN, "Rebuild: the run of `build.yml` in CI succeeded\n  • targeted findings: all 2 resolved\nRebuild: the run of `web.yml` in CI succeeded\n  • whether the findings are resolved is not confirmed yet\n"},
+		{LanguageJA, "再ビルド: CI の `build.yml` の実行は成功\n  • 対象の所見 2 件は解消\n再ビルド: CI の `web.yml` の実行は成功\n  • 所見が解消したかは未確認\n"},
+	} {
+		if got := ciPlanText(t, ciPlan(it, []remediation.RebuildUnit{first, second}), c.lang); !strings.Contains(got, c.want) {
+			t.Errorf("%s: missing %q in\n%s", c.lang, c.want, got)
+		}
+	}
 	// A workflow that could not be started, or of which it is not known
 	// whether it was, leaves its workload to be rebuilt by hand.
 	for _, c := range []struct {
@@ -173,8 +190,8 @@ func TestPlanMessage_RebuildCIStageSection(t *testing.T) {
 		lang Language
 		want []string
 	}{
-		{LanguageJA, []string{"*CI の起動*", "ex/app (main)", "再ビルド: CI の `build.yml` を起動できたか分からない（GitHub の Actions で実行を確かめる。自動では起動し直さない）", "CI の起動を止めている: これまでの起動の記録を読めない"}},
-		{LanguageEN, []string{"*CI rebuilds*", "ex/app (main)", "Rebuild: whether `build.yml` started in CI is not known (check the workflow's runs on GitHub; it is not started again automatically)", "CI rebuilds are stopped: the records of earlier rebuild requests cannot be read"}},
+		{LanguageJA, []string{"*CI の起動*", "ex/app (main)", "再ビルド: CI の `build.yml` を起動できたか分からない\n  • GitHub の Actions で実行を確認（自動では起動し直さない）", "CI の起動を止めている: これまでの起動の記録を読めない"}},
+		{LanguageEN, []string{"*CI rebuilds*", "ex/app (main)", "Rebuild: whether `build.yml` started in CI is not known\n  • check the workflow's runs on GitHub (it is not started again automatically)", "CI rebuilds are stopped: the records of earlier rebuild requests cannot be read"}},
 	} {
 		got := ciPlanText(t, ciPlan(it, []remediation.RebuildUnit{recordOnly}, problem), c.lang)
 		for _, w := range c.want {
@@ -365,7 +382,7 @@ func ciRun(state remediation.RebuildRunState) *remediation.RebuildRun {
 // How the run of a started workflow ended is put in words in place of the
 // words that say it started, and the link to the run goes after them.
 func TestPlanMessage_RebuildCIRun(t *testing.T) {
-	const notYetEN, notYetJA = "; whether the findings are gone from the image is not confirmed yet", "。イメージで所見が消えたかはまだ確認できていない"
+	const notYetEN, notYetJA = "\n  • whether the findings are resolved is not confirmed yet", "\n  • 所見が解消したかは未確認"
 	for _, c := range []struct {
 		name   string
 		run    *remediation.RebuildRun
@@ -406,9 +423,8 @@ func TestPlanMessage_RebuildCIRun(t *testing.T) {
 // ciAt is when the follow-up of the requests in these tests ended.
 var ciAt = time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
 
-// What the running images showed is added after the sentence about the
-// workflow, with the time they were looked at, and replaces the sentence that
-// says it is not confirmed yet.
+// What the running images showed is added as a bullet line under the rebuild
+// line of the workflow, and replaces the line that says it is not confirmed yet.
 func TestPlanMessage_RebuildCIProgress(t *testing.T) {
 	days := remediation.RebuildFollowUpDays
 	for _, c := range []struct {
@@ -417,14 +433,12 @@ func TestPlanMessage_RebuildCIProgress(t *testing.T) {
 		ja, en   string
 	}{
 		{"resolved", remediation.RebuildProgress{Phase: remediation.RebuildPhaseResolved, Gone: 4, At: ciAt},
-			"この起動の要求に含まれる全イメージで、対象の所見 4 件はどれも、それぞれの稼働中のイメージになかった（12-14 09:00 の確認）",
-			"across all the images this request covers, with each finding looked for in the running images it was expected to leave: 4 gone, none remaining (checked 12-14 09:00)"},
+			"  • 対象の所見 4 件は解消", "  • targeted findings: all 4 resolved"},
 		{"remaining", remediation.RebuildProgress{Phase: remediation.RebuildPhaseRemaining, Gone: 2, Remaining: 1, At: ciAt},
-			"この起動の要求に含まれる全イメージで、対象の所見をそれぞれの稼働中のイメージで調べたところ、2 件はなく、1 件が残っていた（12-14 09:00 の確認）",
-			"across all the images this request covers, with each finding looked for in the running images it was expected to leave: 2 gone, 1 remaining (checked 12-14 09:00)"},
+			"  • 対象の所見 3 件のうち 2 件は解消、1 件が残っている", "  • targeted findings: 2 of 3 resolved, 1 remaining"},
 		{"expired", remediation.RebuildProgress{Phase: remediation.RebuildPhaseExpired, At: ciAt},
-			fmt.Sprintf("起動の要求から %d 日たったので確認を終了", days),
-			fmt.Sprintf("checking ended %d days after the request", days)},
+			fmt.Sprintf("  • 起動の要求から %d 日たったので確認を終了", days),
+			fmt.Sprintf("  • checking ended %d days after the request", days)},
 	} {
 		progress := c.progress
 		for _, run := range []struct {
@@ -436,7 +450,7 @@ func TestPlanMessage_RebuildCIProgress(t *testing.T) {
 			{"success", ciRun(remediation.RebuildRunSuccess), "CI の `build.yml` の実行は成功", "the run of `build.yml` in CI succeeded"},
 		} {
 			mutate := func(u *remediation.RebuildUnit) { u.Run, u.Progress = run.state, &progress }
-			ja, en := "再ビルド: "+run.headJA+"。"+c.ja+"\n", "Rebuild: "+run.headEN+"; "+c.en+"\n"
+			ja, en := "再ビルド: "+run.headJA+"\n"+c.ja+"\n", "Rebuild: "+run.headEN+"\n"+c.en+"\n"
 			if got := ciLine(t, mutate, LanguageJA); !strings.Contains(got, ja) {
 				t.Errorf("%s, run %s (ja): missing %q in\n%s", c.name, run.name, ja, got)
 			}
@@ -445,33 +459,18 @@ func TestPlanMessage_RebuildCIProgress(t *testing.T) {
 				t.Errorf("%s, run %s (en): missing %q in\n%s", c.name, run.name, en, got)
 			}
 			if strings.Contains(got, "not confirmed yet") {
-				t.Errorf("%s, run %s: the sentence of what is not confirmed stays:\n%s", c.name, run.name, got)
+				t.Errorf("%s, run %s: the line of what is not confirmed stays:\n%s", c.name, run.name, got)
 			}
-		}
-	}
-
-	// The time is written in the zone of the plan.
-	it := ciItem()
-	u := ciUnit(it, remediation.RebuildTriggered, "", ciAPI, ciWeb)
-	u.Progress = &remediation.RebuildProgress{Phase: remediation.RebuildPhaseResolved, Gone: 1, At: time.Date(2026, 12, 14, 0, 30, 0, 0, time.UTC)}
-	for _, c := range []struct {
-		lang Language
-		want string
-	}{{LanguageEN, "(checked 12-14 09:30)"}, {LanguageJA, "（12-14 09:30 の確認）"}} {
-		p := ciPlan(it, []remediation.RebuildUnit{u})
-		p.Plan.GeneratedAt = p.Plan.GeneratedAt.In(time.FixedZone("JST", 9*3600))
-		if got := ciPlanText(t, p, c.lang); !strings.Contains(got, c.want) {
-			t.Errorf("%s: missing %q in\n%s", c.lang, c.want, got)
 		}
 	}
 
 	// A request of which it is not known whether it started the workflow says
 	// so, and then what the images showed.
-	it = ciItem()
-	u = ciUnit(it, remediation.RebuildUnknown, remediation.ReasonRebuildOutcomeUnknown, ciAPI, ciWeb)
+	it := ciItem()
+	u := ciUnit(it, remediation.RebuildUnknown, remediation.ReasonRebuildOutcomeUnknown, ciAPI, ciWeb)
 	u.Progress = &remediation.RebuildProgress{Phase: remediation.RebuildPhaseResolved, Gone: 4, At: ciAt}
 	got := ciPlanText(t, ciPlan(it, []remediation.RebuildUnit{u}), LanguageEN)
-	want := "whether `build.yml` started in CI is not known (check the workflow's runs on GitHub; it is not started again automatically); across all the images this request covers, with each finding looked for in the running images it was expected to leave: 4 gone, none remaining (checked 12-14 09:00)\n"
+	want := "Rebuild: whether `build.yml` started in CI is not known\n  • check the workflow's runs on GitHub (it is not started again automatically)\n  • targeted findings: all 4 resolved\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("unknown with progress: missing %q in\n%s", want, got)
 	}
@@ -480,7 +479,7 @@ func TestPlanMessage_RebuildCIProgress(t *testing.T) {
 		t.Errorf("unknown with progress: claims the workflow started:\n%s", got)
 	}
 	got = ciPlanText(t, ciPlan(it, []remediation.RebuildUnit{u}), LanguageJA)
-	want = "CI の `build.yml` を起動できたか分からない（GitHub の Actions で実行を確かめる。自動では起動し直さない）。この起動の要求に含まれる全イメージで、対象の所見 4 件はどれも、それぞれの稼働中のイメージになかった（12-14 09:00 の確認）\n"
+	want = "再ビルド: CI の `build.yml` を起動できたか分からない\n  • GitHub の Actions で実行を確認（自動では起動し直さない）\n  • 対象の所見 4 件は解消\n"
 	if !strings.Contains(got, want) {
 		t.Errorf("unknown with progress (ja): missing %q in\n%s", want, got)
 	}
@@ -507,7 +506,7 @@ func TestPlanMessage_RebuildCINotConfirmedYet(t *testing.T) {
 		}, false},
 	} {
 		mutate := func(u *remediation.RebuildUnit) { u.Run = ciRun(remediation.RebuildRunSuccess); c.mutate(u) }
-		for lang, word := range map[Language]string{LanguageEN: "not confirmed yet", LanguageJA: "まだ確認できていない"} {
+		for lang, word := range map[Language]string{LanguageEN: "not confirmed yet", LanguageJA: "未確認"} {
 			if got := ciLine(t, mutate, lang); strings.Contains(got, word) != c.says {
 				t.Errorf("%s (%s): the sentence is shown: %v\n%s", c.name, lang, !c.says, got)
 			}
@@ -559,7 +558,7 @@ func TestPlanMessage_RebuildCIInForce(t *testing.T) {
 }
 
 // A unit of a request whose follow-up closed with the findings gone says so
-// with the time the images were looked at, and the guidance to rebuild by hand
+// and the guidance to rebuild by hand
 // is shown: the findings listed for the item now are not the ones that went.
 func TestPlanMessage_RebuildCIFindingBackAfterTheFollowUpClosed(t *testing.T) {
 	mutate := func(u *remediation.RebuildUnit) {
@@ -571,8 +570,8 @@ func TestPlanMessage_RebuildCIFindingBackAfterTheFollowUpClosed(t *testing.T) {
 		lang Language
 		want string
 	}{
-		{LanguageEN, "across all the images this request covers, with each finding looked for in the running images it was expected to leave: 2 gone, none remaining (checked 12-14 09:00)"},
-		{LanguageJA, "この起動の要求に含まれる全イメージで、対象の所見 2 件はどれも、それぞれの稼働中のイメージになかった（12-14 09:00 の確認）"},
+		{LanguageEN, "  • targeted findings: all 2 resolved"},
+		{LanguageJA, "  • 対象の所見 2 件は解消"},
 	} {
 		got := ciLine(t, mutate, c.lang)
 		if !strings.Contains(got, c.want) {
@@ -585,9 +584,9 @@ func TestPlanMessage_RebuildCIFindingBackAfterTheFollowUpClosed(t *testing.T) {
 }
 
 // A request made for two images closes with counts over both. Under the item
-// of one of them the text says the counts are of the whole request and that
-// each finding was looked for where it was expected to go, so a finding that
-// went from the other image is not read as gone from the one shown.
+// of one of them the line gives the counts of the whole request and does not
+// speak of the image shown, so a finding that went from the other image is not
+// read as gone from the one shown.
 func TestPlanMessage_RebuildCIProgressOfARequestForSeveralImages(t *testing.T) {
 	it := ciItem()
 	it.Workloads = []string{ciAPI}
@@ -602,10 +601,10 @@ func TestPlanMessage_RebuildCIProgressOfARequestForSeveralImages(t *testing.T) {
 		not  []string
 	}{
 		{LanguageJA,
-			[]string{"この起動の要求に含まれる全イメージで、", "それぞれの稼働中のイメージで調べたところ、1 件はなく、1 件が残っていた（12-14 09:00 の確認）"},
+			[]string{"  • 対象の所見 2 件のうち 1 件は解消、1 件が残っている"},
 			[]string{"このイメージ", "稼働中のイメージは別のものに替わっていて"}},
 		{LanguageEN,
-			[]string{"across all the images this request covers, ", "in the running images it was expected to leave: 1 gone, 1 remaining (checked 12-14 09:00)"},
+			[]string{"  • targeted findings: 1 of 2 resolved, 1 remaining"},
 			[]string{"this image", "no longer in them", "finding(s)"}},
 	} {
 		got := ciPlanText(t, ciPlan(it, []remediation.RebuildUnit{u}), c.lang)
@@ -635,8 +634,8 @@ func TestPlanMessage_RebuildCIRecordOnlyProgress(t *testing.T) {
 		lang Language
 		want []string
 	}{
-		{LanguageJA, []string{"*CI の起動*", "ex/app (main)", "再ビルド: CI の `build.yml` の実行は成功。この起動の要求に含まれる全イメージで、対象の所見 2 件はどれも、それぞれの稼働中のイメージになかった（12-14 09:00 の確認）"}},
-		{LanguageEN, []string{"*CI rebuilds*", "ex/app (main)", "Rebuild: the run of `build.yml` in CI succeeded; across all the images this request covers, with each finding looked for in the running images it was expected to leave: 2 gone, none remaining (checked 12-14 09:00)"}},
+		{LanguageJA, []string{"*CI の起動*", "ex/app (main)", "再ビルド: CI の `build.yml` の実行は成功\n  • 対象の所見 2 件は解消"}},
+		{LanguageEN, []string{"*CI rebuilds*", "ex/app (main)", "Rebuild: the run of `build.yml` in CI succeeded\n  • targeted findings: all 2 resolved"}},
 	} {
 		got := ciPlanText(t, ciPlan(it, []remediation.RebuildUnit{u}), c.lang)
 		for _, w := range c.want {

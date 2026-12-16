@@ -386,7 +386,6 @@ KestreLynx evaluates the following conditions in order from the top of the table
 Even in the cycle when 14 days have passed, KestreLynx uses the assessment of the findings in the running images if it can complete that assessment.
 If GitHub rejects a later request, KestreLynx continues the follow-up check for the earlier request.
 
-The time shown in notifications for the check of the findings is the time when KestreLynx began retrieving the list of running containers in that cycle.
-After the follow-up check ends, KestreLynx displays the final result and check time for the same request.
+After the follow-up check ends, KestreLynx displays the final result for the same request.
 
 The rules for [avoiding repeated rebuilds for the same targets](#rebuild-deduplication) continue to apply after the follow-up check ends.

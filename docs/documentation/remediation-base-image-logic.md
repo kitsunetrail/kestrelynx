@@ -244,20 +244,27 @@ The following rules also apply when combining results from multiple running imag
 ### Notification contents {#rebuild-check-notification}
 
 In Slack and email, the check status and findings expected to disappear determine whether floating tag rebuild guidance is shown.
-The following table shows when the rebuild line appears and which text is appended.
+When CI rebuilds are enabled, items with a completed check and findings expected to disappear are eligible for a rebuild.
 
-| Check status | Rebuild line | Appended text |
-| --- | --- | --- |
-| `checked`, with findings expected to disappear | Shown | None |
-| `checked`, with no findings expected to disappear | Not shown | None |
-| `partial` | Shown | ` (some findings could not be confirmed)` |
-| `not_checked` | Shown | ` (which findings disappear could not be confirmed)` |
-| No check result was recorded | Shown | ` (which findings disappear could not be confirmed)` |
+The following table shows how the check against the current base determines whether to show manual rebuild guidance and whether to start the workflow.
+
+| Check status | Manual rebuild guidance | Text appended to the guidance | Eligibility to start a workflow to pull the current base again |
+| --- | --- | --- | --- |
+| `checked`, with findings expected to disappear | Shown | None | Eligible |
+| `checked`, with no findings expected to disappear | Not shown | None | Not eligible |
+| `partial` | Shown | ` (some findings could not be confirmed)` | Not eligible |
+| `not_checked` | Shown | ` (which findings disappear could not be confirmed)` | Not eligible |
+| No check result was recorded | Shown | ` (which findings disappear could not be confirmed)` | Not eligible |
 
 Findings are expected to disappear when package results in `rebuild_check.gone` or runtime estimates in `rebuild_runtimes` include disappearing findings.
-Items with a rebuild line count toward “rebuild” in the opening summary.
+Even when the check is partial, [OS package upgrades in the Dockerfile](#package-upgrades) may be a reason to start the workflow.
 
+The workflow start result appears on the “Rebuild” line.
+See [Rebuild command guidance](#rebuild-commands) for when manual rebuild guidance is omitted.
+
+Items with a rebuild line count toward “rebuild” in the opening summary.
 If the notification includes a PR number, the opening summary instead counts PRs by status and does not count rebuilds.
+
 Even when no rebuild line is shown, the webhook's `rebuild_check` records the matching results.
 
 A runtime estimate line appears only when the rebuild line is shown and the runtime has findings expected to disappear or remain.
@@ -291,6 +298,9 @@ Rebuild estimates have the following limitations because changes to the finished
 
 The webhook's `dockerfile_items[].final_image_verified` is `false`, indicating that the finished image after rebuilding has not been verified.
 
+This value remains `false` even when the workflow run succeeds.
+KestreLynx separately checks whether findings have disappeared after image replacement as described in [Run results and checks of running images](remediation-rebuild-logic.md#rebuild-follow-up).
+
 ## OS package upgrades in the Dockerfile {#package-upgrades}
 
 KestreLynx reads the mapped Dockerfile and looks for commands that upgrade all OS packages, such as `apk upgrade`.
@@ -307,6 +317,8 @@ The following commands may precede the upgrade, joined by `&&` or `;`.
 
 - Shell settings such as `set -e`, as well as `export DEBIAN_FRONTEND=noninteractive`, `echo`, `cd`, `:`, and `true`
 - Package manager commands that add, update, or remove packages, fetch package lists, or clean the cache
+
+The following table lists the commands that count as an upgrade of all OS packages and the operating systems they target.
 
 | Package manager | Command | Target OS | Condition |
 | --- | --- | --- | --- |
@@ -357,6 +369,9 @@ RUN dnf install jq-1.6-15.el9
 ENV SSL_SPEC=libssl3=3.5.1-r0
 ```
 
+For packages whose versions are specified in the Dockerfile and packages installed at the same specified version even under a different name, KestreLynx omits the rebuild line for an upgrade of all OS packages from the card and excludes their findings as reasons to start the workflow.
+For example, if the Dockerfile specifies a version for `curl` and `libcurl4` is installed at the same version, KestreLynx also omits the rebuild line from the `libcurl4` card and excludes `libcurl4` findings as reasons to start the workflow.
+
 KestreLynx matches the form of the word without interpreting the command, so `npm install -g tar@7` can also suppress the line for the OS package `tar`.
 
 The [card action line for a rebuild](slack-package-display.md#action-package-upgrade) uses the recorded upgrade command.
@@ -366,17 +381,41 @@ The [card action line for a rebuild](slack-package-display.md#action-package-upg
 - If a scan confirms that a newer base image version, the current content of the same tag, or pulling the image again resolves all or some of the findings, the card keeps the line showing that result
 - If a merged PR is waiting for the image to be rebuilt, the card also keeps the line showing the rebuild wait
 
+When CI rebuilds are enabled, findings in packages for an OS targeted by the upgrade command are reasons to start the workflow if a fixed version is available and the package version is not pinned.
+This also applies when the findings remain in the current base or the card shows a different action line.
+
 The webhook records the upgrade commands in [`dockerfile_items[].package_upgrades`](webhook-remediation-dockerfile-reference.md#dockerfile-package-upgrade-fields).
 
 ### Limitations of reading the Dockerfile {#package-upgrade-limits}
 
 The rebuild estimate is based on the upgrade command in the Dockerfile.
+The following limitations apply to reading the upgrade command and determining which package versions are actually installed.
 
 - KestreLynx does not build the image, so it cannot confirm whether the command succeeds or which version it installs
 - If the build cache reuses the layer that runs the upgrade, the old version remains after the rebuild
 - KestreLynx cannot read settings or version pins inside the base image (such as `/etc/apk/world`), the contents of files copied from the build context with `COPY`, or argument values passed at build time
 - If the fixed version has not yet reached the distributor's repository, rebuilding does not resolve the findings
-- For Dockerfiles where base image update candidates are not checked, such as when `FROM` specifies a digest or contains a variable, the webhook records the upgrade command but the card omits the action line
+- When the Dockerfile cannot be mapped to the running image, such as when `FROM` specifies a digest or contains a variable, the webhook records the upgrade command but KestreLynx omits the action line from the card and does not start the workflow for an upgrade of all OS packages
+
+KestreLynx may fail to recognize a version pin and start the workflow once, for example when the pinned version comes from outside the Dockerfile.
+If findings remain after image replacement, the result of the check of the running images reports that they remain.
+
+For inputs to build without the cache, see [Inputs passed to the workflow](remediation-rebuild-logic.md#rebuild-workflow-inputs).
+
+## Items eligible for CI rebuilds {#rebuild-eligible-items}
+
+KestreLynx separately checks which findings are expected to disappear when pulling the current base again and when upgrading all OS packages.
+
+The following findings are reasons to start a rebuild.
+
+| What the rebuild does | Findings that are reasons to start a rebuild |
+| --- | --- |
+| Pull the current base referenced by the floating tag again | Findings expected to disappear if the current base's version carries over, provided the [matching result](#rebuild-check-results) for the entire item is `checked` |
+| Run [OS package upgrades in the Dockerfile](#package-upgrades) | Findings in OS packages covered by the upgrade of all OS packages that have a fixed version available and whose versions are not pinned |
+
+If the same repository, workflow, and branch can be used both to pull the current base again and to perform an upgrade of all OS packages, KestreLynx starts the workflow only once.
+
+For workload selection, see [Eligible items](remediation-rebuild-logic.md#rebuild-eligibility), and for examples of decisions after earlier rebuild requests, see [Avoiding repeated rebuilds for the same targets](remediation-rebuild-logic.md#rebuild-deduplication).
 
 ## When a merged PR has not been deployed {#base-update-not-deployed}
 
@@ -398,6 +437,9 @@ If multiple PRs qualify, KestreLynx uses the one with the highest number.
 
 The item's category remains `not_comparable`, and each running image's result remains `base_layers_mismatch`.
 
+Waiting for a rebuild after a merge alone is not a reason to start the workflow.
+If the same Dockerfile includes an [upgrade of all OS packages](#package-upgrades), KestreLynx separately checks which findings are expected to disappear with that upgrade.
+
 ## Rebuild command guidance {#rebuild-commands}
 
 Rebuild guidance shows operations according to how the Dockerfile was located.
@@ -413,3 +455,9 @@ Guidance based on configuration mappings also applies to images built in CI or o
 `docker build --pull` illustrates the option for retrieving the base again and is not a complete command ready to run.
 
 The notification guidance alone does not determine the Dockerfile, build context, or name of the image to create.
+
+For floating tag rebuilds, KestreLynx omits manual rebuild guidance when GitHub accepts rebuild requests for all workloads in the item.
+It keeps the manual rebuild guidance if any workload is ineligible or if it is unknown whether the workflow started.
+
+If the run fails or is cancelled, KestreLynx shows manual rebuild guidance again.
+It also shows the guidance if the plan still contains items that need it after KestreLynx has checked which findings have disappeared or remain, or after 14 days have passed since the rebuild request.

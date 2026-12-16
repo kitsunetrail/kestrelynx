@@ -388,7 +388,7 @@
 }
 
 .md-typeset .kl-shot figcaption {
-  max-width: 720px;
+  max-width: none;
   margin: 16px 0 0;
   color: var(--kl-secondary);
   font-size: 15px;
@@ -413,7 +413,6 @@
 }
 
 .kl-caveat {
-  max-width: 720px;
   margin-top: 40px;
   padding: 2px 0 2px 20px;
   border-left: 2px solid var(--kl-ink);
@@ -482,7 +481,6 @@
 
 .md-typeset .kl-setup .highlight + p,
 .md-typeset .kl-setup ol + p {
-  max-width: 720px;
   margin: 20px 0 0;
   color: var(--kl-secondary);
   font-size: 15px;

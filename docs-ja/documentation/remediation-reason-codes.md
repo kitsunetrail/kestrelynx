@@ -61,8 +61,12 @@ Slackの表示欄には、分類値と異なる名前を使う場合がありま
 
 | Slackの表示欄 | 表示する内容 |
 | --- | --- |
-| 「再ビルド」 | `rebuild_expected`の項目と、`not_comparable`に分類された浮動タグのベースイメージの案内を表示する |
+| 「再ビルド」 | `rebuild_expected`の項目、浮動タグのベースイメージを取り直す案内、マージ後の作り直しの案内、workflowの起動とその後の確認結果 |
+| 「CI の起動」 | 今回の計画の項目に出ていない以前の起動の結果や、起動を止めている問題 |
 | 「要判断」 | 手動対応の内容を表示する |
+
+`rebuild_expected`だけでは、workflowを起動したかは分かりません。
+起動の結果は`rebuilds[].status`で確認してください（[再ビルドの状態値](#rebuild-status-values)）。
 
 通知全体の読み方は[Slackの修正計画](remediation-results.md#reading-results-in-slack-and-webhooks)を参照してください。
 
@@ -158,6 +162,79 @@ Webhookの`pull_requests[].state`は、対応するPRについて`prs.json`に�
 | `merged` | PRがマージ済みである |
 | `replaced` | 新しいPRに置き換えるため、KestreLynxがPRをクローズ済みである |
 
+### 再ビルドの状態値 {#rebuild-status-values}
+
+再ビルドの状態値は、起動の結果、実行の結果、稼働中のイメージでの確認をそれぞれ表します。
+以下のフィールドは、Webhookの`rebuilds[]`の1要素からの相対パスです。
+
+#### 起動の結果 {#rebuild-trigger-status}
+
+`status`は、指定したworkflowについて、今回または以前の起動の要求がどうなったかを表します。
+
+| 値 | 意味 |
+| --- | --- |
+| `triggered` | GitHubが起動を受け付けた |
+| `unknown` | 起動できたか分からず、同じ内容で自動では起動し直さない |
+| `refused` | GitHubが起動を拒否し、次の周期にもう一度試す |
+| `skipped` | ブランチやworkflowの確認などで起動を見送り、次の周期にあらためて判断する |
+| `deferred` | 起動数の上限や送信できない事情があり、次の周期に持ち越した |
+| `blocked` | これまでの起動の記録を利用できず、起動しなかった |
+
+`triggered`は、実行が失敗した場合や取り消された場合も変わりません。
+起動できなかった理由は`reason`で確認してください。
+
+`request`は、`record_id`で示す起動の要求について記録した状態です。
+要求を送らずに見送った場合などは省略します。
+
+| 値 | 意味 |
+| --- | --- |
+| `accepted` | GitHubが要求を受け付けた |
+| `unknown` | 要求を受け付けたか拒否したかを確認できなかった |
+| `refused` | GitHubが要求を拒否した |
+
+起動の記録に送信前の状態を表す`intent`だけが残っていた場合は、以前に通知した結果があればその結果を使い、確認できなければ`unknown`として扱います。
+
+#### 実行の結果 {#rebuild-run-status}
+
+`run.state`は、GitHub Actionsで最後に確認した実行の状態を表します。
+
+| 値 | 意味 |
+| --- | --- |
+| `running` | 実行待ちまたは実行中で、まだ終了していない |
+| `success` | 実行が成功した |
+| `failure` | 実行が失敗したか、時間切れになったか、実行を開始できなかった |
+| `cancelled` | 実行が取り消された |
+| `unknown` | 実行がほかの結果で終了したか、該当する実行が見つからず結果を確認できなかった |
+
+`run`がない場合は、実行の状態をまだ取得していないか、起動時に実行の番号を取得できていません。
+実行の終了理由は`run.conclusion`で確認できます。
+
+#### 稼働中のイメージでの確認 {#rebuild-follow-up-status}
+
+`follow_up.closed`は、起動の要求について確認を終えた理由を表します。
+確認を続けている間は省略します。
+
+| 値 | 意味 |
+| --- | --- |
+| `resolved` | 入れ替え後の稼働中のイメージで、確認対象の所見がすべて消えた |
+| `remaining` | 確認対象の所見をすべて調べた結果、1件以上残っていた |
+| `superseded` | 同じリポジトリ・workflow・ブランチに対して、後の起動の要求がある |
+| `expired` | 起動の要求から14日たって確認を終えた |
+| `untracked` | 比較できる稼働中のイメージがなく、終了を待つ実行もない |
+
+`progress.phase`には、確認を終えた結果のうち、次の値が入ります。
+
+| 値 | 意味 |
+| --- | --- |
+| `resolved` | 対象の所見がすべて消え、`progress.gone`に消えた件数が入る |
+| `remaining` | 対象の所見が残り、`progress.remaining`に残った件数が入る |
+| `expired` | 14日で確認を終え、所見の件数は出力しない |
+
+`progress`は、確認の途中や、`superseded`・`untracked`で確認を終えた場合は省略します。
+ワークロードごとの入れ替え状況は[稼働中のイメージの確認](webhook-remediation-rebuild-reference.md#rebuild-follow-up-fields)を参照してください。
+
+各フィールドの関係は[Webhookの再ビルドのフィールド](webhook-remediation-rebuild-reference.md)、起動の理由と対処は[再ビルドの起動と確認の理由](remediation-update-reason-codes.md#rebuild-reasons)を参照してください。
+
 ## 理由コード {#reason-codes}
 
 理由コードは、候補を選んだ理由や処理を進められなかった理由を表す、結果の`reason`に入る値です。
@@ -175,3 +252,4 @@ Webhookでは計画項目、候補、`language_items[].packages[]`、更新結�
 | 更新結果 | 依存更新の候補選定・実行・検査の結果を確認するとき | [更新結果の理由](remediation-update-reason-codes.md#update-reasons) |
 | PR処理 | PRの作成・照合・置換や書き込み停止を確認するとき | [PR処理の理由](remediation-update-reason-codes.md#pr-reasons) |
 | 保存処理 | PR処理の記録を読めない、または保存できないとき | [保存処理の理由](remediation-update-reason-codes.md#storage-reasons) |
+| 再ビルドの起動と確認 | `rebuilds[].reason`や`rebuild_problems[].reason`の理由と対処を調べるとき | [再ビルドの起動と確認の理由](remediation-update-reason-codes.md#rebuild-reasons) |

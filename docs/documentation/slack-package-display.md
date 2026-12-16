@@ -323,9 +323,13 @@ For images with a Dockerfile mapping whose base image uses a tag that does not p
 | `Action: waiting for new content of base image node 24-alpine (the tag's content has not changed since the image was built)` | The content referenced by the tag has not changed since the image was built | Wait for the publisher to update the tag's content |
 | `Action: base image app sha-5cf2d7b needs to be changed to a newer tag (the tag names one commit, so no newer tag can be chosen automatically)` | The tag is a commit tag, and its content has not changed since the image was built | Change the tag in `FROM` to a newer tag and rebuild the image |
 | `Action: a rebuild is expected to resolve it (fixed in the current base image node 24-alpine)` | The tag's content has been updated, and the findings are fixed in its current content | Rebuild and deploy the image |
+| ``Action: a rebuild is expected to resolve it (fixed in the current base image node 24-alpine, started `build.yml` in CI)`` | GitHub accepted the rebuild request | Check the run in GitHub Actions and deploy the image if necessary |
 | `Action: a rebuild is expected to resolve part of it (1 of 2, compared with the current base image node 24-alpine)` | Only some findings are fixed in the current content | Rebuild and deploy the image, then wait for the publisher to fix the remaining findings |
 | `Action: waiting for new content of base image node 24-alpine (still present in its current content)` | The tag's content has been updated, but the findings remain in its current content | Wait for the publisher to release an update |
 | `Action: whether a rebuild resolves it could not be confirmed (the current base image has no package at the same location)` | The current base image has no package at the same location | Check whether the package is installed by Dockerfile instructions |
+
+The line indicating that a rebuild is expected to resolve some findings may also include a [CI result](#action-rebuild-ci).
+Before rebuilding manually, check whether GitHub accepted the request and review the run result.
 
 The estimate compares scan results for the running image and the current base image; the image after rebuilding has not been checked.
 See [Estimate limitations](remediation-base-image-logic.md#rebuild-check-limits) for details.
@@ -337,11 +341,40 @@ If an image's mapped Dockerfile contains a command that upgrades all OS packages
 | Example | Meaning | What to do |
 | --- | --- | --- |
 | ``Action: a rebuild without the build cache is expected to resolve it (the Dockerfile runs `apk upgrade`)`` | The package upgrade during the build is expected to fix the findings without waiting for a base image update | Rebuild without the build cache and deploy the image |
+| ``Action: a rebuild without the build cache is expected to resolve it (the Dockerfile runs `apk upgrade`, started `build.yml` in CI)`` | GitHub accepted the rebuild request | Check the run logs to see whether the upgrade ran without the build cache and deploy the image if necessary |
 
 The command in parentheses is the one in the Dockerfile, such as `apk upgrade`, `apt-get upgrade`, or `dnf upgrade`.
 The line is omitted for packages that the Dockerfile installs at a specified version. See [OS package upgrades in the Dockerfile](remediation-base-image-logic.md#package-upgrades) for the commands that count.
 
-The estimate comes from reading the Dockerfile. KestreLynx has not built the image. See [Limitations of reading the Dockerfile](remediation-base-image-logic.md#package-upgrade-limits).
+The estimate comes from reading the Dockerfile.
+Even when the card says “started”, this does not confirm that the upgrade ran without the build cache or that a fixed version was installed.
+
+For checks before rebuilding manually, see [CI results on action lines](#action-rebuild-ci), and for limitations of the estimate, see [Limitations of reading the Dockerfile](remediation-base-image-logic.md#package-upgrade-limits).
+
+#### CI results on action lines {#action-rebuild-ci}
+
+An `Action:` line indicating that a rebuild is expected to resolve findings includes the start result or run result of the workflow targeting findings on the card.
+
+The following table shows examples of CI results in parentheses and what to do for each.
+
+| Example | Meaning | What to do |
+| --- | --- | --- |
+| ``started `build.yml` in CI`` | GitHub accepted the request | Check the run in GitHub Actions |
+| `the run of build.yml in CI succeeded` | The workflow run succeeded | Check the publishing and deployment results |
+| `the run of build.yml in CI failed` | The workflow run failed | Check the run logs for the cause |
+| `the run of build.yml in CI was cancelled` | The workflow run was cancelled | Check whether there is a replacement run |
+| ``whether `build.yml` started in CI is not known`` | It is unknown whether GitHub accepted the request | Check GitHub Actions for a run before starting the workflow manually |
+| ``could not start `build.yml` in CI: the workflow has no `workflow_dispatch` trigger`` | GitHub rejected the request | Correct the workflow or settings according to the reason shown |
+| ``did not start `build.yml` in CI: the branch was updated after the fix plan was made`` | KestreLynx did not request a rebuild this cycle | Check the remediation plan for the reason and what to do next |
+
+When a link to the run is available, the entire CI result, such as `the run of build.yml in CI succeeded`, is a link.
+Without a link, the workflow filename is displayed as code.
+
+The card also shows `started` when GitHub accepted the request but KestreLynx could not confirm the run result.
+For detailed results, see [Workflow start and follow-up results](remediation-update-results.md#workflow-results) in the remediation plan.
+
+The card does not show image replacement progress or counts of findings that have disappeared or remain.
+Even when the findings have disappeared and the card is no longer shown, check [Workflow start and follow-up results](remediation-update-results.md#workflow-results) in the remediation plan.
 
 #### Updates needing a decision {#action-decision}
 
@@ -398,7 +431,7 @@ Two settings affect the examples above. They determine whether a candidate line 
 - When PR creation is disabled, candidate lines omit the reason in parentheses.
 - Depending on the mapped package manager, the filename is `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`, `requirements.txt`, `go.mod`, `pom.xml`, `gradle.lockfile`, `Cargo.lock`, `Gemfile.lock`, or `composer.lock`.
 
-See [Update and PR processing reason codes](remediation-update-reason-codes.md) for the list of reasons shown in parentheses.
+See [Update, PR processing, and rebuild reason codes](remediation-update-reason-codes.md) for the list of reasons shown in parentheses.
 
 #### Copies that dependency-file updates do not fix {#action-outside-dependency-files}
 

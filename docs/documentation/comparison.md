@@ -46,7 +46,7 @@ The table describes each tool's own checks; separate scanners and automation can
 
 | Tool | Trigger | Changes | Vulnerability checks before creating an update pull request | Output | Vulnerability checks after updates |
 | --- | --- | --- | --- | --- | --- |
-| [KestreLynx](remediation.md) | Vulnerabilities detected in images used by running containers | Image names and language dependency files in repositories | Compares scans before and after the proposed update | Remediation plans, update pull requests, notifications | Checks through subsequent periodic scans |
+| [KestreLynx](remediation.md) | Vulnerabilities detected in images used by running containers | Image names and language dependency files in repositories | Compares scans before and after the proposed update | Remediation plans, update pull requests, CI rebuilds using the specified GitHub Actions workflow, notifications | Checks in the next or a subsequent periodic scan |
 | [Dependabot](https://github.com/dependabot/dependabot-core) | New versions or GitHub vulnerability alerts | Image names and language dependency files in repositories | Does not compare image scans | Update pull requests | Does not check deployed images |
 | [Renovate](https://github.com/renovatebot/renovate) | New versions or package vulnerability information | Image names and language dependency files in repositories | Does not compare image scans | Update pull requests | Does not check deployed images |
 | [Copacetic](https://github.com/project-copacetic/copacetic) | An image and scanner report, or available package updates | Packages inside an image | Not applicable (does not create update pull requests) | A patched image | Does not check deployed images |
@@ -88,6 +88,7 @@ KestreLynx creates update pull requests only when enabled in settings; this is d
 - Monitoring covers only Docker or Kubernetes containers running when they are discovered, as described in the [scan scope](scan-logic.md#scan-targets)
 - This monitoring does not replace scans in CI
 - Remediation plans and update pull requests are experimental and disabled by default, with enablement described in [setup](remediation-setup.md)
+- CI rebuilds are disabled by default, and you decide which steps the workflow performs when [enabling CI rebuilds](remediation-setup-rebuild.md), including building, pushing to a registry, and deploying
 - Editing files requires a mapping between a running container and files in a GitHub repository, with supported formats and conditions described in the [reference](remediation-reference.md)
 - Language package sources are limited to public npm, public PyPI, the public Go module proxy with `sum.golang.org`, Maven Central, crates.io, RubyGems, and Packagist
 - Comparisons before an update do not check the complete rebuilt application image or application behavior, as explained in the [verification scope](remediation-logic.md#verification-scope)

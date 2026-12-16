@@ -145,9 +145,11 @@ Their contents are as follows.
 
 | File or directory | Contents |
 | --- | --- |
-| `plan.json` | Latest plan, source locations, scans used for comparison, and validation results from executed dependency updates (excluding results after PR processing) |
+| `plan.json` | Latest plan, source locations, scans used for comparison, and validation results from executed dependency updates (excluding PR processing results and rebuild start and follow-up results) |
 | `delivered.json` | Information separately identifying the delivered plan and the content displayed in Slack and email |
 | `prs.json` | PR identity, state, creation attempts, suppression of repeated proposals, and GitHub operation records |
+| `rebuilds.json` | Records of rebuild requests and target findings, start results, run results, and checks of the running images |
+| `rebuilds.lock` | Lock file that prevents multiple processes from modifying rebuild request records at the same time |
 | `tools` | Cache of fetched and verified npm, pnpm, uv, and Bundler tools |
 
 For re-resolution through dependent packages, `prs.json` also stores the following records.
@@ -170,19 +172,20 @@ For the storage location setting, see [Basic settings](configuration.md#remediat
 
 ### Record save order {#record-order}
 
-KestreLynx saves the plan and dependency update validation results before creating PRs or matching existing PRs.
-If saving the plan fails, the cycle does not proceed to PR processing.
+KestreLynx saves the plan and dependency update validation results before creating PRs, matching existing PRs, starting rebuilds, or performing follow-up checks.
+If saving the plan fails, the cycle does not proceed to PR processing, CI rebuilds, or follow-up checks.
 
 Records are saved at the following points.
 
 | When saved | Destination and information saved |
 | --- | --- |
 | After dependency update processing | Waiting, deferral, and stop records in `prs.json` |
-| Before PR processing | Plan and dependency update validation results in `plan.json` |
+| Before PR processing, CI rebuilds, and follow-up checks | Plan and dependency update validation results in `plan.json` |
 | During PR processing and reconciliation | PR state and related records in `prs.json` |
-| Before each GitHub write | Intended operation in `prs.json` |
-| After each GitHub write | Operation result in `prs.json` |
-| After notification delivery | Delivered information in `delivered.json` and operation history delivery status in `prs.json` |
+| Before each GitHub write during PR processing | Intended operation in `prs.json` |
+| After each GitHub write during PR processing | Operation result in `prs.json` |
+| When starting rebuilds and performing follow-up checks | Results saved in the [rebuild request records](#stored-records) without writing them back to `plan.json` |
+| After notification delivery | Delivered information in `delivered.json`, operation history delivery status in `prs.json`, and delivery status of rebuild start and follow-up results |
 | When tools are fetched and at related points | Cache in `tools` |
 
 For how to read PR operation events, see [PR operation event fields](webhook-remediation-pr-reference.md#remediation-operation-fields).

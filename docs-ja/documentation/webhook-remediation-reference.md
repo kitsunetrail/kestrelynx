@@ -50,7 +50,9 @@ remediation
 ├── pull_request_summary          PR処理の件数の集計
 ├── pull_requests[]               PR処理の項目の配列
 ├── operations[]                  PR操作の記録
-└── problems[]                    PRの書き込みを止める問題
+├── problems[]                    PRの書き込みを止める問題
+├── rebuilds[]                    再ビルドの起動とその後の確認結果
+└── rebuild_problems[]            再ビルドの起動を止めている問題
 ```
 
 配布イメージ・ベースイメージ・言語パッケージの更新には、件数の集計と項目の配列があります。パッケージの削除の件数は、`removal_items[]`を`category`ごとに数えて確認できます。
@@ -148,6 +150,8 @@ remediation
 | `pull_requests` | objectの配列 | [PR処理の項目](webhook-remediation-pr-reference.md) | 空なら省略 |
 | `operations` | objectの配列 | [PR操作の記録](webhook-remediation-pr-reference.md) | 空なら省略 |
 | `problems` | objectの配列 | [PRの書き込みを止める問題](webhook-remediation-pr-reference.md) | 空なら省略 |
+| `rebuilds` | objectの配列 | [再ビルドの起動とその後の確認結果](webhook-remediation-rebuild-reference.md#remediation-rebuild-fields) | 空なら省略 |
+| `rebuild_problems` | objectの配列 | [再ビルドの起動を止めている問題](webhook-remediation-rebuild-reference.md#rebuild-problem-fields) | 空なら省略 |
 
 計画を作った回は、`pull_requests_enabled`を`false`でも出力します。
 `pull_requests_enabled`と`pr_items`の変化は、Webhookを送信するための修正計画の変化に含まれます。
@@ -159,7 +163,7 @@ remediation
 | `ok` | 計画を作成できた |
 | `unavailable` | 計画を作成できなかった |
 
-`ok`は、個々の候補の確認やPR処理がすべて成功したことを表す値ではありません。
+`ok`は、個々の候補の確認やPR処理、再ビルドの起動がすべて成功したことを表す値ではありません。
 各項目の結果は、対象ごとの配列で確認してください。
 
 `unavailable_reason`の値は次のとおりです。

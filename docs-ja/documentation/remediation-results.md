@@ -14,7 +14,7 @@ PR本文は[修正PRの内容](remediation-pr-results.md)、更新できない�
 
 ## Slackの修正計画 {#reading-results-in-slack-and-webhooks}
 
-Slackの修正計画は、対象のイメージやファイルごとに、提案された変更とPRの状態、進められなかった理由を示します。
+Slackの修正計画は、対象のイメージやファイルごとに、提案された変更とPRの状態、再ビルドの起動とその後の確認結果、進められなかった理由を示します。
 
 ### 表示例 {#slack-example}
 
@@ -78,13 +78,15 @@ PRに含まれる変更と残る対応は、次のように読み分けます。
 | 更新候補 | 提案されたイメージタグやパッケージの変更 | PR作成済みとは限らない候補 |
 | 新しい系列 | minorやmajorが異なる版で所見の全部または一部が解消し、新しい所見が増えない結果 | 更新PRを作らない案内 |
 | 再pull | 同じタグの新しい内容への更新を比較結果が支持している結果 | タグ更新PRを作らない案内 |
-| 再ビルド | 依存の版指定による解消見込み、またはベースを再取得してビルドする案内 | 再ビルド自体を実行するPRではない案内 |
+| 再ビルド | 依存の版指定による解消見込み、イメージを作り直す案内、またはworkflowの起動とその後の確認結果 | PRの有無にかかわらず表示する |
 
 修正版があるのにPRが無い理由は、脆弱性の通知のカードの[`対応:`行](slack-package-display.md#base-image-wait)で確認できます。
 
 「新しい系列」の行の読み方は[新しい系列の行](#newer-series-lines)を参照してください。
 
 削除に関する行の読み方は[パッケージの削除の行](#removal-lines)を参照してください。
+
+「再ビルド」の行に`CI の`とある場合は、[再ビルドの起動と実行結果](#rebuild-ci-results)を参照してください。
 
 `要判断`・`保留`・`比較不能`・`失敗`の行では、行に続く理由を確認します。
 
@@ -165,6 +167,50 @@ Pull Request: #7 (オープン中)
 `パッケージの削除を提案しなかったビルドステージ:`で始まる注記には、候補にしなかった理由ごとにビルドステージの件数が出ます。
 理由の意味は[パッケージの削除の理由コード](remediation-removal-reason-codes.md#removal-reason-codes)、候補の条件は[パッケージの削除の候補とPRの決め方](remediation-removal-logic.md#removal-candidate-conditions)を参照してください。
 
+#### 再ビルドの起動と実行結果 {#rebuild-ci-results}
+
+`再ビルド: CI の`で始まる行は、指定したworkflowの起動の結果、実行の結果、稼働中のイメージでの確認を示します。
+
+次は、GitHubが`build.yml`の起動を受け付けた例です。
+
+```text
+イメージ: example/app:latest
+修正するファイル: example/application の Dockerfile
+再ビルド: CI の `build.yml` を起動済み（実行を見る）
+```
+
+`実行を見る`はGitHub Actionsの実行へのリンクです。
+実行の番号を取得できなかった場合は、``CI の `build.yml` を起動済み``と表示し、リンクは付きません。
+
+再ビルドの結果が出る場所は、次のように読み分けます。
+
+| 表示する場所 | 確認する内容 |
+| --- | --- |
+| Dockerfileの項目の「再ビルド」の行 | そのDockerfileで作るイメージについての起動とその後の確認結果 |
+| DockerfileのPRの「再ビルド」の行 | PRが提案する変更とは別に、再ビルドだけで直る見込みの所見についての起動とその後の確認結果 |
+| 独立した「CI の起動」欄 | 今回の計画の項目に出ていない以前の起動の結果や、起動を止めている問題 |
+
+DockerfileにOSパッケージをすべて更新するコマンドがあり、その更新で直る見込みの所見について起動した場合も、「再ビルド」の行に結果が出ます。
+更新コマンドは、所見のカードの[対応行](slack-package-display.md#action-package-upgrade)で確認できます。
+
+次は、以前の起動について、稼働中のイメージで対象の所見が消えたことを知らせる例です。
+`example/application`はリポジトリ名、`main`は起動を要求したブランチ名です。
+
+```text
+CI の起動
+example/application (main)
+再ビルド: CI の `build.yml` の実行は成功（実行を見る）。この起動の要求に含まれる全イメージで、対象の所見 2 件はどれも、それぞれの稼働中のイメージになかった（12-14 09:00 の確認）
+```
+
+起動を止めている問題がある場合は、次のように理由が出ます。
+
+```text
+CI の起動
+CI の起動を止めている: これまでの起動の記録を読めない
+```
+
+起動や実行の結果に応じた操作は[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)、起動を止めている問題への対応は[再ビルドの起動と確認の理由](remediation-update-reason-codes.md#rebuild-reasons)を参照してください。
+
 ### Kubernetesの表示 {#kubernetes-display}
 
 Kubernetesの通知は、共通の行（[表示項目](#slack-fields)）に加えて、次の点が変わります。
@@ -223,6 +269,20 @@ pullポリシーごとの再取得方法は[Kubernetesのイメージ名と再�
 - PR番号がある通知では、PRを作らない`再pull`・`再ビルド`・`新しい系列`の案内は冒頭の件数に入らない
 - PR番号がない通知では、「要判断」「保留」「失敗」の理由に添えて表示する「更新候補」の行は、別の1件として数えない
 
+再ビルドに関する件数は、表示する場所によって数える対象が異なります。
+
+| 表示する場所 | 数える対象 |
+| --- | --- |
+| 冒頭の`再ビルド 1件`など | 「再ビルド」の行がある項目の数 |
+| GitHub Actionsの実行履歴 | workflowの実行の数 |
+| 「再ビルド」の行にある確認結果 | 1回の起動の要求を通じて、重複を除いた対象の所見の数 |
+
+同じ項目に手動の案内とworkflowの結果が出ても、冒頭の再ビルドの件数は1件です。
+独立した「CI の起動」欄に以前の要求の「再ビルド」の行が複数あっても、その欄で1件です。
+
+1回の起動の要求が複数のイメージに関係する場合、同じ確認結果がそれぞれの項目に出ることがあります。
+消えた件数や残った件数を項目ごとに足さないでください。
+
 新しい系列や所見に関する件数は、次のように読み分けます。
 
 | 件数の表示 | 数える対象 |
@@ -279,10 +339,10 @@ Slackでは、長いパッケージ一覧などを「ほか…件」として省
 
 ## 詳細な結果の確認先 {#detailed-results}
 
-詳細な結果は、受け取ったWebhookの通知データと、KestreLynxが保存した`plan.json`・`prs.json`で確認できます。
+詳細な結果は、受け取ったWebhookの通知データと、KestreLynxが保存した`plan.json`・`prs.json`・`rebuilds.json`で確認できます。
 通知とファイルでは、含まれる情報と記録時点が異なります。
 
-Webhookを利用していない場合も、実際に提案された変更はPRの差分、計画時点のソースや検査結果は`plan.json`、PR処理の記録は`prs.json`で確認できます。
+Webhookを利用していない場合も、実際に提案された変更はPRの差分、計画時点のソースや検査結果は`plan.json`、PR処理の記録は`prs.json`、再ビルドの起動とその後の確認結果は`rebuilds.json`で確認できます。
 取得や実行に失敗した際の詳細は[診断情報の取得](remediation-troubleshooting.md#collect-diagnostics)を参照してください。
 
 理由の定義は[理由コード](remediation-reason-codes.md#reason-codes)、対応の進め方は[候補やPRが出ない場合](remediation-troubleshooting.md)を参照してください。
@@ -301,11 +361,13 @@ Webhookを利用していない場合も、実際に提案された変更はPR�
 | PRの状態と、PRに含まれず対応が残るパッケージ | [PR処理のフィールド](webhook-remediation-pr-reference.md#remediation-pr-fields) |
 | PRの作成・照合などの操作結果 | [PR操作イベントのフィールド](webhook-remediation-pr-reference.md#remediation-operation-fields) |
 | PRへの書き込みを止めた問題 | [書き込み停止のフィールド](webhook-remediation-pr-reference.md#remediation-problem-fields) |
+| 再ビルドの起動とその後の確認結果、確認の途中経過（`rebuilds`） | [再ビルドのフィールド](webhook-remediation-rebuild-reference.md#remediation-rebuild-fields) |
+| 再ビルドの起動を止めている問題（`rebuild_problems`） | [起動を止めている問題](webhook-remediation-rebuild-reference.md#rebuild-problem-fields) |
 | 部分PRを含む通知データの例 | [部分PRの例](webhook-remediation-pr-reference.md#remediation-json-example) |
 
 ### 保存ファイルの確認先 {#saved-details}
 
-`plan.json`は計画時点の情報、`prs.json`は継続して管理するPR処理の記録です。
+`plan.json`は計画時点の情報、`prs.json`はPR処理の記録、`rebuilds.json`は再ビルドの起動とその後の確認の記録です。
 保存場所は`remediation.storage_dir`の下で、既定値は`/var/lib/kestrelynx/remediation`です。
 
 実際の保存先は、KestreLynxが使用する設定の[基本設定](configuration.md#remediation-basics)を確認してください。
@@ -313,11 +375,15 @@ Webhookを利用していない場合も、実際に提案された変更はPR�
 
 1. 計画を作り、依存更新を処理した後、PR処理前の情報を`plan.json`に保存する
 2. PRの処理や照合、操作結果を`prs.json`に記録する
-3. PR処理後の修正計画の結果を通知する
+3. 以前の起動について確認した結果と、今回の起動の要求を`rebuilds.json`に記録する
+4. PR処理と再ビルドの起動・確認の結果を含めて修正計画を通知する
 
 `plan.json`には、その回のPR作成の有効・無効を表す`pull_requests_enabled`を保存します。
-PR処理後の`pr_items`と`pull_requests`は保存せず、PR処理後の結果を含めた再保存もしません。
+PR処理後の`pr_items`と`pull_requests`や、再ビルドの起動後の結果を含めた再保存はしません。
 
 最新の修正計画のPR処理結果は通知で確認し、継続して管理するPRの情報は`prs.json`で確認してください。
+
+同じリポジトリ・workflow・ブランチに対する起動の要求が複数ある場合、すべての要求の結果が個別に通知されるとは限りません。
+以前の要求や、稼働中のイメージでの確認の途中経過は`rebuilds.json`で確認してください。
 
 保存内容と記録時点は[保存ファイル](remediation-pr-logic.md#stored-records)、調査時に集める情報は[診断情報の取得](remediation-troubleshooting.md#collect-diagnostics)を参照してください。

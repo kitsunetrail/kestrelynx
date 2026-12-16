@@ -68,6 +68,7 @@ nav:
                       - Update records: documentation/webhook-remediation-update-reference.md
                       - Update checks: documentation/webhook-remediation-check-reference.md
                   - Package removal: documentation/webhook-remediation-removal-reference.md
+                  - Rebuilds: documentation/webhook-remediation-rebuild-reference.md
                   - PR processing: documentation/webhook-remediation-pr-reference.md
           - Outbound communication: documentation/outbound-communication.md
       - Remediation plans and pull requests (experimental):
@@ -77,6 +78,7 @@ nav:
               - Docker: documentation/remediation-setup-docker.md
               - Kubernetes: documentation/remediation-setup-kubernetes.md
               - Kubernetes work Pods: documentation/remediation-setup-work-pods.md
+              - CI rebuilds: documentation/remediation-setup-rebuild.md
               - Package removal pull requests: documentation/remediation-removal.md
           - Reading the results:
               - Notifications: documentation/remediation-results.md
@@ -89,6 +91,7 @@ nav:
               - Published images: documentation/remediation-image-logic.md
               - Kubernetes tag update PRs: documentation/remediation-kubernetes-logic.md
               - Base images: documentation/remediation-base-image-logic.md
+              - CI rebuilds and follow-up checks: documentation/remediation-rebuild-logic.md
               - Language packages:
                   - Common rules: documentation/remediation-package-logic.md
                   - npm, pnpm, uv, and pip: documentation/remediation-node-python-logic.md
@@ -109,7 +112,7 @@ nav:
               - Dependency files and version declarations: documentation/remediation-dependency-formats.md
               - Result values and reason codes: documentation/remediation-reason-codes.md
               - Image and source reason codes: documentation/remediation-image-reason-codes.md
-              - Update and PR processing reason codes: documentation/remediation-update-reason-codes.md
+              - Update, PR processing, and rebuild reason codes: documentation/remediation-update-reason-codes.md
               - Package removal reason codes: documentation/remediation-removal-reason-codes.md
       - Runtime usage (experimental):
           - Runtime usage: documentation/runtime-usage.md

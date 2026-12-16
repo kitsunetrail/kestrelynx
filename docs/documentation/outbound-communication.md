@@ -35,13 +35,13 @@ The table lists communication conditions based on enabled features and work need
 | [Image layers for Java runtime checks](#java-runtime-download) | Java runtime checks and [`scan.java_runtime.read_images`](configuration.md#scan) are enabled (both enabled by default) and layers need to be fetched | Image repository name and digests to the registry, or image ID to Docker Engine |
 | [CVE record downloads](#cve-record-download) | Only when [`scan.cve_record_severity.enabled`](configuration.md#scan) is enabled (default: enabled) and Trivy reports CVEs with `UNKNOWN` severity during a scan | CVE IDs with UNKNOWN severity |
 | [Trivy downloads](#trivy-downloads) | [Every time a scan runs](configuration.md#schedule) | Names, tags, and digests of requested images |
-| [GitHub communication](#github-communication) | Reads require [remediation planning](configuration.md#remediation-basics); writes require both planning and PRs (each disabled by default) | Repository and source identifiers, PR contents |
+| [GitHub communication](#github-communication) | Reads require [remediation planning](configuration.md#remediation-basics), and writes require remediation PRs or [CI rebuilds](configuration.md#remediation-rebuild-workflow) (each disabled by default) | Repository and source identifiers, PR contents, workflow filename, branch, inputs, and run ID |
 | [Image candidate downloads](#candidate-registry-communication) | [Remediation planning](configuration.md#remediation-basics) is enabled (default: disabled) | Image names, tags, and digests |
 | [Runtime table downloads](#runtime-table-download) | At startup and at the start of each scan cycle when [remediation planning](configuration.md#remediation-basics) (disabled by default) and [table fetching](configuration.md#remediation-worker) (enabled by default) are enabled | None |
 | [Work image downloads](#worker-image-downloads) | Dependency updates run with [both remediation planning and PRs](configuration.md#remediation-basics) enabled (each disabled by default) | Work image names and digests |
 | [Tool downloads](#tool-downloads) | Dependency updates run with [both remediation planning and PRs](configuration.md#remediation-basics) enabled (each disabled by default) | Tool names and versions |
 | [Dependency downloads](#dependency-downloads) | Dependency updates run with [both remediation planning and PRs](configuration.md#remediation-basics) enabled (each disabled by default) | Package names and versions |
-| [Notification delivery](#notification-delivery) | [Destinations are configured](configuration.md#notify-destinations) and delivery conditions are met (no default destinations) | Vulnerability findings, remediation plans, and PR information |
+| [Notification delivery](#notification-delivery) | [Destinations are configured](configuration.md#notify-destinations) and delivery conditions are met (no default destinations) | Vulnerability findings, remediation plans, PR information, and rebuild start and follow-up results |
 | [Checking for new releases](#release-check-download) | At the start of a scan when [`release_check.enabled`](configuration.md#release-check) is enabled (default: enabled) and the KestreLynx image you are running has a recorded version number | None |
 
 ### KEV downloads {#kev-download}
@@ -181,6 +181,16 @@ KestreLynx specifies repository names, branches, file paths, and similar identif
 | Read | Configured repositories, branches, and source files | Remediation planning checks sources |
 | Read | Information used to match existing PRs and past operation results | PR processing is enabled |
 | Write | Create commits, branches, and PRs, and replace older PRs | PR processing is enabled and write conditions are met |
+| Read | Commit at the tip of `base_branch` | Before starting a rebuild, KestreLynx checks whether the commit matches the one used for the plan |
+| Read | Specified workflow file under `.github/workflows/` at the commit used for the plan | KestreLynx checks the `no_cache` declaration for an upgrade of all OS packages |
+| Write | Repository name, workflow filename, `base_branch`, a request to return run information, and the value of `no_cache` if needed | KestreLynx requests a rebuild |
+| Read | Run status and result retrieved by run ID | KestreLynx obtained the run ID at startup and checks the run result in the next cycle or a later cycle |
+
+Enabling [CI rebuilds](configuration.md#remediation-rebuild-workflow) causes writes to GitHub even when remediation PRs are disabled.
+A rebuild request sends the string `"true"` as a workflow input only when `no_cache` is specified.
+
+A rebuild request does not send the targeted findings, package names, image names, or workload names as inputs.
+The workflow you specify determines which connections it makes after it starts.
 
 Replacing an older PR creates a comment explaining the replacement and closes the older PR when the conditions are met.
 PR contents may include the following information.
@@ -336,7 +346,7 @@ Requests for `.pom` files of modules read from the project are not forwarded to 
 
 ### Notification delivery {#notification-delivery}
 
-When delivery conditions are met, KestreLynx sends vulnerability findings, remediation plans, decision reasons, PR links, and operation results.
+When delivery conditions are met, KestreLynx sends vulnerability findings, remediation plans, decision reasons, PR links and operation results, and rebuild start and follow-up results.
 Destinations depend on the notification method as follows.
 
 | Notification method | Destination |
@@ -357,8 +367,12 @@ Re-resolution notifications include the re-resolution outcomes.
 | All notification methods | Environment and source | Image names and digests, workload names, repository names, and source paths |
 | All notification methods | Vulnerabilities and update comparisons | Package names and versions, vulnerability IDs, and comparison results |
 | All notification methods | Re-resolution outcomes | Dependents updated with the target, update adoption, skipped updates, waiting periods, and reasons |
+| All notification methods | CI rebuilds and follow-up checks | Workflow filename, branch, start result, link to the run, run result, and result of the check of the running images |
+| Generic webhook | Rebuild targets and follow-up progress | Target workloads, image identifiers, targeted findings, and results of checks for image replacement and findings |
 | Generic webhook | Re-resolution details | Version requirements, change lists, processing usage, and the earliest retry timestamp |
 | Generic webhook | Remaining vulnerabilities and reasons for rejecting updates | Package names, versions, dependents, vulnerability IDs, occurrence counts, and KEV listing information |
+
+See [Webhook rebuild fields](webhook-remediation-rebuild-reference.md) for details of the information sent about rebuilds.
 
 Configure notification destinations according to the information you can share.
 See [Notification destinations](configuration.md#notify-destinations) for settings, [Notification conditions](notification-conditions.md#notification-conditions) for delivery rules, and [Webhook field reference](webhook-reference.md#generic-webhook) for JSON contents.
@@ -389,7 +403,15 @@ The owner is the `owner` part of the repository name `owner/name`.
 
 - Use the token in `remediation.github.tokens` matching the target repository owner
 - If no owner entry matches, use the default `remediation.github.token`
-- If neither an owner token nor a default token is available, send no token
+- If no token is available and the only operation is reading source files from a public repository, send no token
+
+If a token required for remediation PRs or CI rebuilds is missing, KestreLynx reports a configuration error at startup.
+
+Starting a rebuild requires Contents: Read and Actions: Read and write permissions for the target repository.
+A token with Actions: Read and write permissions can also cancel and rerun workflows.
+
+The only write KestreLynx performs for a rebuild is to start the specified workflow.
+KestreLynx does not include the GitHub token in workflow inputs.
 
 The following rules govern token destinations and redirects.
 Redirects within `api.github.com` are handled differently for reads and writes.

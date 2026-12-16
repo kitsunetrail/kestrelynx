@@ -28,8 +28,9 @@ The table lists operating requirements and requirements for work containers.
 
 | Item | Requirement |
 | --- | --- |
-| Container environment | Plans and PR creation supported in Docker and Kubernetes modes |
+| Container environment | Remediation plans, remediation pull requests, and CI rebuilds supported in Docker mode (Compose and `docker run`) and Kubernetes mode |
 | Source host | GitHub |
+| CI rebuild target | GitHub Actions only, in the repository mapped to the Dockerfile |
 | Work container architecture | Linux `amd64` and `arm64` (see the [Supported runtimes](#supported-runtimes) for Gradle, Rust, and PHP restrictions) |
 | Runtime for language updates | Versions in [Supported runtimes](#supported-runtimes) |
 | Sensor | Required only for [package removal PRs](remediation-removal.md#removal-requirements) |

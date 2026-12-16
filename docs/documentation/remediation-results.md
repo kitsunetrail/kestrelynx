@@ -14,7 +14,7 @@ See [Terms](index.md#terms) for the terminology used on this page.
 
 ## Remediation plans in Slack {#reading-results-in-slack-and-webhooks}
 
-Slack remediation plans show proposed changes, PR states, and reasons processing could not proceed, grouped by the affected images and files.
+Slack remediation plans show proposed changes, PR states, rebuild start and follow-up results, and reasons processing could not proceed, grouped by the affected images and files.
 
 ### Example {#slack-example}
 
@@ -78,13 +78,15 @@ Read the `Update`, `Update candidate`, `Newer series`, `Re-pull`, and `Rebuild` 
 | Update candidate | A proposed image tag or package change | A candidate that does not necessarily have a PR yet |
 | Newer series | A version with a different minor or major number resolves all or some findings without adding findings | Guidance that does not create an update PR |
 | Re-pull | A comparison supports updating to new content under the same tag | Guidance that does not create a tag update PR |
-| Rebuild | Expected resolution based on dependency constraints, or guidance to pull the base again and build | Guidance rather than a PR that performs the rebuild |
+| Rebuild | Expected resolution based on dependency constraints, guidance to rebuild the image, or workflow start and follow-up results | Displayed whether or not there is a PR |
 
 You can check why there is no PR despite an available fix on the card's [`Action:` line](slack-package-display.md#base-image-wait) in the vulnerability notification.
 
 See [Newer-series lines](#newer-series-lines) for how to read the “Newer series” lines.
 
 See [Package removal lines](#removal-lines) for how to read the lines about package removal.
+
+If a “Rebuild” line contains `in CI`, see [Rebuild start and run results](#rebuild-ci-results).
 
 For the `Needs a decision`, `Deferred`, `Not comparable`, and `Failed` lines, check the reason following the label.
 
@@ -165,6 +167,50 @@ Removal: 6 unobserved package(s), apk del apk-tools (2 finding(s) expected to go
 A note beginning `Build stages with no package removal proposed:` counts the build stages for each reason a removal was not proposed.
 See [Package removal reason codes](remediation-removal-reason-codes.md#removal-reason-codes) for the meanings and [How package removals are selected](remediation-removal-logic.md#removal-candidate-conditions) for the candidate conditions.
 
+#### Rebuild start and run results {#rebuild-ci-results}
+
+Lines beginning with `Rebuild:` and containing `in CI` show the start result for the specified workflow, the run result, and the check of the running images.
+
+In the following example, GitHub accepted the request to start `build.yml`.
+
+```text
+Image: example/app:latest
+File to change: Dockerfile in example/application
+Rebuild: started `build.yml` in CI (view run)
+```
+
+`view run` links to the GitHub Actions run.
+If KestreLynx could not obtain the run number, the line displays ``started `build.yml` in CI`` without a link.
+
+Read rebuild results according to where they appear.
+
+| Where displayed | What to check |
+| --- | --- |
+| The “Rebuild” line of a Dockerfile item | Start and follow-up results for images built from that Dockerfile |
+| The “Rebuild” line of a Dockerfile PR | Start and follow-up results for findings expected to disappear with a rebuild alone, independently of the changes proposed by the PR |
+| The separate “CI rebuilds” section | Results of earlier rebuild requests missing from the current plan's items and problems preventing rebuilds from starting |
+
+The “Rebuild” line also shows results when the Dockerfile contains a command to upgrade all OS packages and KestreLynx started a rebuild for findings expected to disappear with that upgrade.
+You can check the upgrade command on the finding card's [Action line](slack-package-display.md#action-package-upgrade).
+
+The following example reports that the target findings for an earlier rebuild request disappeared from the running images.
+`example/application` is the repository name, and `main` is the branch for which the rebuild was requested.
+
+```text
+CI rebuilds
+example/application (main)
+Rebuild: the run of `build.yml` in CI succeeded (view run); across all the images this request covers, with each finding looked for in the running images it was expected to leave: 2 gone, none remaining (checked 12-14 09:00)
+```
+
+When a problem prevents rebuilds from starting, the reason appears as follows.
+
+```text
+CI rebuilds
+CI rebuilds are stopped: the records of earlier rebuild requests cannot be read
+```
+
+See [Workflow start and follow-up results](remediation-update-results.md#workflow-results) for actions based on start and run results and [Reasons for CI rebuilds and follow-up checks](remediation-update-reason-codes.md#rebuild-reasons) for handling problems that prevent rebuilds from starting.
+
 ### Kubernetes display {#kubernetes-display}
 
 In addition to the common lines ([Displayed fields](#slack-fields)), Kubernetes notifications differ in the following ways.
@@ -223,6 +269,20 @@ Keep the following points in mind when reading counts.
 - In notifications containing a PR number, `Re-pull`, `Rebuild`, and `Newer series` guidance that does not create a PR is excluded from the opening counts
 - In notifications containing no PR number, an “Update candidate” line displayed alongside a reason under “Needs a decision,” “Deferred,” or “Failed” is not counted as a separate entry
 
+Rebuild counts use different units depending on where they appear.
+
+| Where displayed | What it counts |
+| --- | --- |
+| Opening counts such as `1 rebuild` | Items with a “Rebuild” line |
+| GitHub Actions run history | Workflow runs |
+| Check results on a “Rebuild” line | Distinct target findings across a single rebuild request |
+
+An item with both manual rebuild guidance and a workflow result counts as one rebuild in the opening count.
+The separate “CI rebuilds” section also counts as one even if it contains multiple “Rebuild” lines for earlier requests.
+
+When a single rebuild request covers multiple images, the same check result may appear on each item.
+Do not add up the counts of findings that disappeared or remained across items.
+
 Read counts related to newer series and findings as follows.
 
 | Count display | What it counts |
@@ -279,10 +339,10 @@ See [Finding detailed results](#detailed-results) for where to find omitted info
 
 ## Finding detailed results {#detailed-results}
 
-Detailed results are available in received webhook notification data and in `plan.json` and `prs.json` saved by KestreLynx.
+Detailed results are available in received webhook notification data and in `plan.json`, `prs.json`, and `rebuilds.json` saved by KestreLynx.
 Notifications and files differ in the information they contain and when it was recorded.
 
-Without webhooks, inspect the PR diff for proposed changes, `plan.json` for planning-time source information and checks, and `prs.json` for PR processing records.
+Without webhooks, inspect the PR diff for proposed changes, `plan.json` for planning-time source information and checks, `prs.json` for PR processing records, and `rebuilds.json` for rebuild start and follow-up results.
 See [Collecting diagnostics](remediation-troubleshooting.md#collect-diagnostics) for details of retrieval or execution failures.
 
 See [Reason codes](remediation-reason-codes.md#reason-codes) for reason definitions and [When no candidate or pull request appears](remediation-troubleshooting.md) for troubleshooting.
@@ -301,11 +361,13 @@ Inspect the actual data in the program that receives the webhook, and use the fo
 | PR states and packages left out of PRs that still need attention | [PR processing fields](webhook-remediation-pr-reference.md#remediation-pr-fields) |
 | Results of operations such as creating and reconciling PRs | [PR operation event fields](webhook-remediation-pr-reference.md#remediation-operation-fields) |
 | Problems that stopped PR writes | [Write-blocking problem fields](webhook-remediation-pr-reference.md#remediation-problem-fields) |
+| Rebuild start and follow-up results and progress of ongoing checks (`rebuilds`) | [Rebuild fields](webhook-remediation-rebuild-reference.md#remediation-rebuild-fields) |
+| Problems preventing rebuilds from starting (`rebuild_problems`) | [Problems that prevent rebuilds from starting](webhook-remediation-rebuild-reference.md#rebuild-problem-fields) |
 | Notification data including a partial PR | [Partial PR example](webhook-remediation-pr-reference.md#remediation-json-example) |
 
 ### Saved file details {#saved-details}
 
-`plan.json` contains planning-time information, while `prs.json` contains ongoing PR processing records.
+`plan.json` contains planning-time information, `prs.json` contains PR processing records, and `rebuilds.json` contains records of rebuild requests and follow-up checks.
 They are stored under `remediation.storage_dir`, which defaults to `/var/lib/kestrelynx/remediation`.
 
 Check the [Basic settings](configuration.md#remediation-basics) in the configuration used by KestreLynx to identify the actual directory.
@@ -313,11 +375,15 @@ Read `plan.json` and `prs.json` in that directory with the following recording s
 
 1. After planning and dependency updates, save the pre-PR-processing information in `plan.json`
 2. Record PR processing, reconciliation, and operation results in `prs.json`
-3. Send the remediation plan results after PR processing
+3. Record the check results for earlier rebuild requests and the current rebuild requests in `rebuilds.json`
+4. Send the remediation plan notification with PR processing results and rebuild start and follow-up results
 
 `plan.json` saves `pull_requests_enabled`, which records whether PR creation was enabled for that run.
-It does not save the post-processing `pr_items` or `pull_requests`, and is not saved again with post-PR-processing results.
+It is not saved again with the post-processing `pr_items` and `pull_requests` or the results obtained after starting rebuilds.
 
 Use notifications for the latest plan's PR processing results and `prs.json` for ongoing PR information.
+
+When multiple rebuild requests target the same repository, workflow, and branch, notifications may not report the result of each request separately.
+Check `rebuilds.json` for earlier requests and the progress of ongoing checks of the running images.
 
 See [Stored files](remediation-pr-logic.md#stored-records) for contents and recording times, and [Collecting diagnostics](remediation-troubleshooting.md#collect-diagnostics) for information to gather during investigation.

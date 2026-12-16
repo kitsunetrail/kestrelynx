@@ -37,9 +37,13 @@ Slackの言語パッケージの「更新候補」は、次のいずれの場合
 1. 調べるワークロード、イメージ、通知の日時を控える
 2. Slackの対象行の文、またはWebhookの対象項目の`category`・`reason`・`detail`から、分類・理由・詳細を確認する
 3. PR処理の問題では、通知されたPRの状態・操作結果と、その通知と同じサイクルのKestreLynxのログを確認する
+4. 再ビルドの起動の問題では、起動の記録と同じサイクルのKestreLynxのログを確認し、GitHub Actionsの実行履歴と照合する
 
-通知がない場合に読む`plan.json`と、PR処理の記録である`prs.json`の場所は[保存ファイル](remediation-pr-logic.md#stored-records)を参照してください。
+通知がない場合に読む`plan.json`、PR処理の記録である`prs.json`、再ビルドの起動の記録である`rebuilds.json`の場所は[保存ファイル](remediation-pr-logic.md#stored-records)を参照してください。
 理由の定義は[理由コード](remediation-reason-codes.md#reason-codes)、通知で省略された情報の確認先は[詳細な結果の確認先](remediation-results.md#detailed-results)を参照してください。
+
+再ビルドの起動・確認の結果は`plan.json`には含まれません。
+Webhookでは`remediation.rebuilds`と`remediation.rebuild_problems`、通知先を設定していない場合はログの`rebuild request`と`rebuild problem`を確認してください。
 
 配布構成のコンテナ名と既定の保存先を使うDockerの取得例です。
 コンテナ名や`remediation.storage_dir`を変更している場合は、実際の値に置き換えてください。
@@ -47,6 +51,7 @@ Slackの言語パッケージの「更新候補」は、次のいずれの場合
 ```sh
 docker cp kestrelynx:/var/lib/kestrelynx/remediation/plan.json ./plan.json
 docker cp kestrelynx:/var/lib/kestrelynx/remediation/prs.json ./prs.json
+docker cp kestrelynx:/var/lib/kestrelynx/remediation/rebuilds.json ./rebuilds.json
 docker logs kestrelynx > kestrelynx.log 2>&1
 ```
 
@@ -56,6 +61,7 @@ docker logs kestrelynx > kestrelynx.log 2>&1
 ```sh
 kubectl -n kestrelynx exec deployment/kestrelynx -c kestrelynx -- cat /var/lib/kestrelynx/remediation/plan.json > plan.json
 kubectl -n kestrelynx exec deployment/kestrelynx -c kestrelynx -- cat /var/lib/kestrelynx/remediation/prs.json > prs.json
+kubectl -n kestrelynx exec deployment/kestrelynx -c kestrelynx -- cat /var/lib/kestrelynx/remediation/rebuilds.json > rebuilds.json
 kubectl -n kestrelynx logs deployment/kestrelynx -c kestrelynx > kestrelynx.log 2>&1
 ```
 
@@ -209,6 +215,26 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 | `removal_usage_unavailable` | コンテナの使用状況を判定できない | Sensorの状態と直近の報告を確認する |
 
 ほかの理由は[パッケージの削除の理由コード](remediation-removal-reason-codes.md#removal-reason-codes)、候補の条件は[パッケージの削除の候補とPRの決め方](remediation-removal-logic.md#removal-candidate-conditions)を参照してください。
+
+## workflowが起動しない場合の確認 {#check-missing-rebuild}
+
+次の順に確認してください。
+
+1. [再ビルドの起動の有効化](remediation-setup-rebuild.md)を参照し、`remediation.enabled`が`true`で、対象の対応付けに`dockerfile`と`rebuild_workflow`があることを確認する
+2. [workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照し、修正計画の通知の`再ビルド: CI の`で始まる行と「CI の起動」に、起動できなかった理由や見送った理由が出ていないかを確認する
+3. 起動の結果がどこにも出ていない場合は、[起動する項目](remediation-rebuild-logic.md#rebuild-eligibility)と[起動しないイメージ](remediation-rebuild-logic.md#rebuild-excluded-images)を参照し、所見が起動の対象かを確認する
+4. 以前の起動の結果が表示されていて新しい実行がない場合は、[同じ内容で繰り返し起動しない決まり](remediation-rebuild-logic.md#rebuild-deduplication)を参照し、同じ内容で既に起動していないかを確認する
+
+設定に関する理由が出たときは、次の表で対処を確認してください。
+
+| 理由コード | 意味 | すること |
+| --- | --- | --- |
+| `rebuild_no_dispatch_trigger` | workflowに`workflow_dispatch`が設定されていない | 対象のworkflowの`on`に`workflow_dispatch`を追加する |
+| `rebuild_workflow_not_found` | 既定のブランチにworkflowがないか、tokenでリポジトリにアクセスできない | 既定のブランチの`.github/workflows/`にあるファイル名と`rebuild_workflow`の指定、tokenのアクセス先を確認する |
+| `rebuild_forbidden` | tokenのActionsの権限が足りない | 起動先のリポジトリに対するtokenのActionsの権限をRead and writeにする |
+| `rebuild_required_input` | KestreLynxが渡していない必須の入力がある | workflowの`on.workflow_dispatch.inputs`で各入力の`required: true`を`required: false`に変更する |
+
+ほかの理由は[再ビルドの起動と確認の理由](remediation-update-reason-codes.md#rebuild-reasons)を参照してください。
 
 ## 記録を照合できない場合の確認 {#check-record-failure}
 

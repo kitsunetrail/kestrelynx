@@ -13,8 +13,12 @@ Slack and email show changes and current findings, while the generic webhook pro
 Notification conditions and explanations of notification displays and fields are documented on separate pages.
 
 KestreLynx can also send remediation plans for Docker, Compose, and Kubernetes and create remediation PRs on GitHub (experimental, disabled by default).
-Plans propose image and dependency updates; users handle merging, building, and deployment.
-See [Remediation plans and pull requests](remediation.md) for details.
+Remediation plans propose image and dependency updates, and you review and merge the changes in the PRs.
+
+When findings are expected to disappear with a rebuild alone, KestreLynx can start the GitHub Actions workflow you specify.
+In the next cycle or a later cycle, KestreLynx checks the run result and whether the targeted findings have disappeared from the running images.
+
+See [Remediation plans and pull requests](remediation.md) and [CI rebuilds and checks of running images](remediation-rebuild-logic.md) for details.
 
 See [Getting started](getting-started.md) for setup instructions and [Configuration](configuration.md) for settings.
 
@@ -58,4 +62,5 @@ The following pages describe the field specifications for remediation plans incl
 | Results for each language package and guidance when a fixed version cannot be reached | <span id="remediation-language-fields"></span>[Items and packages](webhook-remediation-language-reference.md) |
 | Language package update records, runtimes, and tools | [Update records](webhook-remediation-update-reference.md) |
 | Checks before and after language package updates, and updated files | [Update checks](webhook-remediation-check-reference.md) |
+| Rebuild start results, run results, and checks of the running images | [Webhook rebuild fields](webhook-remediation-rebuild-reference.md) |
 | PR processing results, operation events, and problems that stop writes | <span id="remediation-pr-fields"></span><span id="remediation-json-example"></span><span id="remediation-operation-fields"></span><span id="remediation-problem-fields"></span>[PR processing](webhook-remediation-pr-reference.md) |

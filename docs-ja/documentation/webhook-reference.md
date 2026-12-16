@@ -290,7 +290,7 @@ Slackと併用できますが、DiscordやTeams専用のメッセージ形式に
 | `runtime_retired` | objectの配列 | [照合をやめたJava本体](#runtime-unchecked)の一覧 | 省略 |
 | `diff` | object | [差分](webhook-diff-reference.md) | `full`モードなら省略 |
 | `runtime` | object | [Sensorの情報と使用状況の件数](webhook-runtime-reference.md) | 稼働時の使用状況が無効なら省略 |
-| `remediation` | object | [修正計画とPR処理の結果](webhook-remediation-reference.md#remediation-fields) | 修正計画が無効なら省略 |
+| `remediation` | object | [修正計画とPR処理の結果](webhook-remediation-reference.md#remediation-fields)、[再ビルドの起動と確認結果](webhook-remediation-rebuild-reference.md#remediation-rebuild-fields) | 修正計画が無効なら省略 |
 | `new_release` | object | KestreLynxの[新しいリリース](#new-release) | 新しいリリースを確認できたとき以外は省略 |
 
 JSON全体の例は、[ペイロードの全体像](#payload-overview)を参照してください。

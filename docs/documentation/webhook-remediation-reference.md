@@ -50,7 +50,9 @@ remediation
 ├── pull_request_summary          PR processing count summary
 ├── pull_requests[]               Array of PR processing items
 ├── operations[]                  PR operation records
-└── problems[]                    Problems that stop PR writes
+├── problems[]                    Problems that stop PR writes
+├── rebuilds[]                    Rebuild start and follow-up results
+└── rebuild_problems[]            Problems that prevent CI rebuilds
 ```
 
 Published image, base image, and language package updates each have a count summary and an array of items. To count package removal items by category, group `removal_items[]` by `category`.
@@ -148,6 +150,8 @@ See [Plan category values](remediation-reason-codes.md#category-values) for each
 | `pull_requests` | array of objects | PR processing items, described in [Webhook remediation PR processing fields](webhook-remediation-pr-reference.md) | omitted when empty |
 | `operations` | array of objects | PR operation records, described in [Webhook remediation PR processing fields](webhook-remediation-pr-reference.md) | omitted when empty |
 | `problems` | array of objects | Problems that stop PR writes, described in [Webhook remediation PR processing fields](webhook-remediation-pr-reference.md) | omitted when empty |
+| `rebuilds` | array of objects | Rebuild start and follow-up results, described in [Webhook rebuild fields](webhook-remediation-rebuild-reference.md#remediation-rebuild-fields) | omitted when empty |
+| `rebuild_problems` | array of objects | Problems that prevent CI rebuilds, described in [Webhook rebuild fields](webhook-remediation-rebuild-reference.md#rebuild-problem-fields) | omitted when empty |
 
 Whenever a plan is generated, `pull_requests_enabled` is emitted even when `false`.
 Changes to `pull_requests_enabled` and `pr_items` count as remediation plan changes for webhook delivery.
@@ -159,7 +163,7 @@ The values of `status` are as follows.
 | `ok` | A plan was generated |
 | `unavailable` | A plan could not be generated |
 
-`ok` does not mean that every individual candidate check or PR processing operation succeeded.
+`ok` does not mean that every individual candidate check, PR processing operation, or request to start a rebuild succeeded.
 Check the arrays for each target type for individual item results.
 
 The values of `unavailable_reason` are as follows.

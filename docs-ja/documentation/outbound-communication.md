@@ -35,13 +35,13 @@ EPSSは、脆弱性について今後30日以内に悪用活動が観測され�
 | [Java本体の照合に使うイメージ層の取得](#java-runtime-download) | Java本体の照合と[`scan.java_runtime.read_images`](configuration.md#scan)が有効（既定有効）で、層の取得が必要な場合 | レジストリにはイメージのリポジトリ名とdigest、Docker EngineにはイメージID |
 | [CVEレコードの取得](#cve-record-download) | [`scan.cve_record_severity.enabled`](configuration.md#scan)が有効（既定有効）で、Trivyがスキャンで深刻度`UNKNOWN`のCVEを報告した場合のみ | 深刻度がUNKNOWNのCVE ID |
 | [Trivyの取得通信](#trivy-downloads) | [スキャンを実行するたび](configuration.md#schedule) | 取得するイメージの名前・タグ・digest |
-| [GitHubへの通信](#github-communication) | 読み取りは[修正計画](configuration.md#remediation-basics)が有効、書き込みは修正計画と修正PRの両方が有効（各既定無効） | リポジトリ・ソースの指定、PRの内容 |
+| [GitHubへの通信](#github-communication) | 読み取りは[修正計画](configuration.md#remediation-basics)が有効、書き込みは修正PRまたは[再ビルドの起動](configuration.md#remediation-rebuild-workflow)が有効（各既定無効） | リポジトリ・ソースの指定、PRの内容、workflowのファイル名・ブランチ・入力・実行の番号 |
 | [イメージ候補の取得](#candidate-registry-communication) | [修正計画](configuration.md#remediation-basics)が有効（既定無効） | イメージ名・タグ・digest |
 | [実行環境の一覧の取得](#runtime-table-download) | [修正計画](configuration.md#remediation-basics)（既定無効）と[一覧の取得](configuration.md#remediation-worker)（既定有効）が有効な場合の起動時と各スキャンサイクルの開始時 | なし |
 | [作業用イメージの取得](#worker-image-downloads) | [修正計画と修正PRの両方](configuration.md#remediation-basics)が有効で依存更新を実行（各既定無効） | 作業用イメージの名前・digest |
 | [ツールの取得](#tool-downloads) | [修正計画と修正PRの両方](configuration.md#remediation-basics)が有効で依存更新を実行（各既定無効） | ツール名・版 |
 | [依存パッケージの取得](#dependency-downloads) | [修正計画と修正PRの両方](configuration.md#remediation-basics)が有効で依存更新を実行（各既定無効） | パッケージ名・版 |
-| [通知先への送信](#notification-delivery) | [通知先を設定](configuration.md#notify-destinations)し、送信条件を満たす（既定の通知先なし） | 脆弱性の所見、修正計画、PRの情報 |
+| [通知先への送信](#notification-delivery) | [通知先を設定](configuration.md#notify-destinations)し、送信条件を満たす（既定の通知先なし） | 脆弱性の所見、修正計画、PRの情報、再ビルドの起動と確認の結果 |
 | [新しいリリースの確認](#release-check-download) | [`release_check.enabled`](configuration.md#release-check)が有効（既定有効）で、使用中のKestreLynxのイメージに版番号が記録されている場合のスキャン開始時 | なし |
 
 ### KEVの取得 {#kev-download}
@@ -181,6 +181,16 @@ KestreLynxは`api.github.com`へ、リポジトリ名・ブランチ・ファイ
 | 読み取り | 設定したリポジトリ・ブランチ・ソースファイル | 修正計画でソースを確認する場合 |
 | 読み取り | 既存PRと過去の操作結果の照合に使う情報 | PR処理が有効な場合 |
 | 書き込み | コミット・ブランチ・PRの作成と古いPRの置き換え | PR処理が有効で、書き込み条件を満たした場合 |
+| 読み取り | `base_branch`の先頭のコミット | 再ビルドの起動前に、計画に使ったコミットと一致するかを確かめる場合 |
+| 読み取り | 計画に使ったコミットの`.github/workflows/`にある指定のworkflowファイル | OSパッケージの全件更新のために`no_cache`の宣言を確かめる場合 |
+| 書き込み | リポジトリ名・workflowのファイル名・`base_branch`・実行の情報を返す指定・必要な場合は`no_cache`の値 | 再ビルドの起動を要求する場合 |
+| 読み取り | 実行の番号を指定して取得する実行の状態・結果 | 起動時に実行の番号を取得でき、次の周期以降に実行の結果を確認する場合 |
+
+[再ビルドの起動](configuration.md#remediation-rebuild-workflow)を有効にすると、修正PRが無効でもGitHubへの書き込みが発生します。
+起動の要求には、`no_cache`を指定する場合だけ、workflowの入力として文字列の`"true"`を送ります。
+
+起動の要求には、対象の所見、パッケージ名、イメージ名、ワークロード名を入力として送りません。
+起動後にworkflowが行う通信は、利用者が指定したworkflowの内容で決まります。
 
 古いPRの置き換えでは、置き換えを知らせるコメントを作り、条件を満たした古いPRをクローズします。
 PRの内容には次の情報が含まれる場合があります。
@@ -336,7 +346,7 @@ KestreLynxが`repo.maven.apache.org`へ取り次ぎ、要求の`User-Agent`に`k
 
 ### 通知先への送信 {#notification-delivery}
 
-各通知の送信条件を満たすと、KestreLynxは脆弱性の所見、修正計画、判断の理由、PRのリンクや操作結果を送ります。
+各通知の送信条件を満たすと、KestreLynxは脆弱性の所見、修正計画、判断の理由、PRのリンクや操作結果、再ビルドの起動と確認の結果を送ります。
 接続先は、通知方式に応じて次のように決まります。
 
 | 通知方式 | 通信先 |
@@ -357,8 +367,12 @@ KestreLynxが`repo.maven.apache.org`へ取り次ぎ、要求の`User-Agent`に`k
 | すべての通知方式 | 対象環境とソース | イメージ名とdigest、ワークロード名、リポジトリ名、ソースのパス |
 | すべての通知方式 | 脆弱性と更新の比較 | パッケージ名と版、脆弱性ID、比較結果 |
 | すべての通知方式 | 再解決の結果 | あわせて更新した依存元、更新の採用・見送り・待機と理由 |
+| すべての通知方式 | 再ビルドの起動と確認 | workflowのファイル名、ブランチ、起動の結果、実行へのリンク、実行の結果、稼働中のイメージでの確認結果 |
+| 汎用Webhook | 再ビルドの対象と確認の経過 | 対象のワークロード、イメージの識別子、対象の所見、イメージの入れ替えと所見の確認結果 |
 | 汎用Webhook | 再解決の詳細 | 版指定、変更一覧、処理量、再試行可能な日時 |
 | 汎用Webhook | 残る脆弱性や更新不採用の原因 | パッケージ名・版・依存元・脆弱性ID・使用箇所数・KEV掲載情報 |
+
+再ビルドについて送る情報の詳細は[Webhookの再ビルドのフィールド](webhook-remediation-rebuild-reference.md)を参照してください。
 
 共有できる範囲に合わせて通知先を設定してください。
 設定は[通知先](configuration.md#notify-destinations)、送信条件は[通知の送信条件](notification-conditions.md#notification-conditions)、JSONは[Webhookのフィールド仕様](webhook-reference.md#generic-webhook)を参照してください。
@@ -389,7 +403,15 @@ KestreLynxは、[GitHubアクセスの設定](configuration.md#remediation-githu
 
 - 対象リポジトリの所有者に該当する`remediation.github.tokens`のtokenを使う
 - 所有者の項目がなければ、既定の`remediation.github.token`を使う
-- 所有者のtokenも既定のtokenもなければ、tokenを付けない
+- tokenがなく、公開リポジトリのソースを読むだけの場合は、tokenを付けない
+
+修正PRまたは再ビルドの起動に必要なtokenがない場合は、KestreLynxの起動時に設定エラーになります。
+
+再ビルドの起動には、対象リポジトリのContentsのReadとActionsのRead and writeが必要です。
+ActionsのRead and writeを持つtokenでは、実行の取り消しややり直しもできます。
+
+KestreLynxが再ビルドのために行う書き込みは指定したworkflowの起動だけです。
+GitHub tokenはworkflowの入力には含めません。
 
 tokenの送付先とリダイレクトには、次の規則を適用します。
 `api.github.com`内の転送は、読み取りと書き込みで扱いが異なります。

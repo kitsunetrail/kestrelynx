@@ -21,6 +21,8 @@
 
 ### Remediation
 
+The following features are available for findings detected in running images.
+
 - **Update candidate comparison**: rescans before and after an update under the same conditions to compare resolved, remaining, and newly introduced findings
 - **Pull requests to update image tags and dependency files**: remediation PRs that update the following image tags and dependency files in mapped GitHub repositories without moving version specifications to new configuration files or a different management method
     - Published image tags in Compose files
@@ -28,6 +30,9 @@
     - Base image tags in Dockerfiles
     - Dependency files for npm, pnpm, pip, uv, Go, Maven (`pom.xml`), Gradle (`gradle.lockfile`), Rust (`Cargo.lock`), Ruby (`Gemfile.lock`), and PHP (`composer.lock`)
 - **Re-resolution through dependent packages**: updates to dependent packages and dependency re-resolution for npm, pnpm, and uv under the supported conditions
+- [**Enabling CI rebuilds**](docs/documentation/remediation-setup-rebuild.md)
+    - Starts the specified GitHub Actions workflow when findings are expected to disappear with a rebuild alone
+    - Checks the run result and whether findings have disappeared from the running images in the next cycle or a later cycle
 - **Resolution checks after merge and deployment**: history carried forward from before the update into the next scan, with notifications for findings no longer detected in the running image and findings that remain open
 
 ### Scanning and notifications
@@ -47,6 +52,8 @@
 
 ## Remediation plans and pull requests (experimental)
 
+You can review update candidates in remediation plans and enable remediation pull requests and CI rebuilds as needed.
+
 - Compare scan results before and after an update under the same conditions
     - Rescan the current and candidate images for published images and Dockerfile bases
     - Rescan dependency files before and after language-package updates
@@ -58,12 +65,21 @@
     - Dependency files for npm, pnpm, pip, uv, Go, Maven (`pom.xml`), Gradle (`gradle.lockfile`), Rust (`Cargo.lock`), Ruby (`Gemfile.lock`), and PHP (`composer.lock`)
     - Updates to dependent packages and dependency re-resolution for npm, pnpm, and uv under the supported conditions
     - npm, pnpm, pip, uv, Go, Gradle, Rust, Ruby, and PHP updates on Kubernetes require [work Pod configuration](docs/documentation/remediation-setup-work-pods.md#kubernetes-language-updates)
+- Start a rebuild when findings are expected to disappear without source changes by [enabling CI rebuilds](docs/documentation/remediation-setup-rebuild.md)
+    - Eligible images are those whose findings are expected to disappear when you pull the current base again or repeat the upgrade of all OS packages in the Dockerfile
+    - KestreLynx starts the entire GitHub Actions workflow specified in the mapping
+    - KestreLynx checks the run result and whether findings have disappeared from the running images in the next cycle or a later cycle
 - Check for resolved findings in the next scan after merge and deployment
     - You review the changes, run CI before merging, merge, rebuild, and deploy
     - KestreLynx carries history forward from before the update and reports resolved findings
 
 A candidate or pull request does not mean the running image has been fixed.
-Review the comparison scope; CI before merging, rebuilding, and deployment remain separate steps.
+Review the comparison scope and run CI before merging.
+
+KestreLynx itself does not build or deploy images.
+Decide which build, distribution, and deployment steps the workflow performs and complete the remaining steps yourself.
+
+The following restrictions apply to source hosts and language package sources.
 
 - Language packages are retrieved only from the public npm registry, public PyPI, the public Go module proxy, Maven Central, crates.io, RubyGems, and Packagist
 - Private language-package registries are not supported
@@ -87,6 +103,8 @@ After PR #1 was merged and the running `proxy` container was replaced with nginx
 | --- | --- |
 | Find the page for your task | [Page guide](docs/documentation/remediation.md#contents) |
 | Enable remediation plans and fix pull requests | [Enabling remediation](docs/documentation/remediation-setup.md) |
+| Start a rebuild with GitHub Actions | [Enabling CI rebuilds](docs/documentation/remediation-setup-rebuild.md) |
+| Check which images are eligible for rebuilds and how findings are checked | [CI rebuilds and checks of running images](docs/documentation/remediation-rebuild-logic.md) |
 | Diagnose missing candidates or PRs | [When no candidate or pull request appears](docs/documentation/remediation-troubleshooting.md) |
 | Read Slack and PR contents | [Notifications](docs/documentation/remediation-results.md) and [PR contents](docs/documentation/remediation-pr-results.md) |
 | Understand candidate selection and PR processing | [Processing flow](docs/documentation/remediation-logic.md) |
@@ -209,11 +227,18 @@ You need a working Docker host. The distributed image includes Trivy.
 
 ### Enabling remediation plans
 
-Remediation plans and pull requests are both disabled by default.
+Remediation plans, remediation pull requests, and CI rebuilds are disabled by default.
+After reviewing the remediation plan, you can enable remediation pull requests and CI rebuilds independently.
 
-- First, [enable remediation plans](docs/documentation/remediation-setup.md#enable-fix-plans)
-    - Plans alone do not write to GitHub
-- After reviewing the plan, [enable fix pull requests separately](docs/documentation/remediation-setup.md#enable-pull-requests)
+1. [Enable remediation plans](docs/documentation/remediation-setup.md#enable-fix-plans)
+2. Check the target workloads, sources, and update candidates in the notification
+3. Enable the features you need
+
+    - To create remediation pull requests on GitHub, proceed to [Enabling remediation pull requests](docs/documentation/remediation-setup.md#enable-pull-requests)
+    - To start rebuilds with GitHub Actions, proceed to [Enabling CI rebuilds](docs/documentation/remediation-setup-rebuild.md)
+
+Remediation plans alone do not write to GitHub.
+When CI rebuilds are enabled, KestreLynx starts the specified workflow even if remediation pull requests are disabled, then checks the run result and whether findings have disappeared from the running images in the next cycle or a later cycle.
 
 Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestrelynx/discussions/categories/trying-kestrelynx).
 

@@ -134,11 +134,24 @@ Conditions marked “—” are not used to decide delivery to that destination.
 | Weekly report day in `diff` mode with content to display | Send | Send | — |
 | PR operations have not yet been reported | — | — | Send |
 | Problems blocking PR writes persist | — | — | Send |
+| An earlier rebuild request that does not appear in the current plan's items has a result that has not yet been reported | Send | Send | Send |
 
 Problems blocking PR writes are reported through the webhook every cycle while they persist.
 
-Slack and email compare the remediation plan and PR information shown in the notification (display content) with the content last sent to each destination.
+Slack and email compare the remediation plan, PR information, and rebuild results shown in the notification (display content) with the content last sent to each destination.
 The webhook compares the plan content, plan availability, and plan save-failure status with the last delivery.
+
+KestreLynx reports the following changes for rebuilds.
+
+- The start result or the reason the workflow could not start has changed
+- KestreLynx has learned that the run succeeded, failed, was cancelled, or has an unknown result, or the run result has changed
+- KestreLynx has confirmed that all targeted findings have disappeared from the running images or that some or all remain
+- Follow-up checks have ended 14 days after the rebuild request
+- A problem blocking CI rebuilds has changed
+
+Changes in intermediate progress alone, such as a run still being in progress or image replacement being underway, do not cause KestreLynx to resend the remediation plan.
+The webhook includes rebuild requests deferred to the next cycle, but deferral alone does not trigger delivery.
+
 The plan generation time is excluded from the comparison for every destination.
 See [Remediation plans in Slack](remediation-results.md#reading-results-in-slack-and-webhooks) for how to read the display.
 
@@ -172,8 +185,19 @@ Delivery is recorded for each destination at the following times.
 | Webhook plan and PR operations | When delivery to all destinations succeeds |
 | Slack remediation plan display content | When all Slack remediation plan messages are posted successfully |
 | Email remediation plan display content | When the email containing the remediation plan is sent successfully |
+| Results reported for each rebuild request | When delivery to all destinations succeeds |
 
 Slack and email deliveries are each recorded when their condition above is met, even if delivery to other destinations fails.
 If saving a record fails, content already sent may be sent again.
+
+Even after a rebuild target disappears from the current plan, KestreLynx reports any unreported result for the latest request for the same repository, workflow, and branch.
+After successful delivery, the result disappearing from the display alone does not trigger redelivery.
+
+If the same rebuild request continues to be rejected for the same reason, a change in the request time alone does not trigger redelivery.
+For requests whose follow-up checks are complete, KestreLynx displays the same result and check time.
+
 Resending a notification does not recreate existing PRs.
+Resending a notification also does not cause KestreLynx to start the workflow again for a rebuild.
+
 See [Stored files](remediation-pr-logic.md#stored-records) for saved contents and [Matching existing PRs](remediation-pr-logic.md#existing-pr-matching) for PR checks.
+See [CI rebuilds and checks of running images](remediation-rebuild-logic.md) for when KestreLynx starts another rebuild.

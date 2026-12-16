@@ -21,6 +21,8 @@
 
 ### 修正
 
+稼働中のイメージで検出した所見に対して、次の機能を利用できます。
+
 - **更新候補の比較**：更新前後を同じ条件で再スキャンし、解消する所見・残る所見・新たに入る所見を比較
 - **イメージタグと依存ファイルの更新PR**：対応付けたGitHubリポジトリで次のイメージタグ・依存ファイルを更新し、版指定を新しい設定ファイルや別の管理方法へ移さずに修正PRを作成
     - Composeファイルの配布イメージのタグ
@@ -28,6 +30,9 @@
     - Dockerfileのベースイメージのタグ
     - npm・pnpm・pip・uv・Go・Maven(`pom.xml`)・Gradle(`gradle.lockfile`)・Rust(`Cargo.lock`)・Ruby(`Gemfile.lock`)・PHP(`composer.lock`)の依存ファイル
 - **依存元からの再解決**：npm・pnpm・uvでは、対応する条件の下で依存元のパッケージも更新して依存関係を再解決
+- [**再ビルドの起動**](docs-ja/documentation/remediation-setup-rebuild.md)
+    - 再ビルドだけで所見が消える見込みがある場合に、指定したGitHub Actionsのworkflowを起動
+    - 次の周期以降に、実行の結果と稼働中のイメージでの所見の解消を確認
 - **マージ・デプロイ後の解消確認**：次のスキャンで更新前からの履歴を引き継ぎ、稼働イメージで検出されなくなった所見と現在の未解決を通知
 
 ### スキャンと通知
@@ -47,6 +52,8 @@
 
 ## 修正計画と修正PR（実験的）
 
+修正計画で更新候補を確認し、必要に応じて修正PRと再ビルドの起動を有効にできます。
+
 - 更新前後のスキャン結果を同じ条件で比較する
     - 配布イメージとDockerfileのベースイメージは、現在と更新先のイメージを再スキャン
     - 言語パッケージは更新前後の依存ファイルを再スキャン
@@ -58,12 +65,21 @@
     - npm・pnpm・pip・uv・Go・Maven(`pom.xml`)・Gradle(`gradle.lockfile`)・Rust(`Cargo.lock`)・Ruby(`Gemfile.lock`)・PHP(`composer.lock`)の依存ファイル
     - npm・pnpm・uvでは、対応する条件の下で依存元のパッケージも更新して再解決
     - Kubernetesでnpm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPを更新するには、[作業用Podの設定](docs-ja/documentation/remediation-setup-work-pods.md#kubernetes-language-updates)が必要
+- ソースを変更せずに所見が消える見込みがある場合に、[再ビルドを起動する](docs-ja/documentation/remediation-setup-rebuild.md)
+    - 現在のベースイメージの再取得やDockerfileのOSパッケージの全件更新で所見が消える見込みのイメージが対象
+    - 対応付けで指定したGitHub Actionsのworkflow全体を起動
+    - 次の周期以降に、実行の結果と稼働中のイメージでの所見の解消を確認
 - マージ・デプロイ後の次のスキャンで解消を確かめる
     - 利用者が変更内容を確認し、マージ前のCI、マージ、再ビルド、デプロイを実施
     - KestreLynxが更新前からの履歴を引き継ぎ、所見の解消を通知
 
 候補やPRがあることは、稼働イメージが修正済みであることを意味しません。
-比較した範囲を確認し、マージ前のCI、再ビルド、デプロイは別途行ってください。
+マージ前に比較した範囲を確認し、CIを実行してください。
+
+KestreLynx自身はビルドもデプロイも行いません。
+ビルド・配布・デプロイのどこまでをworkflowで行うかを決め、残る作業は利用者が行ってください。
+
+ソースホストと言語パッケージの取得元には次の制約があります。
 
 - 言語パッケージの取得元は公開npm・公開PyPI・公開Go module proxy・Maven Central・crates.io・RubyGems・Packagistのみ
 - 非公開の言語パッケージのレジストリは対象外
@@ -87,6 +103,8 @@ PR #1をマージして稼働中の`proxy`コンテナをnginx 1.27.5に入れ�
 | --- | --- |
 | 目的に合うページを探す | [ページの案内](docs-ja/documentation/remediation.md#contents) |
 | 修正計画と修正PRを有効にする | [有効化の手順](docs-ja/documentation/remediation-setup.md) |
+| GitHub Actionsで再ビルドを起動する | [再ビルドの起動の有効化](docs-ja/documentation/remediation-setup-rebuild.md) |
+| 再ビルドの起動対象と所見の確認方法を調べる | [再ビルドの起動と稼働中のイメージの確認](docs-ja/documentation/remediation-rebuild-logic.md) |
 | 候補やPRが出ない原因を切り分ける | [候補やPRが出ない場合](docs-ja/documentation/remediation-troubleshooting.md) |
 | SlackやPRの内容を読む | [通知の読み方](docs-ja/documentation/remediation-results.md)・[PRの内容](docs-ja/documentation/remediation-pr-results.md) |
 | 候補の選定とPRの処理を確認する | [処理の流れ](docs-ja/documentation/remediation-logic.md) |
@@ -209,11 +227,18 @@ Dockerが動作するホストが必要です。配布イメージにはTrivyを
 
 ### 修正計画の有効化
 
-修正計画と修正PRは、どちらも既定で無効です。
+修正計画、修正PR、再ビルドの起動は既定で無効です。
+修正計画を確認した後、修正PRと再ビルドの起動は別々に選べます。
 
-- まず[修正計画を有効にする](docs-ja/documentation/remediation-setup.md#enable-fix-plans)
-    - 修正計画だけならGitHubへの書き込みは行わない
-- 計画を確認してから、[修正PRを別途有効にする](docs-ja/documentation/remediation-setup.md#enable-pull-requests)
+1. [修正計画を有効にする](docs-ja/documentation/remediation-setup.md#enable-fix-plans)
+2. 通知で対象のワークロードとソース、更新候補を確認する
+3. 必要な機能を有効にする
+
+    - GitHubに修正PRを作る場合は[修正PRの有効化](docs-ja/documentation/remediation-setup.md#enable-pull-requests)に進む
+    - GitHub Actionsで再ビルドを起動する場合は[再ビルドの起動の有効化](docs-ja/documentation/remediation-setup-rebuild.md)に進む
+
+修正計画だけならGitHubへの書き込みは行いません。
+再ビルドの起動を有効にすると、修正PRが無効でも指定したworkflowを起動し、次の周期以降に実行の結果と稼働中のイメージでの所見の解消を確かめます。
 
 動作報告は[Discussions](https://github.com/kitsunetrail/kestrelynx/discussions/categories/trying-kestrelynx)で受け付けています。
 

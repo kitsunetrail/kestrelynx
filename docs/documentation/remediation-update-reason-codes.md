@@ -1,11 +1,11 @@
 ---
-title: Update and PR processing reason codes
-description: "Look up KestreLynx reason codes for dependency updates, PR processing, and storage. See when a Node.js version declaration leads to node_spec_invalid."
+title: Update, PR processing, and rebuild reason codes
+description: "Look up KestreLynx reason codes for dependency updates, PR processing, storage, CI rebuilds, and follow-up checks. Find the settings and records to check when a GitHub Actions workflow fails to start."
 ---
 
-# Update and PR processing reason codes
+# Update, PR processing, and rebuild reason codes
 
-Look up reason codes for dependency update runtimes, tool retrieval, validation, PR processing, and storage.
+Look up reason codes for dependency update runtimes, tool retrieval, validation, PR processing, storage, CI rebuilds, and follow-up checks.
 See [Result values](remediation-reason-codes.md#result-values) and [Reason codes](remediation-reason-codes.md#reason-codes) for result values and reason categories.
 
 KEV is CISA's Known Exploited Vulnerabilities catalog of vulnerabilities confirmed to have been exploited.
@@ -28,6 +28,7 @@ Choose a subsection for the target or processing stage you want to check.
 | [Re-resolution through dependents](#update-reresolution-reasons) |
 | [PR processing reasons](#pr-reasons) |
 | [Storage reasons](#storage-reasons) |
+| [Reasons for CI rebuilds and follow-up checks](#rebuild-reasons) |
 
 See [Terms](index.md#terms) for the terminology used on this page.
 
@@ -367,3 +368,109 @@ The following codes distinguish locks, write failures, record limits, and record
 | `storage_full` | Space for new events cannot be made within the operation-event count limit in `prs.json` | [Write stops](remediation-pr-logic.md#write-stops) |
 | `records_unverified` | Existing PR records could not be verified | [Record recovery](remediation-pr-logic.md#record-recovery) |
 | `proposal_not_found` | The record of the PR proposing the target update could not be found | [Existing PR matching](remediation-pr-logic.md#existing-pr-matching) |
+
+## Reasons for CI rebuilds and follow-up checks {#rebuild-reasons}
+
+Rebuild reason codes explain why KestreLynx could not start the specified workflow or what problems are preventing rebuilds from starting.
+In webhooks, check `rebuilds[].reason` for each target and `rebuild_problems[].reason` for problems preventing rebuilds from starting.
+
+The “Meaning” column in each table gives the wording used for reasons in English notifications.
+See [Rebuild status values](remediation-reason-codes.md#rebuild-status-values) for distinguishing start results from run results.
+
+### Correcting workflow settings {#rebuild-workflow-reasons}
+
+The following reasons apply when the workflow lacks a trigger or the rebuild request does not match the declared inputs.
+
+| Code | Meaning | Details |
+| --- | --- | --- |
+| `rebuild_no_dispatch_trigger` | ``the workflow has no `workflow_dispatch` trigger`` | Add `workflow_dispatch` to `on` in the target workflow |
+| `rebuild_unexpected_input` | ``the workflow's `workflow_dispatch` does not declare an input the request carries`` | Check the `on.workflow_dispatch.inputs.no_cache` declaration in the workflow on `base_branch` |
+| `rebuild_required_input` | ``the workflow's `workflow_dispatch` has a required input the request does not carry`` | Review the required inputs so that the workflow can start without inputs |
+
+GitHub validates inputs against the workflow declarations on the branch specified by `base_branch`.
+KestreLynx also checks the `no_cache` declaration in the workflow at the `base_branch` commit used for the remediation plan.
+
+To start the workflow with `workflow_dispatch`, the workflow file must also be present on the default branch.
+See [Enabling CI rebuilds](remediation-setup-rebuild.md) for a configuration example.
+
+### Checking the token and target {#rebuild-access-reasons}
+
+The following reasons apply when GitHub does not accept the token or the specified workflow or branch is unavailable.
+
+| Code | Meaning | Details |
+| --- | --- | --- |
+| `rebuild_token_rejected` | `GitHub did not accept the token` | Check the configuration and expiration date of the token used for the target repository owner |
+| `rebuild_forbidden` | `the token is not allowed to start workflows (it needs read and write access to Actions)` | Set the Actions permission for the target repository to Read and write |
+| `rebuild_workflow_not_found` | `the workflow file was not found on the default branch, or the token cannot see the repository` | Check the file name under `.github/workflows/` on the default branch, the `rebuild_workflow` setting, and which repositories the token can access |
+| `rebuild_ref_not_found` | ``the branch named by `base_branch` was not found`` | Set `base_branch` in the mapping to the name of a branch in the target repository |
+
+The token also needs read access to Contents in the target repository.
+See [Enabling CI rebuilds](remediation-setup-rebuild.md) for token and mapping settings.
+
+### Requests GitHub did not accept {#rebuild-refusal-reasons}
+
+If GitHub refuses a rebuild request for one of the following reasons, KestreLynx tries to start the workflow again in the next cycle if the target remains eligible.
+
+| Code | Meaning | Details |
+| --- | --- | --- |
+| `rebuild_rejected` | `GitHub did not accept the request` | Check GitHub's response in `rebuilds[].detail` or the logs from the same cycle |
+| `rebuild_rate_limited` | `GitHub's rate limit was reached` | Check the start result in a cycle after the rate limit is lifted |
+
+### Reconsidering whether to start a rebuild in the next cycle {#rebuild-recheck-reasons}
+
+If KestreLynx did not start the workflow because it could not verify the branch or workflow for one of the following reasons, it makes the decision again when preparing the next cycle's remediation plan.
+
+| Code | Meaning | Details |
+| --- | --- | --- |
+| `rebuild_commits_differ` | `the Dockerfiles this workflow builds were read at different commits` | Check the remediation plan after updates to the branch settle down |
+| `rebuild_head_moved` | `the branch was updated after the fix plan was made` | Check the next cycle's remediation plan based on the updated branch |
+| `rebuild_head_unconfirmed` | `the latest commit of the branch could not be read` | Check the branch name in `base_branch`, the token's read permissions, and connectivity to GitHub |
+| `rebuild_workflow_unread` | `the workflow file could not be read` | Check `rebuilds[].detail` for the reason retrieval failed, then check read access to Contents and connectivity to GitHub |
+
+`rebuild_workflow_unread` means that file retrieval failed while KestreLynx was checking whether it could pass `no_cache` for an OS package upgrade.
+If the file is readable but does not declare `no_cache`, KestreLynx requests a rebuild without inputs.
+
+### Rebuilds deferred to the next cycle {#rebuild-deferred-reasons}
+
+When KestreLynx cannot send a rebuild request and defers it to the next cycle, the webhook field `rebuilds[].status` contains `deferred`.
+Slack and email notifications omit the CI line for the deferred workflow.
+
+The following table lists the reasons for deferral and where to check.
+
+| Code | Meaning | Details |
+| --- | --- | --- |
+| `rebuild_cycle_limit` | `the number of rebuilds started at one time was reached` | KestreLynx sends at most five rebuild requests per cycle, so check the results in the next or a later cycle |
+| `rebuild_not_sent` | `the request could not be sent` | Check `detail` or the logs from the same cycle for processing timeouts, GitHub rate limits, failures to save records, or similar problems |
+
+If `rebuild_problems[].reason` contains `rebuild_not_sent`, KestreLynx could not complete the preparations needed to start a rebuild, so check the logs from the same cycle.
+
+### Checking the plan and rebuild request records {#rebuild-storage-reasons}
+
+The following reasons explain why CI rebuilds have stopped because the remediation plan or rebuild request records are unavailable.
+
+| Code | Meaning | Details |
+| --- | --- | --- |
+| `rebuild_records_unreadable` | `the records of earlier rebuild requests cannot be read` | Check read permissions on `rebuilds.json` and whether another instance of KestreLynx is running with the same storage directory |
+| `rebuild_records_unsaved` | `the records of rebuild requests cannot be saved` | Check write permissions and free space in the directory containing `rebuilds.json` |
+| `rebuild_plan_unsaved` | `the fix plan could not be saved` | Check write permissions and free space in the directory containing `plan.json` |
+
+The storage directory is specified by `remediation.storage_dir`.
+Losing rebuild request records can cause KestreLynx to start the workflow again for the same request, so check the GitHub Actions run history before deleting records.
+
+See [Stored files](remediation-pr-logic.md#stored-records) for file locations and [Collecting diagnostics](remediation-troubleshooting.md#collect-diagnostics) for information to gather during investigation.
+
+### Checking runs in GitHub Actions {#rebuild-unknown-reasons}
+
+If KestreLynx sends a rebuild request but cannot confirm whether GitHub accepted it, it does not automatically start the workflow again for the same request.
+
+The following table gives the reason code and where to check.
+
+| Code | Meaning | Details |
+| --- | --- | --- |
+| `rebuild_outcome_unknown` | `whether the workflow started is not known` | Check GitHub Actions for a run matching the workflow name, branch, and request time |
+
+You can find the request time in the webhook field `rebuilds[].requested_at` or in `rebuilds.json`.
+Check whether a run exists before deciding whether to rebuild manually.
+
+KestreLynx also checks the running images when it is unknown whether the workflow started.
+See [Workflow start and follow-up results](remediation-update-results.md#workflow-results) for how to read the check results.

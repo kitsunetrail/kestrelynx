@@ -290,7 +290,7 @@ The top-level fields are as follows.
 | `runtime_retired` | array of objects | List of [Java runtimes that KestreLynx stopped checking](#runtime-unchecked) | omitted |
 | `diff` | object | [Changes](webhook-diff-reference.md) | omitted in `full` mode |
 | `runtime` | object | [Sensor information and usage counts](webhook-runtime-reference.md) | omitted when runtime usage is disabled |
-| `remediation` | object | [Remediation plans and PR processing results](webhook-remediation-reference.md#remediation-fields) | omitted when remediation planning is disabled |
+| `remediation` | object | [Remediation plans and PR processing results](webhook-remediation-reference.md#remediation-fields), [Webhook rebuild fields](webhook-remediation-rebuild-reference.md#remediation-rebuild-fields) for rebuild start and follow-up results | omitted when remediation planning is disabled |
 | `new_release` | object | [New KestreLynx release](#new-release) | omitted unless the check finds a newer release |
 
 See [Payload overview](#payload-overview) for a complete JSON example.

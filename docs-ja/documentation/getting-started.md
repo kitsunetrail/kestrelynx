@@ -346,6 +346,7 @@ Docker・Kubernetes向けの機能の概要は[修正計画の案内](remediatio
 | --- | --- |
 | 更新候補の計画を有効にする | [修正計画の有効化](remediation-setup.md#enable-fix-plans) |
 | GitHubへのPR作成を有効にする | [修正PRの有効化](remediation-setup.md#enable-pull-requests) |
+| GitHub Actionsで再ビルドを起動する | [再ビルドの起動の有効化](remediation-setup-rebuild.md) |
 
 ## 実行時刻とタイムゾーン {#schedule}
 

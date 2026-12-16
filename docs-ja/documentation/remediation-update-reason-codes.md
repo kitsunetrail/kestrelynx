@@ -1,11 +1,11 @@
 ---
-title: 更新とPR処理の理由コード
-description: "依存更新、PR処理、保存処理でKestreLynxが使う理由コードの意味を、処理ごとに説明します。実行環境の理由では、Node.jsの版の宣言を解釈できないことを表すnode_spec_invalidなどを扱います。"
+title: 更新・PR処理・再ビルドの理由コード
+description: "依存更新、PR処理、保存処理、再ビルドの起動と確認でKestreLynxが使う理由コードを説明します。GitHub Actionsのworkflowを起動できなかった場合に、理由に応じて確認する設定や記録を示します。"
 ---
 
-# 更新とPR処理の理由コード
+# 更新・PR処理・再ビルドの理由コード
 
-依存更新の実行環境・ツール取得・検査と、PR処理・保存で使う理由コードを調べるページです。
+依存更新の実行環境・ツール取得・検査と、PR処理・保存、再ビルドの起動と確認で使う理由コードを調べるページです。
 結果の値と理由の分類は[結果の値](remediation-reason-codes.md#result-values)と[理由コード](remediation-reason-codes.md#reason-codes)を参照してください。
 
 KEVは、悪用が確認された脆弱性を収録するCISAのKnown Exploited Vulnerabilities一覧です。
@@ -28,6 +28,7 @@ KEVは、悪用が確認された脆弱性を収録するCISAのKnown Exploited 
 | [依存元からの再解決](#update-reresolution-reasons) |
 | [PR処理の理由](#pr-reasons) |
 | [保存処理の理由](#storage-reasons) |
+| [再ビルドの起動と確認の理由](#rebuild-reasons) |
 
 このページで使う用語は[用語](index.md#terms)を参照してください。
 
@@ -367,3 +368,109 @@ PR処理の理由は、PRを作成・照合・置換できるかと、GitHubへ�
 | `storage_full` | `prs.json`の操作イベント数の上限に対して、新しいイベントを保存する空きを確保できない | [書き込みの停止](remediation-pr-logic.md#write-stops) |
 | `records_unverified` | 既存PRの記録を確認できない | [記録の復旧](remediation-pr-logic.md#record-recovery) |
 | `proposal_not_found` | 対象の更新を提案していたPRの記録が見つからない | [既存PRとの照合](remediation-pr-logic.md#existing-pr-matching) |
+
+## 再ビルドの起動と確認の理由 {#rebuild-reasons}
+
+再ビルドの理由コードは、指定したworkflowを起動できなかった理由や、起動を止めている問題を表します。
+Webhookでは、起動先ごとの`rebuilds[].reason`と、起動を止めている問題の`rebuild_problems[].reason`で確認できます。
+
+各表の「意味」には、日本語の通知で理由を示すときの文言を掲載しています。
+起動の結果と実行の結果を区別するには[再ビルドの状態値](remediation-reason-codes.md#rebuild-status-values)を参照してください。
+
+### workflowの設定を直す {#rebuild-workflow-reasons}
+
+workflowに起動の入口がない場合や、起動の要求と入力の宣言が合わない場合の理由を示します。
+
+| コード | 意味 | 詳しい説明 |
+| --- | --- | --- |
+| `rebuild_no_dispatch_trigger` | ``workflow に `workflow_dispatch` の入口がない`` | 対象のworkflowの`on`に`workflow_dispatch`を追加する |
+| `rebuild_unexpected_input` | ``workflow の `workflow_dispatch` に、要求に含めた入力が宣言されていない`` | `base_branch`のworkflowで`on.workflow_dispatch.inputs.no_cache`の宣言を確認する |
+| `rebuild_required_input` | ``workflow の `workflow_dispatch` に、要求に含めていない必須の入力がある`` | 入力を省略してもworkflowを起動できるように、必須の入力を見直す |
+
+GitHubは、`base_branch`に指定したブランチのworkflowの宣言で入力を検査します。
+KestreLynxも、修正計画に使った`base_branch`のコミットのworkflowで`no_cache`の宣言を確かめます。
+
+`workflow_dispatch`で起動するには、workflowのファイルが既定のブランチにも必要です。
+設定例は[再ビルドの起動の有効化](remediation-setup-rebuild.md)を参照してください。
+
+### tokenと起動先を確かめる {#rebuild-access-reasons}
+
+GitHubがtokenを受け付けなかった場合や、指定したworkflowやブランチを利用できない場合の理由を示します。
+
+| コード | 意味 | 詳しい説明 |
+| --- | --- | --- |
+| `rebuild_token_rejected` | `GitHub が token を受け付けなかった` | 起動先の所有者に使うtokenの設定と有効期限を確認する |
+| `rebuild_forbidden` | `token に workflow を起動する権限がない（Actions の読み書きの権限が必要）` | 起動先のリポジトリに対するActionsの権限をRead and writeにする |
+| `rebuild_workflow_not_found` | `workflow のファイルが既定のブランチに見つからないか、token からリポジトリが見えない` | 既定のブランチの`.github/workflows/`にあるファイル名と`rebuild_workflow`の指定、tokenのアクセス先を確認する |
+| `rebuild_ref_not_found` | `` `base_branch` のブランチが見つからない `` | 対応付けの`base_branch`に、起動先のリポジトリにあるブランチ名を指定する |
+
+tokenには、起動先のリポジトリのContentsを読み取る権限も必要です。
+tokenと対応付けの設定は[再ビルドの起動の有効化](remediation-setup-rebuild.md)を参照してください。
+
+### GitHubが起動を受け付けなかった場合 {#rebuild-refusal-reasons}
+
+GitHubが起動を拒否した場合は、次の周期に対象が残っていれば、もう一度起動を試します。
+
+| コード | 意味 | 詳しい説明 |
+| --- | --- | --- |
+| `rebuild_rejected` | `GitHub が要求を受け付けなかった` | `rebuilds[].detail`や同じ周期のログでGitHubの応答を確認する |
+| `rebuild_rate_limited` | `GitHub の利用制限に達した` | 利用制限が解除された後の周期で起動の結果を確認する |
+
+### 次の周期に起動を判断し直す場合 {#rebuild-recheck-reasons}
+
+ブランチやworkflowを確認できずに見送った起動は、次の周期の修正計画であらためて判断します。
+
+| コード | 意味 | 詳しい説明 |
+| --- | --- | --- |
+| `rebuild_commits_differ` | `この workflow で作る Dockerfile を読んだ時点のコミットがそろわなかった` | ブランチの更新が落ち着いた後の修正計画を確認する |
+| `rebuild_head_moved` | `修正計画を作った後にブランチが更新された` | 更新後のブランチを使った次の周期の修正計画を確認する |
+| `rebuild_head_unconfirmed` | `ブランチの最新のコミットを確認できなかった` | `base_branch`のブランチ名、tokenの読み取り権限、GitHubへの接続を確認する |
+| `rebuild_workflow_unread` | `workflow のファイルを読めなかった` | `rebuilds[].detail`で取得に失敗した理由を確認し、Contentsの読み取り権限やGitHubへの接続を確かめる |
+
+`rebuild_workflow_unread`は、OSパッケージの更新のために`no_cache`を渡せるか調べる際に、ファイルの取得に失敗したことを示します。
+ファイルを読めても`no_cache`の宣言がない場合は、入力なしで起動を要求します。
+
+### 起動を次の周期に持ち越す場合 {#rebuild-deferred-reasons}
+
+起動の要求を送れずに次の周期に持ち越した場合は、Webhookの`rebuilds[].status`に`deferred`が入ります。
+Slackとメールには、持ち越したworkflowのCIの行は出ません。
+
+持ち越した理由と確認先は次のとおりです。
+
+| コード | 意味 | 詳しい説明 |
+| --- | --- | --- |
+| `rebuild_cycle_limit` | `1回に起動する数の上限に達した` | 1周期に送る起動の要求は5件までなので、次の周期以降の結果を確認する |
+| `rebuild_not_sent` | `要求を送れなかった` | `detail`や同じ周期のログで、処理の時間切れ、GitHubの利用制限、記録の保存失敗などを確認する |
+
+`rebuild_not_sent`が`rebuild_problems[].reason`にある場合は、再ビルドの起動に必要な準備ができなかったため、同じ周期のログを確認してください。
+
+### 計画と起動の記録を確かめる {#rebuild-storage-reasons}
+
+修正計画や起動の記録を利用できず、再ビルドの起動を止めている場合の理由を示します。
+
+| コード | 意味 | 詳しい説明 |
+| --- | --- | --- |
+| `rebuild_records_unreadable` | `これまでの起動の記録を読めない` | `rebuilds.json`の読み取り権限と、同じ保存先を使う別のKestreLynxが動いていないかを確認する |
+| `rebuild_records_unsaved` | `起動の記録を保存できない` | `rebuilds.json`の保存先の書き込み権限と空き容量を確認する |
+| `rebuild_plan_unsaved` | `修正計画を保存できなかった` | `plan.json`の保存先の書き込み権限と空き容量を確認する |
+
+保存先は`remediation.storage_dir`で指定したディレクトリです。
+起動の記録を失うと、以前と同じ内容でworkflowを再び起動することがあるため、記録を削除する前にGitHub Actionsの実行履歴を確認してください。
+
+ファイルの場所は[保存ファイル](remediation-pr-logic.md#stored-records)、調査時に集める情報は[診断情報の取得](remediation-troubleshooting.md#collect-diagnostics)を参照してください。
+
+### GitHub Actionsで実行を確かめる {#rebuild-unknown-reasons}
+
+起動の要求を送った後に、GitHubが受け付けたかを確認できなかった場合は、同じ内容で自動では起動し直しません。
+
+該当する理由コードと確認先は次のとおりです。
+
+| コード | 意味 | 詳しい説明 |
+| --- | --- | --- |
+| `rebuild_outcome_unknown` | `workflow を起動できたか分からない` | GitHub Actionsでworkflow名・ブランチ・要求した時刻を照合し、該当する実行があるかを確かめる |
+
+要求した時刻は、Webhookの`rebuilds[].requested_at`か`rebuilds.json`で確認できます。
+実行の有無を確かめてから、手動で再ビルドするかを判断してください。
+
+稼働中のイメージでの確認は、起動の成否が分からない場合にも行います。
+確認結果の読み方は[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照してください。

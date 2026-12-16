@@ -16,7 +16,7 @@ This guide lists pages on KestreLynx comparisons, setup, configuration, how it w
 | Installation with Docker Compose, `docker run`, or Kubernetes | [Setup](getting-started.md) |
 | Settings for schedules, notification destinations, Kubernetes, environment names, state management, and vulnerability prioritization | [Configuration](configuration.md) |
 | Feature overview, decision logic, reading Slack notifications, webhook field specifications, and outbound communication | [How it works](how-it-works.md) |
-| Setup, reading results, decision logic, and supported files and version specifications for remediation plans and pull requests | [Remediation plans and pull requests (experimental)](remediation.md#contents) |
+| Setup, reading results, decision logic, and supported files and version specifications for remediation plans, remediation pull requests, and CI rebuilds | [Remediation plans and pull requests (experimental)](remediation.md#contents) |
 | Marking packages in use with the optional Sensor for Docker or Kubernetes without changing priority | [Runtime usage (experimental)](runtime-usage.md) |
 
 ## Terms {#terms}

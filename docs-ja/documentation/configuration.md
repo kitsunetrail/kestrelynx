@@ -146,7 +146,7 @@ Slack Incoming WebhookとBot Tokenの組み合わせを同時には設定でき�
 
 ### 通知先を設定しない場合 {#no-notify-destination}
 
-通知先を設定しなくても、スキャンと修正PRの作成は通常どおり動作します。
+通知先を設定しなくても、スキャン、修正PRの作成、再ビルドの起動とその後の確認は通常どおり動作します。
 KestreLynxは起動時とスキャンのたびに警告を出し、通知の代わりに各スキャンの結果を次の行でログに出力します。
 
 | ログの行 | 内容 |
@@ -155,6 +155,13 @@ KestreLynxは起動時とスキャンのたびに警告を出し、通知の代�
 | `image results` | 検出のあるイメージごとに1行で、イメージ名、検出のあるパッケージ数、そのうち修正版があるパッケージ数、深刻度別の検出件数 |
 | `pull request unit` | 修正PRが有効な場合、更新単位ごとの状態、リポジトリ、パス、PRがあれば番号とURL、理由があればその内容 |
 | `pull request problem` | 修正PRが有効な場合、PRの作成を妨げている問題を示す警告 |
+| `rebuild request` | リポジトリ・workflow・ブランチ、起動の結果、実行へのリンクや実行の結果、稼働中のイメージでの確認結果、理由があればその内容 |
+| `rebuild problem` | 再ビルドの起動を止めている問題と理由を示す警告 |
+
+`rebuild request`では、起動の結果を`status`、実行の結果を`run_state`で確認できます。
+稼働中のイメージでの確認が終わると、`images`に確認結果、`gone`に消えた所見の件数、`remaining`に残る所見の件数が出ます。
+
+ログに出した再ビルドの結果は通知済みとして記録します。
 
 以下は`scan results`と`image results`の出力例です。
 
@@ -191,18 +198,29 @@ level=INFO msg="image results" image=docker.io/rancher/k3s:v1.31.5-k3s1 packages
 
 ### 基本設定 {#remediation-basics}
 
+修正計画の有効化、修正PRの有効化、記録の保存先を設定します。
+再ビルドの起動は、修正計画を有効にしたうえで、対応付けごとに[`rebuild_workflow`](#remediation-rebuild-workflow)で指定します。
+
 各設定で行う処理は[計画とPRの実行範囲](remediation-logic.md#plan-and-pr-execution)、保存する内容は[保存ファイル](remediation-pr-logic.md#stored-records)を参照してください。
 
-| 設定項目 | 既定値 | 説明 |
-| --- | --- | --- |
-| `remediation.enabled` | `false` | Docker・Kubernetesモードで読み取り専用の修正計画を有効にします。 |
-| `remediation.pull_requests.enabled` | `false` | 修正PRを有効にします。修正計画の有効化とGitHub tokenが必要です。 |
-| `remediation.storage_dir` | `/var/lib/kestrelynx/remediation` | 計画、配信記録、PR記録、ツールキャッシュ、取得した実行環境の一覧、取得した作業用イメージの記録を保存する絶対パスのディレクトリで、`state.path`を変えても保存先は変わりません。 |
+| 設定項目 | 必須 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `remediation.enabled` | いいえ | `false` | Docker・Kubernetesモードで修正計画を有効にします。 |
+| `remediation.pull_requests.enabled` | いいえ | `false` | 修正PRを有効にします。修正計画の有効化とGitHub tokenが必要です。 |
+| `remediation.storage_dir` | いいえ | `/var/lib/kestrelynx/remediation` | 計画、配信記録、PR記録、再ビルドの起動の記録、ツールキャッシュ、取得した実行環境の一覧、取得した作業用イメージの記録を保存する絶対パスのディレクトリです。 |
+
+`state.path`を変えても、`remediation.storage_dir`の保存先は変わりません。
 
 ### GitHubアクセス {#remediation-github}
 
+GitHubのソースの読み取り、修正PRの作成・管理、再ビルドの起動と実行の結果の確認に使うtokenを設定します。
+
 修正PRを有効にする場合は、`remediation.mappings`のすべてのリポジトリにtokenが必要です。
-`tokens`にも既定のtokenにも該当しないリポジトリがあると、起動時にエラーになります。
+修正PRが無効でも、`rebuild_workflow`を指定した対応付けのリポジトリにはtokenが必要です。
+
+tokenが必要なリポジトリの所有者が`tokens`になく、既定のtokenも設定されていない場合は、起動時にエラーになります。
+
+tokenは次の設定から選びます。
 
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
@@ -221,6 +239,11 @@ tokenは、対象リポジトリに限定したfine-grained tokenを使います
 | 公開リポジトリのソースを読んで修正計画を作る | 不要 |
 | 非公開リポジトリのソースを読んで修正計画を作る | Contents: Read |
 | 修正PRを作成・管理する | ContentsとPull requests: Read and write |
+| 再ビルドを起動し、実行の結果を確認する | Contents: Read、Actions: Read and write |
+| 同じリポジトリで修正PRを作成・管理し、再ビルドも起動する | ContentsとPull requestsとActions: Read and write |
+
+ActionsのRead and writeを持つtokenでは、実行の取り消しややり直しもできます。
+KestreLynxが再ビルドのために行う書き込みは、指定したworkflowの起動だけです。
 
 tokenの送付先は[認証情報の送付範囲](outbound-communication.md#credential-destinations)を参照してください。
 
@@ -232,11 +255,14 @@ KestreLynxは、そのファイルを読んで修正計画を作り、修正PR�
 1つの項目に書いたソースは、同じ`repository`と`base_branch`を使います。
 リポジトリやブランチが異なるソースは、同じ`workload`を指定した別の項目に分けてください。
 
+再ビルドを起動する場合は、同じ項目に`dockerfile`と[`rebuild_workflow`](#remediation-rebuild-workflow)を指定します。
 対応するファイル形式は[対応する入力形式](remediation-reference.md#supported-inputs)を参照してください。
+
+対応付けの一覧は次の項目で設定します。
 
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `remediation.mappings` | いいえ | `[]` | 稼働中のコンテナと、修正計画や修正PRに使うGitHub上のソースファイルとの対応を列挙します。 |
+| `remediation.mappings` | いいえ | `[]` | 稼働中のコンテナと、修正計画や修正PR、再ビルドの起動に使うGitHub上のファイルとの対応を列挙します。 |
 
 #### docker run {#remediation-mappings-docker-run}
 
@@ -257,13 +283,16 @@ remediation:
         directory: .
 ```
 
+`docker run`のコンテナの対応付けに使う設定項目を示します。
+
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `remediation.mappings[].workload` | はい | なし | 起動ログの`running workload`の行にある`workload=`の値（`container/<名前>`）を、大文字・小文字を変えずに指定します。 |
 | `remediation.mappings[].repository` | はい | なし | 対象ファイルを保存しているGitHubリポジトリを`owner/name`形式で指定します。 |
-| `remediation.mappings[].base_branch` | はい | なし | 対象ファイルを読み取るGitブランチ名を指定します。修正PRの宛先にもこのブランチを使います。 |
+| `remediation.mappings[].base_branch` | はい | なし | 対象ファイルの読み取り、修正PRの宛先、workflowの起動に使うGitブランチ名を指定します。 |
 | `remediation.mappings[].dockerfile.path` | `dockerfile`を設定する場合 | なし | 対象イメージのビルドに使うDockerfileを、リポジトリのルートからのパスで指定します。 |
 | `remediation.mappings[].dockerfile.target` | いいえ | Dockerfileの最後のステージ | 対象イメージのビルドに使うステージ名を指定します。そのステージが継承するベースイメージが更新対象になります。 |
+| `remediation.mappings[].rebuild_workflow` | いいえ | なし | `dockerfile`と同じ項目に、[再ビルドを起動するworkflow](#remediation-rebuild-workflow)のファイル名を指定します。 |
 | `remediation.mappings[].dependencies.directory` | `dependencies`を設定する場合 | なし | 更新対象の言語パッケージを管理する依存ファイルのあるディレクトリを、リポジトリのルートからのパスで指定します。ルートにある場合は`.`を指定します。 |
 
 #### Compose {#remediation-mappings-compose}
@@ -285,19 +314,25 @@ remediation:
         directory: .
 ```
 
+Composeのサービスの対応付けに使う設定項目を示します。
+
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `remediation.mappings[].workload` | はい | なし | 起動ログの`running workload`の行にある対象サービスの`workload=`の値（`compose/<project>/<service>`）を指定します。 |
 | `remediation.mappings[].repository` | はい | なし | 対象ファイルを保存しているGitHubリポジトリを`owner/name`形式で指定します。 |
-| `remediation.mappings[].base_branch` | はい | なし | 対象ファイルを読み取るGitブランチ名を指定します。修正PRの宛先にもこのブランチを使います。 |
+| `remediation.mappings[].base_branch` | はい | なし | 対象ファイルの読み取り、修正PRの宛先、workflowの起動に使うGitブランチ名を指定します。 |
 | `remediation.mappings[].compose.path` | `compose`を設定する場合 | なし | 対象のComposeファイルを、リポジトリのルートからのパスで指定します。 |
 | `remediation.mappings[].compose.service` | いいえ | `workload`のサービス名 | Composeファイル内のサービス名が稼働中のサービス名と異なる場合だけ、ファイル内の名前を指定します。 |
 | `remediation.mappings[].dockerfile.path` | `dockerfile`を設定する場合 | なし | 対象イメージのビルドに使うDockerfileを、リポジトリのルートからのパスで指定します。 |
 | `remediation.mappings[].dockerfile.target` | いいえ | Dockerfileの最後のステージ | 対象イメージのビルドに使うステージ名を指定します。そのステージが継承するベースイメージが更新対象になります。 |
+| `remediation.mappings[].rebuild_workflow` | いいえ | なし | `dockerfile`と同じ項目に、[再ビルドを起動するworkflow](#remediation-rebuild-workflow)のファイル名を指定します。 |
 | `remediation.mappings[].dependencies.directory` | `dependencies`を設定する場合 | なし | 更新対象の言語パッケージを管理する依存ファイルのあるディレクトリを、リポジトリのルートからのパスで指定します。ルートにある場合は`.`を指定します。 |
 
 Composeの`build`からDockerfileとビルド対象ステージを特定できる場合は、`dockerfile`の指定を省略できます。
 特定できる条件と、明示した`dockerfile`との照合は[ベースイメージの特定](remediation-base-image-logic.md#base-image-selection)を参照してください。
+
+再ビルドを起動する場合は、`dockerfile`を明示してください。
+同じ項目に`compose`も指定できます。
 
 #### Kubernetes {#remediation-mappings-kubernetes}
 
@@ -326,11 +361,13 @@ remediation:
         directory: .
 ```
 
+Kubernetesのコンテナの対応付けに使う設定項目を示します。
+
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `remediation.mappings[].workload` | はい | なし | 起動ログの`running workload`の行にある対象コンテナの`workload=`の値を指定します。 |
 | `remediation.mappings[].repository` | はい | なし | 対象ファイルを保存しているGitHubリポジトリを`owner/name`形式で指定します。 |
-| `remediation.mappings[].base_branch` | はい | なし | 対象ファイルを読み取るGitブランチ名を指定します。修正PRの宛先にもこのブランチを使います。 |
+| `remediation.mappings[].base_branch` | はい | なし | 対象ファイルの読み取り、修正PRの宛先、workflowの起動に使うGitブランチ名を指定します。 |
 | `remediation.mappings[].manifest.path` | `manifest`を設定する場合 | なし | 対象コンテナのイメージタグを記述したマニフェストを、リポジトリのルートからのパスで指定します。 |
 | `remediation.mappings[].manifest.object.kind` | いいえ | `workload`の種類に対応するマニフェストの`kind` | ファイル内の対象オブジェクトの種類を指定します。`workload`の種類に対応する`Deployment`・`StatefulSet`・`DaemonSet`・`Job`・`CronJob`・`Pod`を使います。 |
 | `remediation.mappings[].manifest.object.name` | いいえ | `workload`の`name` | ファイル内の対象オブジェクトの名前を指定します。稼働中のワークロード名とファイル内の名前が異なる場合に設定します。 |
@@ -342,11 +379,36 @@ remediation:
 | `remediation.mappings[].helm_values.affects` | いいえ | `[]` | 指定したvaluesのキーのタグ変更で影響を受ける、`workload`以外のコンテナを`<kind>/<namespace>/<name>/<container>`形式ですべて列挙します。通常のinit containerも含めます。省略する前に、影響を受けるのが`workload`のコンテナだけであることを確認してください。 |
 | `remediation.mappings[].dockerfile.path` | `dockerfile`を設定する場合 | なし | 対象イメージのビルドに使うDockerfileを、リポジトリのルートからのパスで指定します。 |
 | `remediation.mappings[].dockerfile.target` | いいえ | Dockerfileの最後のステージ | 対象イメージのビルドに使うステージ名を指定します。そのステージが継承するベースイメージが更新対象になります。 |
+| `remediation.mappings[].rebuild_workflow` | いいえ | なし | `dockerfile`と同じ項目に、[再ビルドを起動するworkflow](#remediation-rebuild-workflow)のファイル名を指定します。 |
 | `remediation.mappings[].dependencies.directory` | `dependencies`を設定する場合 | なし | 更新対象の言語パッケージを管理する依存ファイルのあるディレクトリを、リポジトリのルートからのパスで指定します。ルートにある場合は`.`を指定します。 |
 
 設定例と影響を受けるコンテナの指定方法は、[KustomizeのPR設定](remediation-setup-kubernetes.md#kustomize-pull-requests)と[HelmのvaluesのPR設定](remediation-setup-kubernetes.md#helm-values-pull-requests)を参照してください。
 
+### 再ビルドを起動するworkflow {#remediation-rebuild-workflow}
+
+再ビルドの起動を許可するGitHub Actionsのworkflowを、稼働中のコンテナとDockerfileの対応付けごとに指定します。
+
+| 設定項目 | 必須 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `remediation.mappings[].rebuild_workflow` | いいえ | なし | `.github/workflows/`直下のworkflowのファイル名を指定すると、その対応付けで再ビルドの起動が有効になります。 |
+
+ファイル名は`build.yml`のように、次の形式で指定してください。
+
+- 拡張子は`.yml`または`.yaml`で、拡張子を含めて255バイト以内
+- 使える文字はASCIIの英数字・`.`・`_`・`-`で、先頭の`.`と`-`は不可
+- ディレクトリ名を含むパス、空文字列、`null`は不可
+
+`remediation.enabled: true`、同じ対応付けの`dockerfile`、対象リポジトリの[GitHub token](#remediation-github)が必要です。
+`remediation.pull_requests.enabled`が`false`でも利用できます。
+
+同じ対応付けの`repository`にあるworkflow全体を、`base_branch`で起動します。
+個別のjobは選べません。
+
+workflowの`workflow_dispatch`と入力の設定は[再ビルドの起動の有効化](remediation-setup-rebuild.md)、起動対象は[再ビルドの起動と稼働中のイメージの確認](remediation-rebuild-logic.md)を参照してください。
+
 ### 処理の上限 {#remediation-limits}
+
+修正計画の作成、更新候補の比較、修正PRの作成などに使う処理の上限を設定します。
 
 上限による結果は[理由コード](remediation-reason-codes.md#reason-codes)、PRの扱いは[PRの管理](remediation-pr-logic.md#pr-management)、実行期限と後処理は[作業用コンテナの実行](remediation-worker-logic.md#worker-execution)を参照してください。
 
@@ -363,6 +425,9 @@ remediation:
 | `remediation.limits.open_prs` | `10` | PR有効時の設定したリポジトリ全体で開いているKestreLynxのPR数で、正の整数です。 |
 | `remediation.limits.dependency_jobs_per_cycle` | `3` | 1サイクルで試みる依存更新の単位数で、正の整数です。パッケージ数やコンテナ数ではありません。 |
 | `remediation.limits.job_timeout` | `6m` | 各作業用コンテナの作成・実行・結果回収の期限で、`1m`〜`60m30s`です。 |
+
+再ビルドの起動の要求は1周期に5件までです。
+PR数の上限とは別に適用され、設定で変更できません。
 
 ### パッケージの削除 {#remediation-package-removal}
 

@@ -28,8 +28,9 @@ description: "KestreLynxの修正計画と修正PRを利用できるDockerとKub
 
 | 項目 | 条件 |
 | --- | --- |
-| コンテナ環境 | Docker・Kubernetesモードで計画とPR作成をサポート |
+| コンテナ環境 | Dockerモード（Compose・`docker run`）とKubernetesモードで修正計画・修正PR・再ビルドの起動をサポート |
 | ソースホスト | GitHub |
+| 再ビルドの起動先 | Dockerfileを対応付けたリポジトリのGitHub Actionsのみ |
 | 作業用コンテナのアーキテクチャ | Linuxの`amd64`・`arm64`（Gradle・Rust・PHPの制限は[対応する実行環境](#supported-runtimes)を参照） |
 | 言語更新の実行環境 | [対応する実行環境](#supported-runtimes)に記載した版 |
 | Sensor | [パッケージの削除PR](remediation-removal.md#removal-requirements)にのみ必要 |

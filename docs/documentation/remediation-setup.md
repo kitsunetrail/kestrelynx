@@ -15,7 +15,7 @@ See [Terms](index.md#terms) for the terminology used on this page.
 
 ## Enabling remediation plans {#enable-fix-plans}
 
-The outline below shows the nesting of the keys in `config.yml` related to remediation plans and remediation PRs, along with the sections and pages for configuring them.
+The outline below shows the nesting of the keys in `config.yml` related to remediation plans, remediation PRs, and CI rebuilds, along with the sections and pages for configuring them.
 
 ```yaml
 registries:              # Configuring private image authentication (this page)
@@ -24,7 +24,14 @@ remediation:
   github:
     token:               # Preparing GitHub access (this page)
     tokens:              # Preparing GitHub access (this page)
-  mappings:              # Mapping the source (choose keys on this page, write settings on environment-specific pages)
+  mappings:
+    - workload:          # Mapping the source (choose keys on this page, write settings on environment-specific pages)
+      repository:
+      base_branch:
+      dockerfile:
+        path:
+        target:
+      rebuild_workflow:  # Enabling CI rebuilds (shared instructions)
   pull_requests:
     enabled:             # Enabling remediation pull requests (environment-specific pages)
 ```
@@ -39,7 +46,9 @@ Follow these steps in order.
 1. [Prepare GitHub access](#prepare-github-access) by choosing the repositories and obtaining any required tokens (`remediation.github.token` or `remediation.github.tokens`)
 2. Use [Mapping the source](#map-source) to choose the configuration keys to use in `remediation.mappings` and file locations for the update targets
 3. If you use private images, [configure registry authentication](#configure-registry-auth) in the top-level `registries` setting
-4. Follow the page for the environment being monitored to edit and apply the required configuration (`remediation.enabled`, `remediation.mappings`, and `remediation.pull_requests.enabled`) and verify startup and notifications
+4. Follow the page for the environment being monitored to configure and apply `remediation.enabled` and the required mappings in `config.yml`, then verify remediation plan startup and notifications
+5. To start rebuilds, follow [Enabling CI rebuilds](remediation-setup-rebuild.md) to configure the workflow and `rebuild_workflow`
+6. To create remediation PRs, proceed to [Enabling remediation pull requests](#enable-pull-requests)
 
 Choose the next page based on the environment being monitored.
 
@@ -60,12 +69,12 @@ For the provided deployments, edit the following configuration.
 Merge the examples below into the existing `config.yml` you are editing.
 Do not add duplicate `remediation` sections to the same file.
 
-In the provided Compose deployment, plan and PR processing records are stored in the state volume.
+In the provided Compose deployment, plans, PR processing records, and rebuild request records are stored in the state volume.
 If you change `remediation.storage_dir`, choose a location that survives container recreation (see [Basic settings](configuration.md#remediation-basics)).
 
 ### Preparing GitHub access {#prepare-github-access}
 
-To prepare for setting `remediation.github.token` or `remediation.github.tokens`, choose where to read source files, where to target PRs, and which tokens are needed.
+To prepare for setting `remediation.github.token` or `remediation.github.tokens`, choose where to read source files, where to target PRs, where to start workflows, and which tokens are needed.
 Check token requirements and permissions for your intended use.
 
 | What you want to do | Token |
@@ -73,10 +82,12 @@ Check token requirements and permissions for your intended use.
 | Read source files from public repositories to create plans only | Not required |
 | Read source files from private repositories to create plans only | Contents: Read |
 | Create and manage remediation PRs in public or private repositories | Contents and Pull requests: Read and write |
+| Start rebuilds in public or private repositories | Contents: Read, Actions: Read and write |
+| Create and manage remediation PRs and start rebuilds in the same repository | Contents, Pull requests, and Actions: Read and write |
 
 Prepare the repositories and tokens in the following order.
 
-1. Choose the GitHub repositories and the branch used both to read source files and to target PRs
+1. Choose the GitHub repositories and the branch used to read source files, target PRs, and start workflows
 2. If a token is required, obtain a fine-grained token limited to the target repositories
 3. If a token is required, configure it in `config.yml` according to how many owners the target repositories have
 4. Make configuration files containing tokens readable only by their owner and exclude them from repository commits
@@ -123,7 +134,11 @@ To prepare for writing `remediation.mappings` on the environment-specific pages,
 | Tags in Kustomize `images` entries | `kustomize` | Kubernetes |
 | Image tags in Helm values | `helm_values` | Kubernetes |
 | Dockerfile base images | `dockerfile` | Compose, docker run, Kubernetes |
+| Images whose findings are expected to disappear with a rebuild | `dockerfile` and `rebuild_workflow` | Compose, docker run, Kubernetes |
 | Language packages | `dependencies` | Compose, docker run, Kubernetes |
+
+To start a rebuild, check the location of the Dockerfile used by the workflow and specify `dockerfile` explicitly.
+Even when the Dockerfile can be determined from the Compose `build` setting, `dockerfile` is required in the same entry as `rebuild_workflow`.
 
 Both `path` and `directory` are relative to the GitHub repository root.
 For example, `path: compose.yml` refers to `compose.yml` at the repository root.

@@ -17,12 +17,14 @@ Slack’s “Fix plan” shows proposals and PR states.
 
 ### Features to enable {#overview-features}
 
+After enabling remediation plans, you can enable remediation pull requests and CI rebuilds independently.
 The table shows who does what for each feature.
 
 | Enabled feature | What KestreLynx does | What you do |
 | --- | --- | --- |
 | Plans only | Reads configured sources, selects candidates, and compares image scan results | Review the proposal, pull or build the image, deploy it, and verify the deployment |
 | Fix PRs also enabled | In addition to planning, updates and checks language packages and opens and manages PRs for eligible changes | Review and merge, pull or build the image, deploy it, and verify the deployment |
+| [Enabling CI rebuilds](remediation-setup-rebuild.md) in addition to plans | Starts the specified GitHub Actions workflow and checks the run result and whether the findings have disappeared from the running images | Decide which steps the workflow performs and complete any remaining distribution or deployment steps |
 | [Package removal PRs](remediation-removal.md#removal-overview) also enabled | Opens a PR to remove vulnerable apk packages via the Dockerfile if the Sensor did not observe their use during the observation period | Check the change before merging, then build and deploy |
 
 With plans only, KestreLynx does not run package managers or write to GitHub. See [Execution scope of plans and PRs](remediation-logic.md#plan-and-pr-execution).
@@ -41,7 +43,7 @@ The table shows the proposal and possible PR change for each target.
 | Language packages (npm, pnpm, pip, uv, Go, Maven, Gradle, Rust, Ruby, PHP) | `pnpm-lock.yaml`, `pom.xml`, `Cargo.lock`, `Gemfile.lock`, `composer.lock` | Update candidates | Dependency file changes |
 | apk packages (Alpine, Wolfi, Chainguard) | `curl` | Removal candidate | Adds removal instructions to the Dockerfile if removal PRs are enabled |
 
-Two limits depend on how you build or run the image.
+The following conditions and exceptions apply to the update targets in the table above.
 
 - To include Rust dependencies as update targets, build the binary with cargo-auditable's `cargo auditable build` because Trivy cannot detect dependencies in an image containing only a binary built with ordinary `cargo build`.
 - For containers started with `docker run`, PRs can update Dockerfiles and dependencies but cannot change the image tag used at startup.
@@ -80,6 +82,7 @@ The following pages cover the overview and setup steps to read when getting star
 | Setup for Compose and docker run | [Docker](remediation-setup-docker.md) |
 | Setup for Kubernetes | [Kubernetes](remediation-setup-kubernetes.md) |
 | Configuring disposable Pods that run package managers on Kubernetes | [Kubernetes work Pods](remediation-setup-work-pods.md) |
+| Configuring a GitHub Actions workflow and a Dockerfile mapping | [Enabling CI rebuilds](remediation-setup-rebuild.md) |
 | Enabling apk package removal PRs and checking them before merging | [Package removal pull requests](remediation-removal.md#removal-overview) |
 
 Read the notification guide to check results when getting started.
@@ -91,7 +94,7 @@ The following pages also cover update results, PR checks, and troubleshooting.
 | Update results and guidance such as “Re-pull” and “Rebuild” | [Reading update results and guidance](remediation-update-results.md) |
 | PR descriptions | [PR contents](remediation-pr-results.md) |
 | Why an update cannot reach a version reported to fix a vulnerability | [Guidance when a fixed version cannot be reached](remediation-fix-hints.md) |
-| Collecting diagnostics and checking plan, update, PR, or record problems | [When no candidate or PR appears](remediation-troubleshooting.md) |
+| Collecting diagnostics and checking problems with plans, updates, PRs, CI rebuilds, or records | [When no candidate or PR appears](remediation-troubleshooting.md) |
 
 Use the following pages when you need details of candidate selection and PR processing.
 
@@ -101,6 +104,7 @@ Use the following pages when you need details of candidate selection and PR proc
 | How published image candidates are selected | [Published images](remediation-image-logic.md) |
 | Changes to manifests, Kustomize files, and Helm values | [Kubernetes tag update PRs](remediation-kubernetes-logic.md) |
 | How Dockerfile update candidates are selected | [Base images](remediation-base-image-logic.md) |
+| Which items cause KestreLynx to start the workflow and how it checks run results and finding resolution | [CI rebuilds and checks of running images](remediation-rebuild-logic.md) |
 | Removal candidate conditions and apk simulation | [How package removals are selected](remediation-removal-logic.md#removal-candidate-conditions) |
 | Package candidate and runtime selection, and acceptance of update results | [Common rules for language packages](remediation-package-logic.md) |
 | Rules for Node.js and Python dependency updates | [npm, pnpm, uv, pip](remediation-node-python-logic.md) |
@@ -124,9 +128,10 @@ Use the following pages to look up supported features, file constraints, result 
 | Requirements for dependency files and version declarations | [Dependency file and version declaration formats](remediation-dependency-formats.md) |
 | Result values and reasons processing did not proceed | [Result values and reason codes](remediation-reason-codes.md) |
 | Reasons related to image candidate selection and files to change | [Image and source reason codes](remediation-image-reason-codes.md) |
-| Reasons package updates or PR processing did not proceed | [Update and PR processing reason codes](remediation-update-reason-codes.md) |
+| Reasons package updates, PR processing, CI rebuilds, or follow-up checks did not proceed | [Update, PR processing, and rebuild reason codes](remediation-update-reason-codes.md) |
 | Why a package removal was not proposed | [Package removal reason codes](remediation-removal-reason-codes.md#removal-reason-codes) |
 | Webhook fields for removal proposals and PR checks | [Webhook package removal items](webhook-remediation-removal-reference.md#removal-items) |
+| Webhook fields for rebuild start and follow-up results | [Webhook rebuild fields](webhook-remediation-rebuild-reference.md) |
 
 Related configuration and specifications are on the following pages.
 

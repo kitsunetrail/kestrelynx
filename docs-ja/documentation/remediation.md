@@ -17,12 +17,14 @@ description: "KestreLynxが稼働イメージの所見を基に、配布イメ�
 
 ### 有効にする機能 {#overview-features}
 
+修正計画を有効にした後、修正PRと再ビルドの起動は別々に選べます。
 有効にする機能ごとに、KestreLynxが行うことと利用者が行うことを示します。
 
 | 有効にする機能 | KestreLynxが行うこと | 利用者が行うこと |
 | --- | --- | --- |
 | 修正計画のみ | 指定のソースを読み、候補を選び、イメージのスキャン結果を比較する | 提案を確認し、イメージを取得・ビルドして配置後に確認する |
 | 修正PRも有効 | 計画の処理に加え、言語パッケージを更新・検査し、条件を満たす変更のPRを作成・管理する | 変更を確認・マージし、イメージを取得・ビルドして配置後に確認する |
+| [再ビルドの起動](remediation-setup-rebuild.md)も有効 | 指定されたGitHub Actionsのworkflowを起動し、実行の結果と稼働中のイメージでの所見の解消を確かめる | workflowで行う作業を決め、配布やデプロイが残る場合は実施する |
 | [パッケージの削除PR](remediation-removal.md#removal-overview)も有効 | Sensorが観測期間に使用を確認しなかった脆弱性のあるapkパッケージを、Dockerfileで削除するPRを作る | マージ前に変更を確認し、イメージをビルドして配置する |
 
 計画だけの場合は、パッケージマネージャーの実行やGitHubへの書き込みを行いません。処理範囲の詳細は[計画とPRの実行範囲](remediation-logic.md#plan-and-pr-execution)を参照してください。
@@ -41,7 +43,7 @@ description: "KestreLynxが稼働イメージの所見を基に、配布イメ�
 | 言語パッケージ（npm・pnpm・pip・uv・Go・Maven・Gradle・Rust・Ruby・PHP） | `pnpm-lock.yaml`・`pom.xml`・`Cargo.lock`・`Gemfile.lock`・`composer.lock` | 更新候補 | 依存ファイルの変更 |
 | apkパッケージ（Alpine・Wolfi・Chainguard） | `curl` | 削除候補 | Dockerfileに削除命令を追加（パッケージの削除PRを有効にした場合） |
 
-ビルドと起動には次の注意点があります。
+上の表の更新対象のうち、条件や例外があるものは次のとおりです。
 
 - Rustの依存パッケージを更新対象にするには、cargo-auditableの`cargo auditable build`でバイナリをビルドする（通常の`cargo build`で作ったバイナリだけを含むイメージでは、Trivyが依存を検出できないため）
 - `docker run`ではDockerfileと依存パッケージの更新PRを作れるが、起動時のイメージタグを変更するPRは作らない
@@ -80,6 +82,7 @@ Sensorは[パッケージの削除PR](remediation-removal.md#removal-requirement
 | Compose・docker runの有効化手順 | [Docker](remediation-setup-docker.md) |
 | Kubernetesの有効化手順 | [Kubernetes](remediation-setup-kubernetes.md) |
 | Kubernetesでパッケージマネージャーを実行する使い捨てPodの設定 | [Kubernetesの作業用Pod](remediation-setup-work-pods.md) |
+| GitHub ActionsのworkflowとDockerfileの対応付けの設定 | [再ビルドの起動](remediation-setup-rebuild.md) |
 | apkパッケージの削除PRの有効化とマージ前の確認 | [パッケージの削除PR](remediation-removal.md#removal-overview) |
 
 通知の読み方は、導入時に結果を確認するために読みます。
@@ -91,7 +94,7 @@ Sensorは[パッケージの削除PR](remediation-removal.md#removal-requirement
 | 更新結果と「再pull」「再ビルド」などの案内 | [更新結果と案内の読み方](remediation-update-results.md) |
 | PR本文 | [PRの内容](remediation-pr-results.md) |
 | 脆弱性情報が修正済みと報告する版へ更新できない理由 | [修正版に上げられないときの案内](remediation-fix-hints.md) |
-| 診断情報の取得と、計画・更新・PR・記録の問題の確認 | [候補やPRが出ない場合](remediation-troubleshooting.md) |
+| 診断情報の取得と、計画・更新・PR・再ビルドの起動・記録の問題の確認 | [候補やPRが出ない場合](remediation-troubleshooting.md) |
 
 候補の選定やPR処理の仕組みを詳しく知りたい場合は、次のページを参照してください。
 
@@ -101,6 +104,7 @@ Sensorは[パッケージの削除PR](remediation-removal.md#removal-requirement
 | 配布イメージの更新候補の選び方 | [配布イメージ](remediation-image-logic.md) |
 | マニフェスト・Kustomize・Helmのvaluesの変更 | [Kubernetesのタグ更新PR](remediation-kubernetes-logic.md) |
 | Dockerfileの更新候補の選び方 | [ベースイメージ](remediation-base-image-logic.md) |
+| workflowを起動する項目と、実行の結果や所見の解消の確認方法 | [再ビルドの起動と稼働中のイメージの確認](remediation-rebuild-logic.md) |
 | 削除候補の条件とapkによる試算 | [パッケージの削除の候補とPRの決め方](remediation-removal-logic.md#removal-candidate-conditions) |
 | パッケージの候補・実行環境の選定と更新結果の採用 | [言語パッケージの共通の規則](remediation-package-logic.md) |
 | Node.js・Pythonの依存更新の規則 | [npm・pnpm・uv・pip](remediation-node-python-logic.md) |
@@ -124,9 +128,10 @@ Sensorは[パッケージの削除PR](remediation-removal.md#removal-requirement
 | 依存ファイルと版の指定方法の条件 | [依存ファイルと版宣言の形式](remediation-dependency-formats.md) |
 | 結果の値と、処理が進まなかった理由 | [結果の値と理由コード](remediation-reason-codes.md) |
 | イメージの候補選定と変更対象ファイルに関する理由 | [イメージとソースの理由コード](remediation-image-reason-codes.md) |
-| パッケージ更新とPR処理が進まなかった理由 | [更新とPR処理の理由コード](remediation-update-reason-codes.md) |
+| パッケージ更新・PR処理・再ビルドの起動や確認が進まなかった理由 | [更新・PR処理・再ビルドの理由コード](remediation-update-reason-codes.md) |
 | パッケージの削除を提案しなかった理由 | [パッケージの削除の理由コード](remediation-removal-reason-codes.md#removal-reason-codes) |
 | Webhookで削除の提案とPRの確認結果を読むための項目 | [Webhookのパッケージの削除の項目](webhook-remediation-removal-reference.md#removal-items) |
+| Webhookで再ビルドの起動と確認の結果を読むための項目 | [Webhookの再ビルドのフィールド](webhook-remediation-rebuild-reference.md) |
 
 関連する設定と仕様は、次のページにあります。
 

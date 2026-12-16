@@ -13,8 +13,12 @@ Slackとメールでは変化や現在の所見を、汎用Webhookでは所見�
 通知を送る条件と、通知の表示・フィールドの説明は、それぞれ独立したページに記載しています。
 
 Docker・Compose・Kubernetesでは、所見を直すための修正計画を通知し、GitHubに修正PRを作成することもできます（実験的、既定で無効）。
-修正計画はイメージや依存パッケージの更新候補を示し、マージ・ビルド・配置は利用者が行います。
-詳細は[修正計画と修正PR](remediation.md)を参照してください。
+修正計画はイメージや依存パッケージの更新候補を示し、PRの変更内容の確認とマージは利用者が行います。
+
+再ビルドだけで所見が消える見込みがある場合は、利用者が指定したGitHub Actionsのworkflowを起動できます。
+次の周期以降に、実行の結果と、稼働中のイメージで対象の所見が消えたかを確かめます。
+
+詳細は[修正計画と修正PR](remediation.md)、[再ビルドの起動と稼働中のイメージの確認](remediation-rebuild-logic.md)を参照してください。
 
 導入方法は[セットアップ手順](getting-started.md)、設定値は[設定](configuration.md)を参照してください。
 
@@ -58,4 +62,5 @@ Slackの表示と件数の読み方は、次のページで確認できます。
 | 言語パッケージごとの結果と修正版に上げられないときの案内 | <span id="remediation-language-fields"></span>[項目とパッケージ](webhook-remediation-language-reference.md) |
 | 言語パッケージの更新記録・実行環境・ツール | [更新の記録](webhook-remediation-update-reference.md) |
 | 言語パッケージの更新前後の検査と更新ファイル | [更新前後の検査](webhook-remediation-check-reference.md) |
+| 再ビルドの起動の結果・実行の結果・稼働中のイメージでの確認 | [再ビルド](webhook-remediation-rebuild-reference.md) |
 | PR処理の結果・操作イベント・書き込みを停止する問題 | <span id="remediation-pr-fields"></span><span id="remediation-json-example"></span><span id="remediation-operation-fields"></span><span id="remediation-problem-fields"></span>[PR処理](webhook-remediation-pr-reference.md) |

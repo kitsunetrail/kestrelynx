@@ -37,9 +37,13 @@ Check them in the following order.
 1. Note the workload and image you are investigating and the notification's date and time
 2. Check the category, reason, and details in the item's Slack line or its webhook `category`, `reason`, and `detail` fields
 3. For PR processing problems, check the notified PR status and operation results alongside the KestreLynx logs from the cycle that produced that notification
+4. For problems starting a rebuild, check the rebuild request records and the KestreLynx logs from the same cycle against the GitHub Actions run history
 
-For the location of `plan.json`, which you can read without a notification, and `prs.json`, which records PR processing, see [Stored files](remediation-pr-logic.md#stored-records).
+For the locations of `plan.json`, which you can read without a notification, `prs.json`, which records PR processing, and `rebuilds.json`, which records rebuild requests, see [Stored files](remediation-pr-logic.md#stored-records).
 See [Reason codes](remediation-reason-codes.md#reason-codes) for definitions and [Finding detailed results](remediation-results.md#detailed-results) for information omitted from notifications.
+
+`plan.json` does not contain rebuild start or follow-up results.
+Check `remediation.rebuilds` and `remediation.rebuild_problems` in the webhook, or `rebuild request` and `rebuild problem` in the logs if no notification destination is configured.
 
 This Docker example retrieves files and logs using the distributed configuration's container name and default storage location.
 Substitute the actual values if you changed the container name or `remediation.storage_dir`.
@@ -47,6 +51,7 @@ Substitute the actual values if you changed the container name or `remediation.s
 ```sh
 docker cp kestrelynx:/var/lib/kestrelynx/remediation/plan.json ./plan.json
 docker cp kestrelynx:/var/lib/kestrelynx/remediation/prs.json ./prs.json
+docker cp kestrelynx:/var/lib/kestrelynx/remediation/rebuilds.json ./rebuilds.json
 docker logs kestrelynx > kestrelynx.log 2>&1
 ```
 
@@ -56,6 +61,7 @@ Substitute the actual values if you changed the names or storage location.
 ```sh
 kubectl -n kestrelynx exec deployment/kestrelynx -c kestrelynx -- cat /var/lib/kestrelynx/remediation/plan.json > plan.json
 kubectl -n kestrelynx exec deployment/kestrelynx -c kestrelynx -- cat /var/lib/kestrelynx/remediation/prs.json > prs.json
+kubectl -n kestrelynx exec deployment/kestrelynx -c kestrelynx -- cat /var/lib/kestrelynx/remediation/rebuilds.json > rebuilds.json
 kubectl -n kestrelynx logs deployment/kestrelynx -c kestrelynx > kestrelynx.log 2>&1
 ```
 
@@ -209,6 +215,26 @@ For reasons related to observation, use the following table to choose the next a
 | `removal_usage_unavailable` | KestreLynx cannot determine what a container uses. | Check the Sensor's status and latest report. |
 
 See [Package removal reason codes](remediation-removal-reason-codes.md#removal-reason-codes) for other reasons and [How package removals are selected](remediation-removal-logic.md#removal-candidate-conditions) for the candidate conditions.
+
+## Checking a workflow that does not start {#check-missing-rebuild}
+
+Check the following in order.
+
+1. See [Enabling CI rebuilds](remediation-setup-rebuild.md) and check that `remediation.enabled` is `true` and the target mapping includes `dockerfile` and `rebuild_workflow`
+2. See [Workflow start and follow-up results](remediation-update-results.md#workflow-results) and check the lines beginning with `Rebuild:` and containing `in CI` and the “CI rebuilds” section in the remediation plan notification for reasons KestreLynx could not or did not start the workflow
+3. If no start result appears anywhere, see [Eligible items](remediation-rebuild-logic.md#rebuild-eligibility) and [Images excluded from CI rebuilds](remediation-rebuild-logic.md#rebuild-excluded-images) to check whether the findings qualify for a rebuild
+4. If an earlier start result appears but there is no new run, see [Avoiding repeated rebuilds for the same targets](remediation-rebuild-logic.md#rebuild-deduplication) to check whether KestreLynx has already started the workflow for the same request
+
+For reasons related to configuration, use the following table to choose the next action.
+
+| Reason code | Meaning | What to do |
+| --- | --- | --- |
+| `rebuild_no_dispatch_trigger` | The workflow does not have `workflow_dispatch` configured | Add `workflow_dispatch` to `on` in the target workflow |
+| `rebuild_workflow_not_found` | The workflow is missing from the default branch, or the token cannot access the repository | Check the file name under `.github/workflows/` on the default branch, the `rebuild_workflow` setting, and which repositories the token can access |
+| `rebuild_forbidden` | The token has insufficient Actions permissions | Set the token's Actions permission for the target repository to Read and write |
+| `rebuild_required_input` | The workflow requires an input that KestreLynx does not pass | Change `required: true` to `required: false` for each input under `on.workflow_dispatch.inputs` in the workflow |
+
+See [Reasons for CI rebuilds and follow-up checks](remediation-update-reason-codes.md#rebuild-reasons) for other reasons.
 
 ## Checking record reconciliation failures {#check-record-failure}
 

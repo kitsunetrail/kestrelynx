@@ -124,7 +124,8 @@ See [Kubernetes image references and pulling images again](remediation-kubernete
 
 ### Rebuild guidance {#rebuild-guidance}
 
-A “Rebuild” line recommends rebuilding the image and can appear even when a reduction in findings could not be confirmed.
+“Rebuild” lines show guidance to rebuild the image and start and follow-up results for the specified workflow.
+Manual rebuild guidance can appear even when an expected reduction in findings could not be confirmed.
 
 The meanings and actions for each display are as follows.
 
@@ -132,7 +133,8 @@ The meanings and actions for each display are as follows.
 | --- | --- | --- |
 | `a rebuild is expected to pick up … or later` | The pip dependency declarations allow a fixed version | Rebuild and deploy the image |
 | `PR #… (base image … … → …) is merged, but the running image is still built from …` | The base image update PR is not reflected in the running image | Rebuild the image from the merged Dockerfile and deploy it |
-| `the base of the running image does not match the latest …` | The current base image does not match the first layers of the running image | Use the indicated command to pull the base again and rebuild, then recreate the containers |
+| `the base of the running image does not match the latest …` | The current base image does not match the first layers of the running image | Check any CI results on the same item first, then use the indicated command to pull the current base again and rebuild, and recreate the containers |
+| ``started `build.yml` in CI`` | GitHub accepted the rebuild request | See [Workflow start and follow-up results](#workflow-results) |
 | `Needs a decision: … fixed by building with a newer Go, not by go.mod` | Go standard library findings cannot be fixed by a PR | If a fixed Go version is displayed, rebuild with that version or later and deploy |
 
 The following example recommends rebuilding an image that uses the floating tag `node:24-alpine`.
@@ -160,3 +162,37 @@ See [Estimate limitations](remediation-base-image-logic.md#rebuild-check-limits)
 
 See [Notification contents](remediation-base-image-logic.md#rebuild-check-notification) for display conditions, and [Rebuild command guidance](remediation-base-image-logic.md#rebuild-commands) for commands by build method.
 If no fixed Go version is displayed, see [Standard library rebuild guidance](remediation-go-logic.md#go-stdlib-rebuild).
+
+### Workflow start and follow-up results {#workflow-results}
+
+A line beginning with `Rebuild:` and containing `in CI` shows the workflow start result, run result, and check of the running images in that order on a single line, as far as the results are known.
+
+In the following example, the run succeeded and both target findings disappeared.
+
+```text
+Rebuild: the run of `build.yml` in CI succeeded (view run); across all the images this request covers, with each finding looked for in the running images it was expected to leave: 2 gone, none remaining (checked 12-14 09:00)
+```
+
+The following table shows the displays and actions for each start and run result.
+
+| Display | Meaning | What to do |
+| --- | --- | --- |
+| ``started `build.yml` in CI`` | GitHub accepted the rebuild request | Check the run in GitHub Actions |
+| ``could not start `build.yml` in CI: … (it is tried again next time)`` | GitHub refused the rebuild request | Correct the workflow or settings according to the displayed reason |
+| ``did not start `build.yml` in CI: … (it is decided again next time)`` | KestreLynx did not request a rebuild this time | Check the next cycle's remediation plan |
+| ``whether `build.yml` started in CI is not known (…)`` | It is unknown whether GitHub accepted the rebuild request | Check GitHub Actions for a run before starting the workflow manually |
+| ``the run of `build.yml` in CI succeeded`` | The workflow run succeeded | Check where the image was published and the deployment result |
+| ``the run of `build.yml` in CI failed`` | The run failed or timed out | Check the logs in GitHub Actions and correct the cause |
+| ``the run of `build.yml` in CI was cancelled`` | The workflow run was cancelled | Check why it was cancelled and whether there is a replacement run |
+| ``how the run of `build.yml` in CI ended could not be read`` | GitHub accepted the rebuild request, but how the run ended is unknown | Check the run history in GitHub Actions |
+
+The following table shows the displays and actions for the check of the running images that follows the start or run result.
+
+| Display | Meaning | What to do |
+| --- | --- | --- |
+| `whether the findings are gone from the image is not confirmed yet` | The check of the running images is still in progress | Check whether the rebuilt image has been deployed |
+| `with each finding looked for in the running images it was expected to leave: … gone, none remaining` | All target findings disappeared | — |
+| `… gone, … remaining` | Some target findings remained | Check whether the build pulled the current base again, ran without the build cache, and was followed by deployment of the rebuilt image |
+| `checking ended 14 days after the request` | The check ended without confirming whether the findings disappeared | Check the deployed image and the latest scan results |
+
+See [Reasons for CI rebuilds and follow-up checks](remediation-update-reason-codes.md#rebuild-reasons) for reasons and [CI rebuilds and checks of running images](remediation-rebuild-logic.md) for the rules governing rebuilds and follow-up checks.

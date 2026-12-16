@@ -146,7 +146,7 @@ See [Thread reports](slack-display.md#thread-display) for thread placement and f
 
 ### Running without a notification destination {#no-notify-destination}
 
-Scanning and remediation PR creation work as usual without a notification destination.
+Scanning, remediation PR creation, CI rebuilds, and follow-up checks work as usual without a notification destination.
 KestreLynx logs a warning at startup and on every scan, then writes the following log entries for each scan in place of notifications.
 
 | Log entry | Contents |
@@ -155,6 +155,13 @@ KestreLynx logs a warning at startup and on every scan, then writes the followin
 | `image results` | One entry per image with findings, showing the image name, affected package count, how many of those packages have fixes, and findings by severity |
 | `pull request unit` | When remediation PRs are enabled, the status, repository, and path for each update unit, the PR number and URL if a PR exists, and the reason if available |
 | `pull request problem` | When remediation PRs are enabled, a warning about a problem preventing PR creation |
+| `rebuild request` | Repository, workflow, branch, start result, link to the run, run result, result of the check of the running images, and the reason if available |
+| `rebuild problem` | A warning about a problem blocking CI rebuilds and the reason |
+
+In `rebuild request`, `status` shows the start result and `run_state` shows the run result.
+Once the check of the running images is complete, `images` shows the result, `gone` shows the number of findings that disappeared, and `remaining` shows the number of findings that remain.
+
+KestreLynx records rebuild results written to the log as already reported.
 
 The following example shows the `scan results` and `image results` log entries.
 
@@ -191,18 +198,29 @@ See the [remediation overview](remediation.md#contents) for an entry point and [
 
 ### Basic settings {#remediation-basics}
 
+Configure whether to enable remediation plans and remediation PRs and where to store records.
+To enable CI rebuilds, first enable remediation plans, then set [`rebuild_workflow`](#remediation-rebuild-workflow) for each mapping.
+
 See [Plan and PR execution scope](remediation-logic.md#plan-and-pr-execution) for the processing enabled by each setting, and [Stored files](remediation-pr-logic.md#stored-records) for stored content.
 
-| Option | Default | Description |
-| --- | --- | --- |
-| `remediation.enabled` | `false` | Enable read-only remediation plans in Docker or Kubernetes mode. |
-| `remediation.pull_requests.enabled` | `false` | Enable fix pull requests; requires remediation plans and a GitHub token. |
-| `remediation.storage_dir` | `/var/lib/kestrelynx/remediation` | Absolute directory for plans, delivery records, PR records, the tool cache, the fetched runtime table, and records of fetched work images; changing `state.path` does not change this location. |
+| Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `remediation.enabled` | no | `false` | Enable remediation plans in Docker or Kubernetes mode. |
+| `remediation.pull_requests.enabled` | no | `false` | Enable remediation pull requests. Requires remediation plans and a GitHub token. |
+| `remediation.storage_dir` | no | `/var/lib/kestrelynx/remediation` | Absolute directory for plans, delivery records, PR records, rebuild request records, the tool cache, the fetched runtime table, and records of fetched work images. |
+
+Changing `state.path` does not change the storage location specified by `remediation.storage_dir`.
 
 ### GitHub access {#remediation-github}
 
+Configure the tokens used to read source files on GitHub, create and manage remediation PRs, start rebuilds, and check run results.
+
 When remediation PRs are enabled, every repository in `remediation.mappings` requires a token.
-A repository with neither a matching token in `tokens` nor a default token causes a startup error.
+Even when remediation PRs are disabled, the repository in each mapping that specifies `rebuild_workflow` requires a token.
+
+If the owner of a repository that requires a token is not listed in `tokens` and no default token is configured, KestreLynx reports a startup error.
+
+KestreLynx selects tokens from the following settings.
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
@@ -221,6 +239,11 @@ Use fine-grained tokens limited to the target repositories.
 | Reading source code from public repositories to create remediation plans | None |
 | Reading source code from private repositories to create remediation plans | Contents: Read |
 | Creating and managing remediation PRs | Contents and Pull requests: Read and write |
+| Starting a rebuild and checking the run result | Contents: Read, Actions: Read and write |
+| Creating and managing remediation PRs and starting rebuilds in the same repository | Contents, Pull requests, and Actions: Read and write |
+
+A token with Actions: Read and write permissions can also cancel and rerun workflows.
+The only write KestreLynx performs for a rebuild is to start the specified workflow.
 
 See [Credential destinations](outbound-communication.md#credential-destinations) for where the token is sent.
 
@@ -232,11 +255,14 @@ KestreLynx reads these files to create remediation plans and uses them as update
 All sources in one entry use the same `repository` and `base_branch`.
 For sources in different repositories or on different branches, create separate entries with the same `workload`.
 
+To start a rebuild, specify `dockerfile` and [`rebuild_workflow`](#remediation-rebuild-workflow) in the same entry.
 See [Supported input formats](remediation-reference.md#supported-inputs) for supported file formats.
+
+Use the following option to configure the list of mappings.
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
-| `remediation.mappings` | no | `[]` | Lists the associations between running containers and the GitHub source files used for remediation plans and remediation PRs. |
+| `remediation.mappings` | no | `[]` | Lists the associations between running containers and the GitHub files used for remediation plans, remediation PRs, and CI rebuilds. |
 
 #### docker run {#remediation-mappings-docker-run}
 
@@ -257,13 +283,16 @@ remediation:
         directory: .
 ```
 
+The following options configure mappings for containers started with `docker run`.
+
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
 | `remediation.mappings[].workload` | yes | none | Copy the `workload=` value (`container/<name>`) from the `running workload` line in the startup logs, preserving its case. |
 | `remediation.mappings[].repository` | yes | none | Specifies the GitHub repository containing the target files, in `owner/name` form. |
-| `remediation.mappings[].base_branch` | yes | none | Specifies the Git branch from which to read the target files. Remediation PRs also target this branch. |
+| `remediation.mappings[].base_branch` | yes | none | Specifies the Git branch used to read the target files, target remediation PRs, and start the workflow. |
 | `remediation.mappings[].dockerfile.path` | When `dockerfile` is set | none | Specifies the path to the Dockerfile used to build the target image, relative to the repository root. |
 | `remediation.mappings[].dockerfile.target` | no | Last stage in the Dockerfile | Names the stage used to build the target image. The base image inherited by this stage is the update target. |
+| `remediation.mappings[].rebuild_workflow` | no | none | In the same entry as `dockerfile`, specify the filename of the [workflow for CI rebuilds](#remediation-rebuild-workflow). |
 | `remediation.mappings[].dependencies.directory` | When `dependencies` is set | none | Specifies the directory containing the dependency files that manage the language packages to update, relative to the repository root. Use `.` for the repository root. |
 
 #### Compose {#remediation-mappings-compose}
@@ -285,19 +314,25 @@ remediation:
         directory: .
 ```
 
+The following options configure mappings for Compose services.
+
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
 | `remediation.mappings[].workload` | yes | none | Use the target service's `workload=` value (`compose/<project>/<service>`) from the `running workload` line in the startup logs. |
 | `remediation.mappings[].repository` | yes | none | Specifies the GitHub repository containing the target files, in `owner/name` form. |
-| `remediation.mappings[].base_branch` | yes | none | Specifies the Git branch from which to read the target files. Remediation PRs also target this branch. |
+| `remediation.mappings[].base_branch` | yes | none | Specifies the Git branch used to read the target files, target remediation PRs, and start the workflow. |
 | `remediation.mappings[].compose.path` | When `compose` is set | none | Specifies the path to the target Compose file, relative to the repository root. |
 | `remediation.mappings[].compose.service` | no | Service name from `workload` | Specify the service name in the Compose file only if it differs from the running service's name. |
 | `remediation.mappings[].dockerfile.path` | When `dockerfile` is set | none | Specifies the path to the Dockerfile used to build the target image, relative to the repository root. |
 | `remediation.mappings[].dockerfile.target` | no | Last stage in the Dockerfile | Names the stage used to build the target image. The base image inherited by this stage is the update target. |
+| `remediation.mappings[].rebuild_workflow` | no | none | In the same entry as `dockerfile`, specify the filename of the [workflow for CI rebuilds](#remediation-rebuild-workflow). |
 | `remediation.mappings[].dependencies.directory` | When `dependencies` is set | none | Specifies the directory containing the dependency files that manage the language packages to update, relative to the repository root. Use `.` for the repository root. |
 
 You can omit `dockerfile` when the Dockerfile and build stage can be determined from the Compose `build` setting.
 See [Base image selection](remediation-base-image-logic.md#base-image-selection) for the supported conditions and checks against an explicit `dockerfile` setting.
+
+To start a rebuild, specify `dockerfile` explicitly.
+You can also specify `compose` in the same entry.
 
 #### Kubernetes {#remediation-mappings-kubernetes}
 
@@ -326,11 +361,13 @@ remediation:
         directory: .
 ```
 
+The following options configure mappings for Kubernetes containers.
+
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
 | `remediation.mappings[].workload` | yes | none | Use the target container's `workload=` value from the `running workload` line in the startup logs. |
 | `remediation.mappings[].repository` | yes | none | Specifies the GitHub repository containing the target files, in `owner/name` form. |
-| `remediation.mappings[].base_branch` | yes | none | Specifies the Git branch from which to read the target files. Remediation PRs also target this branch. |
+| `remediation.mappings[].base_branch` | yes | none | Specifies the Git branch used to read the target files, target remediation PRs, and start the workflow. |
 | `remediation.mappings[].manifest.path` | When `manifest` is set | none | Specifies the path to the manifest containing the target container's image tag, relative to the repository root. |
 | `remediation.mappings[].manifest.object.kind` | no | Manifest `kind` corresponding to the `workload` kind | Specifies the kind of the target object in the file. Use the `Deployment`, `StatefulSet`, `DaemonSet`, `Job`, `CronJob`, or `Pod` kind that corresponds to the `workload` kind. |
 | `remediation.mappings[].manifest.object.name` | no | `name` from `workload` | Specifies the target object's name in the file. Set this when the name in the file differs from the running workload's name. |
@@ -342,11 +379,36 @@ remediation:
 | `remediation.mappings[].helm_values.affects` | no | `[]` | Lists every container other than `workload` affected by changing the tag at the selected values key, using `<kind>/<namespace>/<name>/<container>` form. Include ordinary init containers. Before omitting this setting, confirm that only the container identified by `workload` is affected. |
 | `remediation.mappings[].dockerfile.path` | When `dockerfile` is set | none | Specifies the path to the Dockerfile used to build the target image, relative to the repository root. |
 | `remediation.mappings[].dockerfile.target` | no | Last stage in the Dockerfile | Names the stage used to build the target image. The base image inherited by this stage is the update target. |
+| `remediation.mappings[].rebuild_workflow` | no | none | In the same entry as `dockerfile`, specify the filename of the [workflow for CI rebuilds](#remediation-rebuild-workflow). |
 | `remediation.mappings[].dependencies.directory` | When `dependencies` is set | none | Specifies the directory containing the dependency files that manage the language packages to update, relative to the repository root. Use `.` for the repository root. |
 
 See [Kustomize PR configuration](remediation-setup-kubernetes.md#kustomize-pull-requests) and [Helm values PR configuration](remediation-setup-kubernetes.md#helm-values-pull-requests) for examples and instructions for listing affected containers.
 
+### Workflow for CI rebuilds {#remediation-rebuild-workflow}
+
+Specify the GitHub Actions workflow that KestreLynx may start for each mapping between a running container and a Dockerfile.
+
+| Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `remediation.mappings[].rebuild_workflow` | no | none | Specifying the filename of a workflow directly under `.github/workflows/` enables CI rebuilds for that mapping. |
+
+Use a filename such as `build.yml` that meets the following requirements.
+
+- The extension must be `.yml` or `.yaml`, and the filename must be at most 255 bytes including the extension
+- Only ASCII letters, digits, `.`, `_`, and `-` are allowed, and the filename must not start with `.` or `-`
+- Paths containing directory names, empty strings, and `null` are not allowed
+
+CI rebuilds require `remediation.enabled: true`, `dockerfile` in the same mapping, and a [GitHub token](#remediation-github) for the target repository.
+You can use CI rebuilds even when `remediation.pull_requests.enabled` is `false`.
+
+KestreLynx starts the entire workflow on `base_branch` in the `repository` specified in the same mapping.
+You cannot select individual jobs.
+
+See [Enabling CI rebuilds](remediation-setup-rebuild.md) for configuring `workflow_dispatch` and workflow inputs, and [CI rebuilds and checks of running images](remediation-rebuild-logic.md) for eligible targets.
+
 ### Processing limits {#remediation-limits}
+
+Configure processing limits for creating remediation plans, comparing update candidates, creating remediation PRs, and related operations.
 
 See [Reason codes](remediation-reason-codes.md#reason-codes) for outcomes caused by limits, [PR management](remediation-pr-logic.md#pr-management) for PR handling, and [Work container execution](remediation-worker-logic.md#worker-execution) for execution deadlines and cleanup.
 
@@ -363,6 +425,9 @@ The [Newer series check](remediation-image-logic.md#newer-series-check) shares t
 | `remediation.limits.open_prs` | `10` | Open KestreLynx PRs across all configured repositories when PRs are enabled; positive integer. |
 | `remediation.limits.dependency_jobs_per_cycle` | `3` | Dependency update units attempted per cycle; positive integer, not a count of packages or containers. |
 | `remediation.limits.job_timeout` | `6m` | Deadline for each work container's creation, execution, and result collection; from `1m` to `60m30s`. |
+
+KestreLynx makes up to five rebuild requests per cycle.
+This limit applies separately from the PR limit and cannot be changed in the configuration.
 
 ### Package removal {#remediation-package-removal}
 

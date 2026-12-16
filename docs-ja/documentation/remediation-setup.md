@@ -15,7 +15,7 @@ description: "KestreLynxの修正計画の対象に合わせて、GitHubアク�
 
 ## 修正計画の有効化 {#enable-fix-plans}
 
-`config.yml`のうち修正計画と修正PRに関わるキーの入れ子と、設定を進める節・ページを次に示します。
+`config.yml`のうち修正計画・修正PR・再ビルドの起動に関わるキーの入れ子と、設定を進める節・ページを次に示します。
 
 ```yaml
 registries:              # 非公開イメージの認証（このページ）
@@ -24,7 +24,14 @@ remediation:
   github:
     token:               # GitHubアクセスの準備（このページ）
     tokens:              # GitHubアクセスの準備（このページ）
-  mappings:              # ソースの対応付け（キーの選び方はこのページ、記述は環境ごとのページ）
+  mappings:
+    - workload:          # ソースの対応付け（キーの選び方はこのページ、記述は環境ごとのページ）
+      repository:
+      base_branch:
+      dockerfile:
+        path:
+        target:
+      rebuild_workflow:  # 再ビルドの起動の有効化（共通の手順）
   pull_requests:
     enabled:             # 修正PRの有効化（環境ごとのページ）
 ```
@@ -39,7 +46,9 @@ remediation:
 1. [GitHubアクセスの準備](#prepare-github-access)で、対象リポジトリと必要なtoken（`remediation.github.token`または`remediation.github.tokens`）を用意する
 2. [ソースの対応付け](#map-source)で、`remediation.mappings`で使う、更新対象に合う設定キーと対象ファイルの場所を決める
 3. 非公開イメージを使う場合は、[非公開イメージの認証](#configure-registry-auth)をトップレベルの`registries`に設定する
-4. 監視対象の環境に合うページへ進み、必要な設定（`remediation.enabled`・`remediation.mappings`・`remediation.pull_requests.enabled`）を編集・反映して起動と通知を確認する
+4. 監視対象の環境に合うページへ進み、`config.yml`の`remediation.enabled`と必要な対応付けを設定・反映して、修正計画の起動と通知を確認する
+5. 再ビルドを起動する場合は、[再ビルドの起動の有効化](remediation-setup-rebuild.md)に従ってworkflowと`rebuild_workflow`を設定する
+6. 修正PRを作る場合は、[修正PRの有効化](#enable-pull-requests)に進む
 
 監視対象の環境に合わせて、次のページへ進んでください。
 
@@ -60,12 +69,12 @@ remediation:
 以下の設定例は、編集対象の既存の`config.yml`へ統合してください。
 同じファイルに`remediation`セクションを重複して追加しないでください。
 
-配布のCompose構成では、計画やPR処理の記録は状態保存用のボリュームに保存されます。
+配布のCompose構成では、計画やPR処理の記録、再ビルドの起動の記録は状態保存用のボリュームに保存されます。
 `remediation.storage_dir`を変更する場合は、コンテナを作り直しても残る場所を指定してください（[基本設定](configuration.md#remediation-basics)）。
 
 ### GitHubアクセスの準備 {#prepare-github-access}
 
-`remediation.github.token`または`remediation.github.tokens`の設定に向けて、ソースの取得元・PRの宛先と、必要なtokenを決めます。
+`remediation.github.token`または`remediation.github.tokens`の設定に向けて、ソースの取得元・PRの宛先・workflowの起動先と、必要なtokenを決めます。
 用途に合わせて、tokenの要否と権限を確認してください。
 
 | やりたいこと | token |
@@ -73,10 +82,12 @@ remediation:
 | 公開リポジトリのソースを読んで修正計画だけを作る | 不要 |
 | 非公開リポジトリのソースを読んで修正計画だけを作る | Contents: Read |
 | 公開・非公開リポジトリで修正PRを作成・管理する | ContentsとPull requests: Read and write |
+| 公開・非公開リポジトリで再ビルドを起動する | Contents: Read、Actions: Read and write |
+| 同じリポジトリで修正PRを作成・管理し、再ビルドも起動する | ContentsとPull requestsとActions: Read and write |
 
 対象リポジトリとtokenを、次の順で準備してください。
 
-1. 対象のGitHubリポジトリと、ソースの取得元・PRの宛先にするブランチを決める
+1. 対象のGitHubリポジトリと、ソースの取得元・PRの宛先・workflowの起動先にするブランチを決める
 2. tokenが必要な場合は、対象リポジトリに限定したfine-grained tokenを用意する
 3. tokenが必要な場合は、対象リポジトリの所有者数に応じて`config.yml`にtokenを設定する
 4. tokenを含む設定ファイルは所有者だけが読めるようにし、リポジトリへのコミット対象から外す
@@ -123,7 +134,11 @@ PR作成が無効で、所有者ごとのtokenも既定のtokenもない場合�
 | Kustomizeの`images`のタグ | `kustomize` | Kubernetes |
 | Helmのvaluesのイメージタグ | `helm_values` | Kubernetes |
 | Dockerfileのベースイメージ | `dockerfile` | Compose・docker run・Kubernetes |
+| 再ビルドで所見が消える見込みのイメージ | `dockerfile`と`rebuild_workflow` | Compose・docker run・Kubernetes |
 | 言語パッケージ | `dependencies` | Compose・docker run・Kubernetes |
+
+再ビルドを起動する場合は、workflowが使うDockerfileの場所を確認し、`dockerfile`を明示してください。
+Composeの`build`からDockerfileを特定できる場合も、`rebuild_workflow`と同じ項目に`dockerfile`が必要です。
 
 `path`と`directory`は、GitHubリポジトリのルートからのパスです。
 たとえば`path: compose.yml`は、リポジトリのルートにある`compose.yml`を指します。

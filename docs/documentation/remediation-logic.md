@@ -45,7 +45,8 @@ With remediation plans enabled, a cycle proceeds in this order.
 5. Where a floating tag's base layers do not match the running image, compare the current base with the running image by package location and CVE
 6. Save the plan and the check results for any language package updates performed
 7. If remediation PRs are enabled, match updates against existing PRs and create and manage PRs for eligible changes
-8. Send results according to the notification conditions and record delivery after sending
+8. If CI rebuilds are enabled, check the run results and running images for previously requested workflow starts, then start the workflows eligible for a rebuild in the current plan
+9. Send results according to the notification conditions and record delivery after sending
 
 The following table provides links to detailed explanations of each stage.
 
@@ -58,23 +59,28 @@ The following table provides links to detailed explanations of each stage.
 | 5. Compare floating-tag bases | [rebuild estimates for floating tags](remediation-base-image-logic.md#rebuild-check) |
 | 6. Save the plan and check results | [recording order](remediation-pr-logic.md#record-order) |
 | 7. Create and manage PRs | [PR management](remediation-pr-logic.md#pr-management) |
-| 8. Notify results and record delivery | [scan notification conditions](notification-conditions.md#notification-conditions), [recording order](remediation-pr-logic.md#record-order) |
+| 8. Check earlier rebuild requests and start rebuilds for the current plan | [CI rebuilds and checks of running images](remediation-rebuild-logic.md) |
+| 9. Notify results and record delivery | [scan notification conditions](notification-conditions.md#notification-conditions), [recording order](remediation-pr-logic.md#record-order) |
 
-A cycle cannot proceed to PR processing if the plan could not be saved.
-The plan is not saved again after PR processing; PR results are included in notifications and the PR records used for ongoing management.
+If the plan could not be saved, the cycle does not proceed to PR processing, checks of earlier rebuild requests, or starting rebuilds for the current plan.
+KestreLynx includes PR processing results and rebuild start and follow-up results in notifications and their respective records without writing them back to the saved plan.
 
 ### Plan and PR execution scope {#plan-and-pr-execution}
 
-Whether remediation PRs are enabled determines whether updates are performed after planning.
-The following table compares plans alone with plans plus remediation PRs.
+With remediation plans enabled, you can enable remediation PRs and CI rebuilds independently.
+The following table shows what KestreLynx does for each enabled feature.
 
 | Execution scope | What KestreLynx does |
 | --- | --- |
 | Plans only | Select candidates from running image findings, read configured sources, and compare image candidates |
 | Remediation PRs enabled | Perform planning, update and check language packages, and create and manage PRs for eligible changes |
+| CI rebuilds enabled | Perform planning, start the specified GitHub Actions workflow, and check the run result and running images from the next cycle onward |
 
 PRs can update tags in Compose files, Kubernetes manifests, Kustomize, and Helm values, update Dockerfile base images, and update language packages.
 See [Supported input formats](remediation-reference.md#supported-inputs) for supported targets and input requirements.
+
+CI rebuilds are enabled for workloads whose Dockerfile mapping specifies `rebuild_workflow`.
+Even when remediation PRs are disabled, KestreLynx writes to GitHub to start the specified workflow.
 
 The following limits apply when only plans are enabled.
 
@@ -86,6 +92,8 @@ See [Basic settings](configuration.md#remediation-basics) for enablement and [In
 ### Checked scope {#checked-scope}
 
 KestreLynx checks the sources it reads, the images it compares, and dependency files before and after an update.
+When CI rebuilds are enabled, KestreLynx treats the run result and the check of the running images separately.
+
 The following table separates what these checks establish from what users need to verify.
 
 | Check | What is checked | What is not checked |
@@ -93,9 +101,14 @@ The following table separates what these checks establish from what users need t
 | Source matching | Consistency with plan inputs and detected packages | Proof that the running image was built from the specified source |
 | Base image comparison | Findings in the current and candidate base images | The final image built from the modified Dockerfile |
 | Dependency file comparison | Findings in dependency files before and after the update | Actual dependency installation, application behavior, and running containers after deployment |
+| Start result | Whether GitHub accepted the request to start the workflow | Success of the run, image publishing, or deployment |
+| Run result | How the run ended, if KestreLynx obtained the run ID at startup | Resolution of findings in the running images |
+| Check of the running images | Whether the images have been replaced and the target findings have disappeared | Proof that the run produced the running images |
 
 Even with remediation PRs enabled, KestreLynx does not merge PRs or build and deploy the final application image.
-Users review changes, merge, build, test application behavior, and deploy.
+CI rebuilds run the entire workflow specified by the user.
+
+Users review changes, merge, test application behavior, and perform any builds, publishing, and deployment outside the workflow.
 
 ### Source verification {#source-verification}
 

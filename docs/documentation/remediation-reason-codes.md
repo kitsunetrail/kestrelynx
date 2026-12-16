@@ -61,8 +61,12 @@ Slack sometimes uses a display label different from the category value.
 
 | Slack section | Content shown |
 | --- | --- |
-| "Rebuild" | Shows `rebuild_expected` items and guidance for a floating-tag base image classified as `not_comparable` |
+| "Rebuild" | Shows `rebuild_expected` items, guidance to pull a floating-tag base image again, guidance to rebuild after merging, and workflow start and follow-up results |
+| "CI rebuilds" | Shows results of earlier rebuild requests missing from the current plan's items and problems preventing rebuilds from starting |
 | "Manual" | Shows items requiring manual handling |
+
+`rebuild_expected` alone does not indicate whether KestreLynx started the workflow.
+Check `rebuilds[].status` for the start result (see [Rebuild status values](#rebuild-status-values)).
 
 See [Remediation plans in Slack](remediation-results.md#reading-results-in-slack-and-webhooks) for interpreting the notification as a whole.
 
@@ -158,6 +162,79 @@ Read the following values separately from the processing result in `status`.
 | `merged` | The PR was merged |
 | `replaced` | KestreLynx closed the PR to replace it with a newer PR |
 
+### Rebuild status values {#rebuild-status-values}
+
+Rebuild status values describe the start result, run result, and check of the running images separately.
+The following field paths are relative to a single element of `rebuilds[]` in the webhook.
+
+#### Start result {#rebuild-trigger-status}
+
+`status` describes the outcome of the current or an earlier rebuild request for the specified workflow.
+
+| Value | Meaning |
+| --- | --- |
+| `triggered` | GitHub accepted the rebuild request |
+| `unknown` | It is unknown whether the workflow started, and KestreLynx does not automatically start it again for the same request |
+| `refused` | GitHub refused the rebuild request, and KestreLynx tries again in the next cycle |
+| `skipped` | KestreLynx did not start the workflow because of a branch or workflow check or a similar condition and makes the decision again in the next cycle |
+| `deferred` | KestreLynx deferred the rebuild to the next cycle because it reached the limit on starts or could not send the request |
+| `blocked` | KestreLynx did not start the workflow because earlier rebuild request records were unavailable |
+
+`triggered` remains unchanged even if the run fails or is cancelled.
+Check `reason` for why the workflow could not start.
+
+`request` is the recorded state of the rebuild request identified by `record_id`.
+It is omitted in cases such as when KestreLynx did not start the workflow and sent no request.
+
+| Value | Meaning |
+| --- | --- |
+| `accepted` | GitHub accepted the request |
+| `unknown` | KestreLynx could not confirm whether GitHub accepted or refused the request |
+| `refused` | GitHub refused the request |
+
+If the rebuild request record contains only `intent`, the state before sending, KestreLynx uses the previously notified result if available and otherwise treats the result as `unknown`.
+
+#### Run result {#rebuild-run-status}
+
+`run.state` describes the last run state KestreLynx observed in GitHub Actions.
+
+| Value | Meaning |
+| --- | --- |
+| `running` | The run is queued or in progress and has not finished |
+| `success` | The run succeeded |
+| `failure` | The run failed, timed out, or could not start |
+| `cancelled` | The run was cancelled |
+| `unknown` | The run ended with another result, or KestreLynx could not find the corresponding run to confirm the result |
+
+If `run` is absent, KestreLynx has not yet retrieved the run state or could not obtain the run number when starting the workflow.
+Check `run.conclusion` for how the run ended.
+
+#### Check of the running images {#rebuild-follow-up-status}
+
+`follow_up.closed` describes why KestreLynx finished checking a rebuild request.
+It is omitted while the check is in progress.
+
+| Value | Meaning |
+| --- | --- |
+| `resolved` | All target findings disappeared from the running images after image replacement |
+| `remaining` | KestreLynx checked all target findings and found that at least one remained |
+| `superseded` | A later rebuild request exists for the same repository, workflow, and branch |
+| `expired` | KestreLynx ended the check 14 days after the rebuild request |
+| `untracked` | There are no running images to compare and no runs awaiting completion |
+
+`progress.phase` contains one of the following results of a completed check.
+
+| Value | Meaning |
+| --- | --- |
+| `resolved` | All target findings disappeared, and `progress.gone` contains the number that disappeared |
+| `remaining` | Some target findings remained, and `progress.remaining` contains the number that remained |
+| `expired` | The check ended after 14 days, and no finding counts are reported |
+
+`progress` is omitted while the check is in progress or when the check ends with `superseded` or `untracked`.
+See [Check of the running images](webhook-remediation-rebuild-reference.md#rebuild-follow-up-fields) for image replacement status by workload.
+
+See [Webhook rebuild fields](webhook-remediation-rebuild-reference.md) for how the fields relate to one another and [Reasons for CI rebuilds and follow-up checks](remediation-update-reason-codes.md#rebuild-reasons) for reasons and actions.
+
 ## Reason codes {#reason-codes}
 
 A reason code is a value in a result's `reason` field explaining why a candidate was selected or why processing could not proceed.
@@ -175,3 +252,4 @@ Choose a reason category to open the page and section listing its codes.
 | Update results | Checking dependency update selection, execution, or validation results | [Update result reasons](remediation-update-reason-codes.md#update-reasons) |
 | PR processing | Checking PR creation, reconciliation, replacement, or stopped writes | [PR processing reasons](remediation-update-reason-codes.md#pr-reasons) |
 | Storage | When PR processing records cannot be read or saved | [Storage reasons](remediation-update-reason-codes.md#storage-reasons) |
+| CI rebuilds and follow-up checks | Looking up reasons and actions for `rebuilds[].reason` or `rebuild_problems[].reason` | [Reasons for CI rebuilds and follow-up checks](remediation-update-reason-codes.md#rebuild-reasons) |

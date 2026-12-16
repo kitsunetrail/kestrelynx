@@ -346,6 +346,7 @@ See the [remediation overview](remediation.md#overview) for an overview of the f
 | --- | --- |
 | Enable update candidate planning | [Enabling remediation plans](remediation-setup.md#enable-fix-plans) |
 | Enable GitHub PR creation | [Enabling fix pull requests](remediation-setup.md#enable-pull-requests) |
+| Start a rebuild with GitHub Actions | [Enabling CI rebuilds](remediation-setup-rebuild.md) |
 
 ## Scan schedule and timezone {#schedule}
 

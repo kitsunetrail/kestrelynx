@@ -218,7 +218,7 @@ runtime:
 # Kubernetes plans show published-image and Dockerfile base updates, floating-tag re-pull guidance,
 # and language-package candidates.
 #
-# Both plans and pull requests are disabled by default. Plans select candidates
+# Plans, pull requests and workflow dispatches are disabled by default. Plans select candidates
 # for published images, Dockerfile base images and npm/pnpm/pip/uv/Go/Maven/Gradle/Cargo packages.
 #
 # Image scans are compared under the same databases and settings; results
@@ -227,8 +227,17 @@ runtime:
 # Slack fix plans are sent when their displayed content changes, and on the
 # weekly report day in diff mode when there is something to show.
 #
-# Planning does not write to GitHub or use work containers; it saves local
+# Planning alone does not write to GitHub or use work containers; it saves local
 # records and scan caches.
+#
+# To start rebuilds, set rebuild_workflow on individual Dockerfile mappings.
+# This requires remediation.enabled but works with pull_requests.enabled
+# set to false. It is off by default. Starting a workflow writes to GitHub.
+# KestreLynx starts the entire workflow on the mapping's base_branch. Choose
+# a workflow whose build, publication and deployment steps you want to run.
+# In later cycles KestreLynx checks the run result when GitHub returned a
+# run ID and checks the running images for the findings the rebuild was
+# expected to fix.
 #
 # Pull requests additionally allow GitHub writes and Docker work containers or configured Kubernetes work Pods
 # for language-package updates.
@@ -256,7 +265,7 @@ runtime:
 #   # PR creation can start the repository's pull_request CI.
 #   # Language updates run in disposable Docker containers or configured Kubernetes Pods, with their
 #   # output and before/after dependency-file scans checked by KestreLynx.
-#   # Neither application tests nor image rebuilds are run. Off by default.
+#   # PR creation itself runs neither application tests nor image rebuilds. Off by default.
 #   pull_requests:
 #     enabled: false
 #   # Propose removing vulnerable apk packages whose use the Sensor did not
@@ -275,11 +284,18 @@ runtime:
 #   # Each tokens entry requires owner (a GitHub user or organization name)
 #   # and a nonempty token. Owner matching is case-insensitive; duplicates
 #   # are errors. Tokens must not contain whitespace or control characters.
+#   # Each repository with rebuild_workflow needs its owner's token or
+#   # the default token, even when pull requests are disabled. A missing
+#   # token is a startup error. Grant Contents: Read and Actions: Read and
+#   # write on the target repositories. Keep the permissions for pull
+#   # requests if you also enable them. Actions: Read and write also allows
+#   # cancelling and rerunning workflows. The only write KestreLynx makes
+#   # for rebuilds is to start the specified workflow.
 #   # With pull_requests enabled, every mapped repository needs its owner's
 #   # token or the default token; a missing token causes a startup error
 #   # identifying the affected mapping and owner. Each token needs Contents:
 #   # Read and write and Pull requests: Read and write, limited to its target
-#   # repositories. Without pull requests, Contents: Read is enough for
+#   # repositories. For planning alone, Contents: Read is enough for
 #   # private repositories; repositories with neither token are read
 #   # anonymously, which works only for public repositories.
 #   # Each request sends only the target repository owner's token, or the
@@ -298,6 +314,9 @@ runtime:
 #   # Absolute directory for plans, delivery and PR records; persist it across
 #   # container recreation. It is independent of state.path and defaults to a
 #   # directory inside the supplied state volume.
+#   # Rebuild requests, run results and checks of the running images are
+#   # also stored here. Losing these records can cause another request
+#   # for the same rebuild.
 #   storage_dir: /var/lib/kestrelynx/remediation
 #   # Where each running workload's source lives. Read and validated at
 #   # startup. Each entry sets one or more source types: compose (the Compose
@@ -446,15 +465,34 @@ runtime:
 #   # layers start with the base's layers, and compares the current base with
 #   # the newest patch of the same series, with a pull request that changes the
 #   # tag in that FROM when pull_requests is enabled. The image rebuilt from the
-#   # new Dockerfile is not built or scanned. For a service of a compose mapping
+#   # new Dockerfile is not built or scanned as part of PR creation. For a service of a compose mapping
 #   # whose build: is static (a context path, an optional dockerfile and target,
 #   # no variables, no remote context, no dockerfile_inline), the Dockerfile is
-#   # read from the build section and no dockerfile mapping is needed; a
+#   # read from the build section and no dockerfile mapping is needed for planning alone; a
 #   # dockerfile mapping for the same workload must then agree with it. A base
 #   # with a floating tag (for example python:3.12) gets no pull request; the
 #   # plan says whether the tag still points at the base the image was built from
 #   # and suggests rebuilding with `docker compose build --pull` for Compose or
 #   # `docker build --pull` for container/ mappings, showing both when shared.
+#   #
+#   # To start a rebuild, explicitly set dockerfile in the same mapping
+#   # as rebuild_workflow, even if Compose identifies the Dockerfile.
+#   # The mapping may also set compose. Use an image built by the workflow
+#   # and pulled from a registry.
+#   #
+#   # Set rebuild_workflow to the file name directly under .github/workflows,
+#   # including .yml or .yaml, without a directory. Omit the key to disable
+#   # rebuilds for this mapping. An empty string or null is invalid.
+#   # The workflow file must be on the default branch. Configure
+#   # workflow_dispatch so it can run without inputs on base_branch.
+#   # Have the build pull the current base image.
+#   #
+#   # If the workflow uses a build cache, declare an optional boolean or
+#   # string input named no_cache under on.workflow_dispatch.inputs.
+#   # Make the build bypass its cache when the input is true. For a rebuild
+#   # that relies on an upgrade of all OS packages, KestreLynx checks the
+#   # declaration at the commit used for the plan on base_branch and sends
+#   # the string "true" when declared. Otherwise it sends no inputs.
 #   #
 #   # A dependencies mapping selects npm, pnpm, pip, uv, Go, Maven, Gradle or Cargo files in one source
 #   # directory.
@@ -532,6 +570,8 @@ runtime:
 #       dockerfile:
 #         path: docker/Dockerfile
 #         target: runtime
+#       # Uncomment to allow this workflow to start on base_branch.
+#       # rebuild_workflow: build.yml
 #   # For docker run, use the --name value shown in docker ps (NAMES).
 #   # Names must match [a-zA-Z0-9][a-zA-Z0-9_.-]+ and be 2-253 bytes.
 #   #

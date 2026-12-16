@@ -63,7 +63,7 @@ Docker・Compose・Kubernetesで使うイメージについて、修正計画を
     ```yaml
     with:
       pull: true
-      no-cache: ${{ inputs.no_cache }}
+      no-cache: ${{ inputs.no_cache == true }}
     ```
 
     `docker build`を使っている場合は、`no_cache`が`true`のときに`--pull`に加えて`--no-cache`を指定してください。

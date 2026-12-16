@@ -63,7 +63,7 @@ If you do not use the build cache, proceed to [Specifying the workflow in the Do
     ```yaml
     with:
       pull: true
-      no-cache: ${{ inputs.no_cache }}
+      no-cache: ${{ inputs.no_cache == true }}
     ```
 
     If you use `docker build`, specify `--no-cache` in addition to `--pull` when `no_cache` is `true`.

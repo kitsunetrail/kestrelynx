@@ -94,6 +94,7 @@ nav:
           - KubernetesでのSensorの導入: documentation/runtime-usage-kubernetes.md
   - 開発ログ:
       - 概要: development/index.md
+      - CI での再ビルドの起動の開発: development/ci-rebuilds.md
       - Kubernetes での Sensor の開発: development/kubernetes-runtime-sensor-development.md
       - パッケージの削除 PR の開発: development/package-removal.md
       - PHP の修正 PR の開発: development/php-remediation.md

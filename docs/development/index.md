@@ -13,6 +13,21 @@ For instructions on currently available features, see [Documentation](../documen
 
 <div class="kl-log__item" markdown>
 
+December 14, 2026
+{ .kl-log__date }
+
+[CI rebuild trigger development](ci-rebuilds.md)
+{ .kl-log__title }
+
+For items whose findings are expected to disappear with a rebuild alone, start the GitHub Actions workflow specified by the operator and check the run result and whether the findings have disappeared from the running images
+
+**Status** Implemented (verified the sequence from starting the workflow through confirming that findings disappeared in the production environment and on the validation host)
+{ .kl-log__status }
+
+</div>
+
+<div class="kl-log__item" markdown>
+
 December 9, 2026
 { .kl-log__date }
 

@@ -105,6 +105,15 @@ func die(step string, err error) {
 	os.Exit(1)
 }
 
+// pinParserProcs mirrors parser.LockDown's GOMAXPROCS(1). ParserFilter
+// denies clone and rt_sigprocmask. If TSYNC applies the filter while another
+// M is starting a thread, the runtime can crash in rt_sigprocmask. With one
+// P, wakep cannot acquire a second P to start a new M for, which avoids this
+// race during filter installation.
+func pinParserProcs() {
+	runtime.GOMAXPROCS(1)
+}
+
 func observerFilter() {
 	// Locked onto n real OS threads and parked *before* NO_NEW_PRIVS or the
 	// seccomp filter exist, so releasing them afterward checks specific,
@@ -224,6 +233,7 @@ func observerFilter() {
 }
 
 func parserFilter() {
+	pinParserProcs()
 	pid := int32(os.Getpid())
 	if err := sandbox.SetNonDumpable(); err != nil {
 		die("SetNonDumpable", err)
@@ -521,6 +531,7 @@ func selfCheckProbes() {
 // ParserFilter's allow-list for reasons unrelated to this (see
 // sandbox.ParserFilter's doc comment), so this plain print still works.
 func parserLonglived() {
+	pinParserProcs()
 	pid := int32(os.Getpid())
 	if err := sandbox.SetNonDumpable(); err != nil {
 		die("SetNonDumpable", err)

@@ -2,7 +2,7 @@
 description: "KestreLynx starts your GitHub Actions workflow when rebuilding should resolve findings and reports the run result and whether they remain in the running image."
 ---
 
-# CI rebuild trigger development
+# Rebuild workflow trigger development
 
 - **Status:** Implemented (verified GitHub responses in a validation repository and the sequence from starting the workflow through confirming that findings disappeared in the production environment and on the validation host)
 - **Started:** December 14, 2026

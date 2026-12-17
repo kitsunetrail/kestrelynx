@@ -16,7 +16,7 @@ For instructions on currently available features, see [Documentation](../documen
 December 14, 2026
 { .kl-log__date }
 
-[CI rebuild trigger development](ci-rebuilds.md)
+[Rebuild workflow trigger development](ci-rebuilds.md)
 { .kl-log__title }
 
 For items whose findings are expected to disappear with a rebuild alone, start the GitHub Actions workflow specified by the operator and check the run result and whether the findings have disappeared from the running images

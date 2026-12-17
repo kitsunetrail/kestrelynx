@@ -15,7 +15,7 @@ description: "KestreLynxの機能をどのように検討し、実装したか�
 2026年12月14日
 { .kl-log__date }
 
-[CI での再ビルドの起動の開発](ci-rebuilds.md)
+[再ビルド用 workflow の起動機能の開発](ci-rebuilds.md)
 { .kl-log__title }
 
 再ビルドだけで所見が消える見込みの項目について、利用者が指定した GitHub Actions の workflow を起動し、実行の結果と稼働中のイメージで所見が消えたかを確かめる

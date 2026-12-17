@@ -119,7 +119,7 @@ nav:
           - Sensor setup on Kubernetes: documentation/runtime-usage-kubernetes.md
   - Development:
       - Overview: development/index.md
-      - CI rebuild trigger development: development/ci-rebuilds.md
+      - Rebuild workflow trigger development: development/ci-rebuilds.md
       - Kubernetes Sensor development: development/kubernetes-runtime-sensor-development.md
       - Package removal pull request development: development/package-removal.md
       - PHP remediation pull request development: development/php-remediation.md

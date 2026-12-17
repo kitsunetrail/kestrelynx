@@ -144,6 +144,8 @@ In the validation repository, we checked GitHub's responses to rebuild requests 
 | Specify a different branch and pass an input declared only by the workflow on the default branch | `422` |
 | Pass an input declared only by the workflow on the branch specified in the request | `204` |
 | Read a run by ID | We retrieved the run status and result, and a nonexistent ID returned `404` |
+| Call `workflow_dispatch` with a token that lacks Actions permission | `403` |
+| Call `workflow_dispatch` with a token that has Actions: Read-only permission | `403` |
 
 In the example workflow, passing `${{ inputs.no_cache }}` directly to `no-cache` in `docker/build-push-action` left the value empty when a push triggered the workflow, causing the build to fail.
 
@@ -167,9 +169,12 @@ In the scans after image replacement, KestreLynx sent no new rebuild requests in
 
 - Verify the full sequence in a live environment for a workflow started to upgrade all OS packages and a build with `no_cache` passed to the workflow
 - Verify notifications in a live environment when a run fails, a run is cancelled, or findings remain after image replacement
-- Check the response when requesting a rebuild with a token that lacks Actions permission
 
 ## Update history
+
+### December 17, 2026
+
+- Verification of responses without Actions write permission
 
 ### December 16, 2026
 

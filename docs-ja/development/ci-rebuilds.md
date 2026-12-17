@@ -144,6 +144,8 @@ GitHub の API の応答と workflow の例の確認には、GitHub の検証用
 | 既定のブランチの workflow だけが宣言する入力を、別のブランチを指定して渡す | `422` |
 | 起動に指定したブランチの workflow だけが宣言する入力を渡す | `204` |
 | 実行を番号で読む | 実行の状態と結果を取得でき、存在しない番号では `404` が返った |
+| Actions の権限がない token で `workflow_dispatch` を呼ぶ | `403` |
+| Actions の権限が Read-only の token で `workflow_dispatch` を呼ぶ | `403` |
 
 workflow の例で、`docker/build-push-action` の `no-cache` に `${{ inputs.no_cache }}` をそのまま渡すと、push で動いたときに値が空になり、ビルドが失敗した。
 
@@ -167,9 +169,12 @@ workflow の例で、`docker/build-push-action` の `no-cache` に `${{ inputs.n
 
 - OS パッケージの全件更新を理由にした起動と、`no_cache` を渡したビルドを実環境で通す
 - 実行が失敗した場合、取り消された場合、入れ替え後に所見が残った場合の通知を実環境で確かめる
-- Actions の権限がない token で起動した場合の応答を確かめる
 
 ## 更新履歴
+
+### 2026年12月17日
+
+- Actions の書き込み権限がない場合の応答の確認
 
 ### 2026年12月16日
 

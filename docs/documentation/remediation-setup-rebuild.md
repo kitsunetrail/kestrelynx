@@ -24,9 +24,10 @@ Edit the workflow file in the target GitHub repository so that KestreLynx can st
       workflow_dispatch:
     ```
 
-3. In `on.workflow_dispatch.inputs`, change `required: true` to `required: false` for each input
+3. In `on.workflow_dispatch.inputs`, change `required: true` to `required: false` only for inputs that can be omitted when KestreLynx starts the workflow
 
     KestreLynx passes no inputs other than `no_cache`.
+    If any input cannot be omitted, keep it required and prepare a separate workflow for CI rebuilds.
 
 4. Edit the workflow's build step to pull the base image again if new content is available under the same tag
 
@@ -108,17 +109,47 @@ In `config.yml`, add `rebuild_workflow` to each mapping for which you want to al
 6. Check that `dockerfile` is in the same entry as `rebuild_workflow` even when the Dockerfile can be determined from the Compose `build` setting
 
     If you have configured `compose`, you can keep that setting as well.
-    See [Workflow for CI rebuilds](configuration.md#remediation-rebuild-workflow) for filename restrictions.
+    See [Workflow for CI rebuilds](configuration-remediation.md#remediation-rebuild-workflow) for filename restrictions.
 
 ## Applying the configuration and verifying startup {#verify-rebuilds}
 
 Apply the changes to `config.yml` and verify that KestreLynx starts the workflow when a scan finds eligible findings.
 
-1. Follow [Update the configuration](getting-started.md#update-config) to restart KestreLynx according to how you run it
+1. Run the commands below for your setup to apply the changes
+
+    - For Docker, run the following command
+
+        ```bash
+        docker restart kestrelynx
+        ```
+
+    - For Docker Compose, run the following command in the directory containing `docker-compose.yml`
+
+        ```bash
+        docker compose restart
+        ```
+
+    - If you run KestreLynx inside a Kubernetes cluster, run the following commands in the working directory
+
+        ```bash
+        kubectl create secret generic kestrelynx-config \
+          --namespace kestrelynx \
+          --from-file=config.yml=config.yml \
+          --dry-run=client -o yaml | kubectl apply -f -
+        kubectl rollout restart -n kestrelynx deployment/kestrelynx
+        kubectl rollout status -n kestrelynx deployment/kestrelynx
+        ```
+
+    - If you run KestreLynx outside a Kubernetes cluster, run the following command on the Docker host
+
+        ```bash
+        docker restart kestrelynx
+        ```
+
 2. Run the command for viewing logs on [Docker](remediation-setup-docker.md#verify-fix-plans) or [Kubernetes](remediation-setup-kubernetes.md#kubernetes-verify-plans) and check for `fix plan enabled` and `fix plan built`
 3. After a scan with findings eligible for a rebuild as described in [CI rebuilds and checks of running images](remediation-rebuild-logic.md), look for a line starting with `Rebuild:` and containing `in CI` in the remediation plan notification
 
-    If you have no notification destination configured, check the [`rebuild request` and `rebuild problem`](configuration.md#no-notify-destination) log entries.
+    If you have no notification destination configured, check the [`rebuild request` and `rebuild problem`](configuration-notifications.md#no-notify-destination) log entries.
     For the generic webhook, see [Webhook rebuild fields](webhook-remediation-rebuild-reference.md).
 
 See [Workflow start and follow-up results](remediation-update-results.md#workflow-results) for how to read the display and what to do after the workflow starts.

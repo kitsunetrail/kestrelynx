@@ -48,7 +48,7 @@ The following conditions apply to fetching and using images.
 If an image cannot be fetched, the language package update is deferred (`deferred`) to a later cycle.
 A fetch failure does not cause the package manager to run inside KestreLynx's own container instead.
 
-See [Work container configuration](configuration.md#remediation-worker) to configure the image source.
+See [Work container configuration](configuration-remediation.md#remediation-worker) to configure the image source.
 
 ### Updating the runtime table {#runtime-table-updates}
 
@@ -105,7 +105,7 @@ The following changes are delivered through table updates or require a KestreLyn
 Gradle uses only version and JDK combinations that passed integration tests on the execution platform.
 Being listed alone does not make a combination usable.
 
-See [Work container configuration](configuration.md#remediation-worker) to disable fetching or change the source, and [Runtime table downloads](outbound-communication.md#runtime-table-download) for destinations and credentials.
+See [Work container configuration](configuration-remediation.md#remediation-worker) to disable fetching or change the source, and [Runtime table downloads](outbound-communication.md#runtime-table-download) for destinations and credentials.
 
 ### Removing unused work images {#worker-image-cleanup}
 
@@ -191,7 +191,7 @@ Executed build scripts must stay within the scope described in [Build script syn
 The plugins KestreLynx permits Gradle to execute are defined in [Plugin allowlist](remediation-dependency-formats.md#gradle-plugins).
 External plugins must match a permitted combination of plugin ID, plugin version, and Gradle version.
 
-See [Go execution settings](remediation-go-logic.md#go-worker-settings) and [Gradle worker settings](remediation-gradle-logic.md#gradle-worker-settings) for manager-specific execution settings, and [Processing limits](configuration.md#remediation-limits) for workload limits.
+See [Go execution settings](remediation-go-logic.md#go-worker-settings) and [Gradle worker settings](remediation-gradle-logic.md#gradle-worker-settings) for manager-specific execution settings, and [Processing limits](configuration-remediation.md#remediation-limits) for workload limits.
 
 Docker uses a bridge network without restricting destinations through a network allowlist.
 On Kubernetes, users apply a NetworkPolicy; the supplied example denies ingress and limits egress to DNS and IPv4 TCP 443 destinations outside specified ranges.
@@ -258,4 +258,4 @@ The reason and handling for an update that cannot proceed depend on the failed c
 | Pod count or resource limits are reached | `work_pod_limit` | Deferred |
 
 Deferred updates are retried in later cycles, and Pod creation rules are rechecked in each cycle that updates language packages.
-For manual handling, check the required resources in [Preparing work Pods](remediation-setup-work-pods.md#kubernetes-language-updates); for Pod counts and related settings, see [Kubernetes work container configuration](configuration.md#remediation-worker-kubernetes).
+For manual handling, check the required resources in [Preparing work Pods](remediation-setup-work-pods.md#kubernetes-language-updates); for Pod counts and related settings, see [Kubernetes work container configuration](configuration-remediation.md#remediation-worker-kubernetes).

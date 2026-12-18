@@ -43,8 +43,15 @@ nav:
   - Documentation:
       - Overview: documentation/index.md
       - Comparison with other tools: documentation/comparison.md
-      - Setup: documentation/getting-started.md
-      - Configuration: documentation/configuration.md
+      - Setup:
+          - Overview: documentation/getting-started.md
+          - Docker: documentation/getting-started-docker.md
+          - Docker Compose: documentation/getting-started-compose.md
+          - Kubernetes: documentation/getting-started-kubernetes.md
+      - Configuration:
+          - Basics: documentation/configuration.md
+          - Notifications: documentation/configuration-notifications.md
+          - Remediation plans and pull requests: documentation/configuration-remediation.md
       - How it works:
           - Overview: documentation/how-it-works.md
           - Scan and priority decisions: documentation/scan-logic.md

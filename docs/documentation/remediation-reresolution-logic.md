@@ -189,7 +189,7 @@ Results with more than 64 added, changed, or removed dependency records outside 
 More than 5 direct dependencies requires manual handling with `dependents_update_limit`.
 Work time starts when re-resolution work begins.
 
-Work ends sooner if the cycle deadline specified in [Processing limits](configuration.md#remediation-limits) arrives first.
+Work ends sooner if the cycle deadline specified in [Processing limits](configuration-remediation.md#remediation-limits) arrives first.
 [Release waiting periods and retries](#dependent-reresolution-waits) explains when repeated deferrals (`deferred`) caused by processing limits stop re-resolution.
 
 ### Excluded changes {#dependent-reresolution-non-goals}

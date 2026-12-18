@@ -143,7 +143,7 @@ KestreLynxは作業用Podを作る前に、`kestrelynx-work`という名前のPo
 配布例は、`cidr: 0.0.0.0/0`から`except`の範囲を除いた宛先にTCP443の送信を許可します。
 クラスタのPod・Service・ノードのアドレス範囲を、除外する`except`に反映してください。
 
-イメージの取得先の設定は[作業用コンテナ](configuration.md#remediation-worker)、通信制限の範囲は[作業用コンテナのネットワーク](outbound-communication.md#worker-network)を参照してください。
+イメージの取得先の設定は[作業用コンテナ](configuration-remediation.md#remediation-worker)、通信制限の範囲は[作業用コンテナのネットワーク](outbound-communication.md#worker-network)を参照してください。
 
 ### マニフェストの適用 {#work-pod-apply}
 
@@ -181,7 +181,7 @@ Podの安全策と実行条件は[作業用Podの実行](remediation-worker-logi
 
 KestreLynxの設定で、`remediation.worker.kubernetes.namespace`に作業用namespaceを指定し、更新対象を対応付けます。
 
-1. [クラスタ内で実行](getting-started.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml`の既存の設定に、次のYAMLを統合する
+1. [クラスタ内で実行](getting-started-kubernetes.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml`の既存の設定に、次のYAMLを統合する
 
     既存のGitHub tokenと`remediation.mappings`を保持します。
 
@@ -206,6 +206,6 @@ KestreLynxの設定で、`remediation.worker.kubernetes.namespace`に作業用na
     ```
 
     作業用ServiceAccount名やPriorityClass名を変えた場合は、同じ`config.yml`の`remediation.worker.kubernetes.service_account`と`remediation.worker.kubernetes.priority_class`もそろえます。
-    設定キーの既定値と制約は[作業用コンテナのKubernetes設定](configuration.md#remediation-worker-kubernetes)を参照してください。
+    設定キーの既定値と制約は[作業用コンテナのKubernetes設定](configuration-remediation.md#remediation-worker-kubernetes)を参照してください。
 
 2. Kubernetesのページの[PR作成の有効化と反映](remediation-setup-kubernetes.md#kubernetes-enable-pr-creation)へ戻り、PR作成の有効化、設定の反映、起動と処理結果の確認を行う

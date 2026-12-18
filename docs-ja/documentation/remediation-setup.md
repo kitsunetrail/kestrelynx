@@ -57,20 +57,31 @@ remediation:
 | Compose・docker run | [Dockerでの修正計画と修正PRの有効化](remediation-setup-docker.md) |
 | Kubernetes | [修正計画の設定](remediation-setup-kubernetes.md#kubernetes-plans) |
 
-編集する設定の場所と反映方法は、KestreLynx自身の起動方法で選びます。
-配布構成では、次の設定を編集します。
+KestreLynxの起動方法に合わせて、編集するファイルと変更の反映方法を確認してください。
 
 | KestreLynxの起動方法 | 編集するファイル／設定の場所 | 反映方法 |
 | --- | --- | --- |
-| Compose | 配置ディレクトリの`config.yml` | [コンテナの再起動](getting-started.md#compose-update-config) |
-| docker run | `/etc/kestrelynx/config.yml`へマウントしているホスト上の`config.yml` | [コンテナの再起動](getting-started.md#docker-update-config) |
-| Kubernetesクラスタ内 | [クラスタ内で実行](getting-started.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml` | [Secret `kestrelynx-config`の更新とPodの再起動](getting-started.md#kubernetes-update-config) |
+| Compose | `docker-compose.yml`と同じディレクトリの`config.yml` | 同じディレクトリで`docker compose restart` |
+| docker run | `/etc/kestrelynx/config.yml`へマウントしているホスト上の`config.yml` | `docker restart kestrelynx` |
+| Kubernetesクラスタ内 | [クラスタ内で実行](getting-started-kubernetes.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml` | Secretの更新とPodの再起動 |
+| Kubernetesクラスタの外 | Dockerホスト上の`config.yml` | Dockerホストで`docker restart kestrelynx` |
+
+Kubernetesクラスタ内で実行している場合は、作業用のディレクトリで次のコマンドを実行してください。
+
+```bash
+kubectl create secret generic kestrelynx-config \
+  --namespace kestrelynx \
+  --from-file=config.yml=config.yml \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl rollout restart -n kestrelynx deployment/kestrelynx
+kubectl rollout status -n kestrelynx deployment/kestrelynx
+```
 
 以下の設定例は、編集対象の既存の`config.yml`へ統合してください。
 同じファイルに`remediation`セクションを重複して追加しないでください。
 
 配布のCompose構成では、計画やPR処理の記録、再ビルドの起動の記録は状態保存用のボリュームに保存されます。
-`remediation.storage_dir`を変更する場合は、コンテナを作り直しても残る場所を指定してください（[基本設定](configuration.md#remediation-basics)）。
+`remediation.storage_dir`を変更する場合は、コンテナを作り直しても残る場所を指定してください（[基本設定](configuration-remediation.md#remediation-basics)）。
 
 ### GitHubアクセスの準備 {#prepare-github-access}
 
@@ -121,7 +132,7 @@ remediation:
 すべての所有者を`tokens`に設定する場合は、既定のtokenを省略できます。
 
 PR作成が無効で、所有者ごとのtokenも既定のtokenもない場合は、公開リポジトリを匿名で読み取ります。
-設定の細目は[GitHubアクセス](configuration.md#remediation-github)を参照してください。
+設定の細目は[GitHubアクセス](configuration-remediation.md#remediation-github)を参照してください。
 
 ### ソースの対応付け {#map-source}
 
@@ -157,7 +168,7 @@ Mavenのマルチモジュールでは、`modules`で各モジュールをたど
 `pom.xml`がリポジトリのルートにある場合は、`.`を指定します。
 
 Gradleのlockの設定や必要なファイルは、[Gradleの依存ファイル](remediation-dependency-formats.md#gradle-inputs)で確認してください。
-複数の対応付けを使う場合の制約は[ソースの対応付け](configuration.md#remediation-mappings)、有効化キーは[基本設定](configuration.md#remediation-basics)を参照してください。
+複数の対応付けを使う場合の制約は[ソースの対応付け](configuration-remediation.md#remediation-mappings)、有効化キーは[基本設定](configuration-remediation.md#remediation-basics)を参照してください。
 
 ### 非公開イメージの認証 {#configure-registry-auth}
 
@@ -191,7 +202,7 @@ Gradleのlockの設定や必要なファイルは、[Gradleの依存ファイル
     ```
 
 各キーの設定条件は[イメージレジストリの認証](configuration.md#registries)、送付先の制限は[認証情報の送付範囲](outbound-communication.md#credential-destinations)を参照してください。
-Kubernetesクラスタ内での設定と反映は、[クラスタ内での非公開レジストリの認証](getting-started.md#kubernetes-private-registry)に従ってください。
+Kubernetesクラスタ内での設定と反映は、[クラスタ内での非公開レジストリの認証](getting-started-kubernetes.md#kubernetes-private-registry)に従ってください。
 
 ## 修正PRの有効化 {#enable-pull-requests}
 
@@ -214,7 +225,9 @@ PR作成を有効にする前に、tokenの権限と複数ホストでの担当�
 対象はComposeファイル・Kubernetesマニフェスト・Kustomize・Helmのvalues・Dockerfile・依存ファイルです。
 
 PRの重複を防ぐ仕組みはホストごとです。
-他のホストでは対象の対応付けを設定しないか、`remediation.pull_requests.enabled: false`で計画だけを有効にしてください。
+
+他のホストでは、対象の対応付けを省くか、修正計画だけを有効にしてください。
+修正計画だけを有効にする場合は、`remediation.pull_requests.enabled: false`を設定し、対応付けに`rebuild_workflow`を書かないでください。
 
 PRを作ると、対象リポジトリの`pull_request`を契機とするワークフローが起動することがあります。
 PR本文を編集する場合は、記録の照合と復旧に使うHTMLコメントの識別マーカーを残してください。

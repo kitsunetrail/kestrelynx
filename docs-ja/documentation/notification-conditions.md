@@ -8,7 +8,7 @@ description: "KestreLynxのdiffモードとfullモードでスキャン通知を
 
 スキャン通知は、通知モードと、その回の所見・差分に応じて送信します。
 送ると決まった回には、設定したすべての通知先（Slack・汎用Webhook・メール）に送ります。
-通知モードの設定は[通知モード](configuration.md#notify-mode)を参照してください。
+通知モードの設定は[通知モード](configuration-notifications.md#notify-mode)を参照してください。
 
 ### diffモードの送信 {#diff-delivery}
 
@@ -52,7 +52,7 @@ Kubernetesでは、ノードがdigestを報告しない場合に、スキャン�
 - スキャン通知を送る条件を満たさない回（例：検出項目も変化もなく、`notify.notify_on_clean`が`false`の回）
 - 修正計画だけを送る回
 
-曜日や無効化の設定は[設定](configuration.md)、全体レポートの表示範囲は[チャンネルのレポート](slack-display.md#channel-display)を参照してください。
+曜日や無効化の設定は[通知モード](configuration-notifications.md#notify-mode)、全体レポートの表示範囲は[チャンネルのレポート](slack-display.md#channel-display)を参照してください。
 
 ## Slackスレッドの投稿条件 {#slack-thread-delivery}
 
@@ -99,7 +99,7 @@ Slack Botによる`diff`モードのスキャン通知では、チャンネル�
 `full`モードでは、返信や前回の返信へのリンクを付けず、未解決の所見をチャンネルのメッセージに直接載せます。
 Slack Incoming Webhookは返信の投稿に対応しません。
 
-返信の表示位置と前回の返信へのリンクは[スレッドのレポート](slack-display.md#thread-display)、接続設定は[設定](configuration.md)を参照してください。
+返信の表示位置と前回の返信へのリンクは[スレッドのレポート](slack-display.md#thread-display)、接続設定は[通知先](configuration-notifications.md#notify-destinations)を参照してください。
 
 ## スキャン通知の再送 {#scan-redelivery}
 

@@ -18,8 +18,15 @@ nav:
   - ドキュメント:
       - 概要: documentation/index.md
       - 他のツールとの比較: documentation/comparison.md
-      - セットアップ: documentation/getting-started.md
-      - 設定: documentation/configuration.md
+      - セットアップ:
+          - 概要: documentation/getting-started.md
+          - Docker: documentation/getting-started-docker.md
+          - Docker Compose: documentation/getting-started-compose.md
+          - Kubernetes: documentation/getting-started-kubernetes.md
+      - 設定:
+          - 基本: documentation/configuration.md
+          - 通知: documentation/configuration-notifications.md
+          - 修正計画と修正PR: documentation/configuration-remediation.md
       - 仕組み:
           - 概要: documentation/how-it-works.md
           - スキャンと優先度の判定: documentation/scan-logic.md

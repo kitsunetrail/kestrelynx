@@ -14,7 +14,7 @@ See [Terms](index.md#terms) for the terminology used on this page.
 
 Choose what remediation plans will examine.
 
-1. Merge the following minimal configuration into `config.yml` in the working directory you created in [Run inside the cluster](getting-started.md#kubernetes-steps)
+1. Merge the following minimal configuration into `config.yml` in the working directory you created in [Run inside the cluster](getting-started-kubernetes.md#kubernetes-steps)
 
     To examine candidates only for published images, you can start with this configuration alone.
 
@@ -51,7 +51,7 @@ kubectl logs -n kestrelynx deployment/kestrelynx | grep "running workload"
 Copy the target container's `workload=` value (`<kind>/<namespace>/<name>/<container>`) exactly as shown into `remediation.mappings[].workload`.
 In `deployment/example/web/app`, `deployment` is the kind, `example` is the namespace, `web` is the workload name, and `app` is the container name.
 
-See [Kubernetes mappings](configuration.md#remediation-mappings-kubernetes) for key constraints and [Basic settings](configuration.md#remediation-basics) for enablement settings.
+See [Kubernetes mappings](configuration-remediation.md#remediation-mappings-kubernetes) for key constraints and [Basic settings](configuration-remediation.md#remediation-basics) for enablement settings.
 
 Remediation plans additionally LIST `deployments`, `statefulsets`, `daemonsets`, and `cronjobs`, but the provided read-only ClusterRole needs no additional permissions.
 
@@ -198,7 +198,7 @@ Replace any existing `manifest` or `helm_values` setting with `kustomize`.
     You must verify this because KestreLynx does not render Kustomize.
     Omit `affects` only if you have verified that the container in `workload` is the only one affected.
 
-See [Kubernetes mappings](configuration.md#remediation-mappings-kubernetes) for configuration constraints, [Kustomize formats](remediation-source-formats.md#kustomize-formats) for file formats, and [Kustomize PRs](remediation-kubernetes-logic.md#kustomize-prs) for PR creation conditions.
+See [Kubernetes mappings](configuration-remediation.md#remediation-mappings-kubernetes) for configuration constraints, [Kustomize formats](remediation-source-formats.md#kustomize-formats) for file formats, and [Kustomize PRs](remediation-kubernetes-logic.md#kustomize-prs) for PR creation conditions.
 
 ### Configure Helm values PRs {#helm-values-pull-requests}
 
@@ -265,13 +265,13 @@ Replace any existing `manifest` or `kustomize` setting with `helm_values`.
     - Argo CD `parameters`, `valuesObject`, and `valuesFrom`
     - CI `--set` options or other values files
 
-See [Kubernetes mappings](configuration.md#remediation-mappings-kubernetes) for configuration constraints, [Helm values formats](remediation-source-formats.md#helm-values-formats) for file formats, and [Helm values PRs](remediation-kubernetes-logic.md#helm-values-prs) for PR creation conditions.
+See [Kubernetes mappings](configuration-remediation.md#remediation-mappings-kubernetes) for configuration constraints, [Helm values formats](remediation-source-formats.md#helm-values-formats) for file formats, and [Helm values PRs](remediation-kubernetes-logic.md#helm-values-prs) for PR creation conditions.
 
 ### Enable and apply PR creation {#kubernetes-enable-pr-creation}
 
 Enable PR creation for the configured update targets and apply the settings to KestreLynx.
 First review token permissions and common considerations in [PR creation prerequisites and cautions](remediation-setup.md#enable-pr-creation).
-For the storage location, check [`remediation.storage_dir` in Basic settings](configuration.md#remediation-basics).
+For the storage location, check [`remediation.storage_dir` in Basic settings](configuration-remediation.md#remediation-basics).
 
 1. Preserve existing mappings, GitHub tokens, credentials, and storage settings, and merge the following into `config.yml`
 

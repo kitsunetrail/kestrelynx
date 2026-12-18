@@ -89,7 +89,7 @@ Even with reliable ordering and pagination, the decision depends on how much of 
 | Read `8.19.1` and `8.19.3`, then reached `9.0.0` | Select `8.19.3` because all tags starting with `8.19.` have been read |
 | Read `8.19.3` but could not fetch the next page because of a limit | Do not select the latest patch because more tags in the same series may remain |
 
-See [Processing limits](configuration.md#remediation-limits) for retrieval and time settings.
+See [Processing limits](configuration-remediation.md#remediation-limits) for retrieval and time settings.
 
 ### Excluding local builds {#local-builds}
 
@@ -329,7 +329,7 @@ See [Card action line](slack-package-display.md#base-image-wait) for display exa
 Newer-series checks stop while leaving time and registry requests for PR processing.
 They run after the plan is created and language package updates finish, but before the plan is saved.
 
-[Processing limits](configuration.md#remediation-limits) are shared with regular processing.
+[Processing limits](configuration-remediation.md#remediation-limits) are shared with regular processing.
 The following table shows how each limit is used and what is left for PR processing.
 
 | Limit | Handling during newer-series checks |

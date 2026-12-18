@@ -96,7 +96,7 @@ kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/
       enabled: true
     ```
 
-    [Kubernetesクラスタ内で実行している場合](getting-started.md#kubernetes-update-config)の手順に従い、同じディレクトリで次のコマンドを実行してSecretを更新し、Podを再起動します。
+    同じディレクトリで次のコマンドを実行してSecretを更新し、Podを再起動します。
 
     ```bash
     kubectl create secret generic kestrelynx-config \
@@ -104,6 +104,7 @@ kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/
       --from-file=config.yml=config.yml \
       --dry-run=client -o yaml | kubectl apply -f -
     kubectl rollout restart -n kestrelynx deployment/kestrelynx
+    kubectl rollout status -n kestrelynx deployment/kestrelynx
     ```
 
 `config.yml`で指定した通知先で、次のスキャンの通知に[Slackの使用状況のラベル](slack-runtime-display.md#usage-labels)または[Webhookの使用状況](webhook-runtime-reference.md#finding-runtime)が出ることを確認します。

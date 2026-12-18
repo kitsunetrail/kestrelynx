@@ -40,7 +40,7 @@ description: "language_itemsには、KestreLynxのWebhookが依存ファイル�
 
 `language_items[]`には、`package.json`や`go.mod`といった依存ファイルを置いているディレクトリ1つにつき、言語ごとに1項目を作ります。
 
-このディレクトリは、[ソースの対応付け](configuration.md#remediation-mappings)の`remediation.mappings[].dependencies.directory`で指定したものです。
+このディレクトリは、[ソースの対応付け](configuration-remediation.md#remediation-mappings)の`remediation.mappings[].dependencies.directory`で指定したものです。
 同じディレクトリに対応付けた複数のワークロードの所見は、言語ごとに1項目にまとめます。
 
 次は、npmを特定できた項目の主要フィールドの抜粋です。

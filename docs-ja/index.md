@@ -224,8 +224,8 @@ Docker Composeが使えるDockerホストが必要です。通知先の設定は
 `schedule.daily_at`を省略すると、起動時に1回スキャンし、以後は前回のスキャン終了から24時間後に実行します。修正計画と修正PRの作成は既定で無効です。
 
 [セットアップ手順 →](documentation/getting-started.md)
-[Kubernetesで実行 →](documentation/getting-started.md#kubernetes)
-[修正計画の有効化 →](documentation/remediation-setup.md)
+[Kubernetesで実行 →](documentation/getting-started-kubernetes.md)
+[修正計画の有効化 →](documentation/getting-started-compose.md#compose-fix-plans)
 { .kl-more-links }
 
 </div>

@@ -204,7 +204,7 @@ npm・pnpm・uv自体が、公開時刻から設定された待機時間を経�
 
 | 待機の対象 | 判定する処理 | 待機条件 |
 | --- | --- | --- |
-| npm・pnpm・uv自体 | KestreLynxのツール取得・再利用 | [作業用コンテナ](configuration.md#remediation-worker)の`remediation.worker.tool_versions.min_release_age`（既定`72h`） |
+| npm・pnpm・uv自体 | KestreLynxのツール取得・再利用 | [作業用コンテナ](configuration-remediation.md#remediation-worker)の`remediation.worker.tool_versions.min_release_age`（既定`72h`） |
 | 通常更新のnpm・uv・pipの依存パッケージ | 各マネージャー | KestreLynxから追加の待機時間を指定しない |
 | 通常更新のpnpmの依存パッケージ | pnpm | 使用するpnpm版の既定の公開後制限に従う |
 | 再解決で新たに入るパッケージの版 | KestreLynxの再解決の検査 | 公開から72時間待つ（[公開後の待機と再試行](remediation-reresolution-logic.md#dependent-reresolution-waits)） |
@@ -221,7 +221,7 @@ npm・pnpm・uv自体が、公開時刻から設定された待機時間を経�
 - キャッシュの内容を検証できなければ、そのまま実行に使わない
 - 使用中ではないキャッシュを整理しても必要な空きを確保できなければ、保留する
 
-容量の設定は[作業用コンテナ](configuration.md#remediation-worker)、保存内容は[保存ファイル](remediation-pr-logic.md#stored-records)を参照してください。
+容量の設定は[作業用コンテナ](configuration-remediation.md#remediation-worker)、保存内容は[保存ファイル](remediation-pr-logic.md#stored-records)を参照してください。
 
 ## 更新と検査 {#node-python-update-checks}
 

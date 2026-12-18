@@ -225,7 +225,7 @@ The delay of a few seconds before network restrictions took effect is described 
 | --- | --- |
 | Observed behavior | Job Pods being deleted counted toward the concurrency limit, delaying subsequent jobs |
 | Change | Excluded Pods being deleted from the count |
-| Verification result | Even with `max_concurrent_pods` set to 1 in [Work Pod configuration](../documentation/configuration.md#remediation-worker-kubernetes), terminating Pods no longer caused language package update units to wait |
+| Verification result | Even with `max_concurrent_pods` set to 1 in [Work Pod configuration](../documentation/configuration-remediation.md#remediation-worker-kubernetes), terminating Pods no longer caused language package update units to wait |
 
 #### NetworkPolicy enforcement delay for new Pods
 

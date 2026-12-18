@@ -87,7 +87,7 @@ PRの対象は、Compose・Kubernetesマニフェスト・Kustomize・Helmのval
 - パッケージマネージャーを実行せず、作業用コンテナも作成しない
 - GitHubへ書き込まず、計画と配信の記録はローカルに保存する
 
-有効化の設定は[基本設定](configuration.md#remediation-basics)、結果の読み方は[更新結果の解釈](remediation-update-results.md#interpreting-updates)を参照してください。
+有効化の設定は[基本設定](configuration-remediation.md#remediation-basics)、結果の読み方は[更新結果の解釈](remediation-update-results.md#interpreting-updates)を参照してください。
 
 ### 確かめる範囲 {#checked-scope}
 
@@ -160,7 +160,7 @@ KestreLynxの検査は、読み取ったソース、比較するイメージ、�
 ワークロードキーが`container/<名前>`のPR（`docker run`で起動したコンテナを対象にするPR）の本文には、修正先との対応が設定に基づき、KestreLynxでは確かめていないことを注記します。
 本文の長さの上限により注記を残せない場合は、PRを作成しません。
 
-対応付けの設定仕様は[ソースの対応付け](configuration.md#remediation-mappings)を参照してください。
+対応付けの設定仕様は[ソースの対応付け](configuration-remediation.md#remediation-mappings)を参照してください。
 
 ## 比較と採用の条件 {#comparison-and-adoption}
 

@@ -57,20 +57,31 @@ Choose the next page based on the environment being monitored.
 | Compose or docker run | [Enabling remediation plans and pull requests on Docker](remediation-setup-docker.md) |
 | Kubernetes | [Configure remediation plans](remediation-setup-kubernetes.md#kubernetes-plans) |
 
-Choose the configuration location and how to apply changes based on how KestreLynx itself runs.
-For the provided deployments, edit the following configuration.
+Check which file to edit and how to apply changes based on how you run KestreLynx.
 
 | How KestreLynx runs | File or configuration location to edit | How to apply changes |
 | --- | --- | --- |
-| Compose | `config.yml` in the deployment directory | [Restart the container](getting-started.md#compose-update-config) |
-| docker run | The host's `config.yml` mounted at `/etc/kestrelynx/config.yml` | [Restart the container](getting-started.md#docker-update-config) |
-| Inside a Kubernetes cluster | `config.yml` in the working directory created in [Run inside the cluster](getting-started.md#kubernetes-steps) | [Update the `kestrelynx-config` Secret and restart the Pod](getting-started.md#kubernetes-update-config) |
+| Compose | `config.yml` in the directory containing `docker-compose.yml` | Run `docker compose restart` in the same directory |
+| docker run | The host's `config.yml` mounted at `/etc/kestrelynx/config.yml` | `docker restart kestrelynx` |
+| Inside a Kubernetes cluster | `config.yml` in the working directory created in [Run inside the cluster](getting-started-kubernetes.md#kubernetes-steps) | Update the Secret and restart the Pod |
+| Outside a Kubernetes cluster | `config.yml` on the Docker host | Run `docker restart kestrelynx` on the Docker host |
+
+If you run KestreLynx inside a Kubernetes cluster, run the following commands in the working directory.
+
+```bash
+kubectl create secret generic kestrelynx-config \
+  --namespace kestrelynx \
+  --from-file=config.yml=config.yml \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl rollout restart -n kestrelynx deployment/kestrelynx
+kubectl rollout status -n kestrelynx deployment/kestrelynx
+```
 
 Merge the examples below into the existing `config.yml` you are editing.
 Do not add duplicate `remediation` sections to the same file.
 
 In the provided Compose deployment, plans, PR processing records, and rebuild request records are stored in the state volume.
-If you change `remediation.storage_dir`, choose a location that survives container recreation (see [Basic settings](configuration.md#remediation-basics)).
+If you change `remediation.storage_dir`, choose a location that survives container recreation (see [Basic settings](configuration-remediation.md#remediation-basics)).
 
 ### Preparing GitHub access {#prepare-github-access}
 
@@ -121,7 +132,7 @@ Owners not listed in `tokens` use the default `remediation.github.token`.
 You can omit the default token if you list every owner in `tokens`.
 
 When PR creation is disabled and neither a per-owner token nor a default token is available, public repositories are read anonymously.
-See [GitHub access](configuration.md#remediation-github) for configuration details.
+See [GitHub access](configuration-remediation.md#remediation-github) for configuration details.
 
 ### Mapping the source {#map-source}
 
@@ -157,7 +168,7 @@ For a Maven multi-module project, specify the directory of the root `pom.xml` wh
 If `pom.xml` is at the repository root, specify `.`.
 
 Check [Gradle dependency files](remediation-dependency-formats.md#gradle-inputs) for locking configuration and required files.
-See [Source mappings](configuration.md#remediation-mappings) for constraints on multiple mappings and [Basic settings](configuration.md#remediation-basics) for the enablement keys.
+See [Source mappings](configuration-remediation.md#remediation-mappings) for constraints on multiple mappings and [Basic settings](configuration-remediation.md#remediation-basics) for the enablement keys.
 
 ### Configuring private image authentication {#configure-registry-auth}
 
@@ -191,7 +202,7 @@ If authentication is required, edit `config.yml` in the following order.
     ```
 
 See [Image registry authentication](configuration.md#registries) for configuration requirements and [Credential destinations](outbound-communication.md#credential-destinations) for destination restrictions.
-To configure and apply authentication inside a Kubernetes cluster, follow [Authenticate to private registries inside the cluster](getting-started.md#kubernetes-private-registry).
+To configure and apply authentication inside a Kubernetes cluster, follow [Authenticate to private registries inside the cluster](getting-started-kubernetes.md#kubernetes-private-registry).
 
 ## Enabling remediation pull requests {#enable-pull-requests}
 
@@ -214,7 +225,9 @@ When running on multiple hosts, assign PR creation for the same file in the same
 This applies to Compose files, Kubernetes manifests, Kustomize, Helm values, Dockerfiles, and dependency files.
 
 PR deduplication operates per host.
-On other hosts, omit the relevant mappings or enable plans only with `remediation.pull_requests.enabled: false`.
+
+On other hosts, either omit the relevant mappings or enable remediation plans only.
+For plans only, set `remediation.pull_requests.enabled: false` and omit `rebuild_workflow` from the mappings.
 
 Creating a PR may trigger workflows in the target repository that run on `pull_request`.
 When editing the PR body, preserve the identifying marker in its HTML comment, which is used to reconcile and recover records.

@@ -47,7 +47,7 @@ description: "KestreLynxの修正計画と修正PRを利用できるDockerとKub
 読み取るファイルと範囲は、[対応する入力形式](#supported-inputs)から各マネージャーの節を参照してください。
 
 Kubernetesのイメージタグは、同じ`workload`を指定する対応付け全体で、`manifest`・`kustomize`・`helm_values`のうち1種類だけで管理します。
-各値の書き方は[ソースの対応付け](configuration.md#remediation-mappings)を参照してください。
+各値の書き方は[ソースの対応付け](configuration-remediation.md#remediation-mappings)を参照してください。
 
 Kubernetesで計画に出る内容、PRで更新できるファイル、作業用Podの要否を示します。
 

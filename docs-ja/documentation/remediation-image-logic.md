@@ -89,7 +89,7 @@ description: "配布イメージの固定タグについて、KestreLynxが更�
 | `8.19.1`・`8.19.3`を読み、`9.0.0`に進んだ | `8.19.`で始まるタグを読み切ったため、`8.19.3`を候補にする |
 | `8.19.3`を読んだ後、続きのページを上限で取得できなかった | まだ同じ系列のタグがある可能性があるため、最新パッチを決めない |
 
-取得量や時間の設定は[処理の上限](configuration.md#remediation-limits)を参照してください。
+取得量や時間の設定は[処理の上限](configuration-remediation.md#remediation-limits)を参照してください。
 
 ### ローカルビルドの除外 {#local-builds}
 
@@ -329,7 +329,7 @@ flowchart TD
 新しい系列の確認は、PR処理に必要な時間とレジストリ要求を残して止まります。
 計画を作り、言語パッケージの更新を終えた後、計画を保存する前に実行します。
 
-[処理の上限](configuration.md#remediation-limits)は通常の処理と共有します。
+[処理の上限](configuration-remediation.md#remediation-limits)は通常の処理と共有します。
 各上限の使い方と、PR処理のために残す分を次に示します。
 
 | 上限 | 新しい系列の確認での扱い |

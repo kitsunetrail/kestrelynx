@@ -204,7 +204,7 @@ The following comparison distinguishes waiting conditions for tools, normal upda
 
 | What must wait | Process applying the check | Waiting condition |
 | --- | --- | --- |
-| npm, pnpm, and uv themselves | KestreLynx tool retrieval and reuse | `remediation.worker.tool_versions.min_release_age` in [Work containers](configuration.md#remediation-worker), default `72h` |
+| npm, pnpm, and uv themselves | KestreLynx tool retrieval and reuse | `remediation.worker.tool_versions.min_release_age` in [Work containers](configuration-remediation.md#remediation-worker), default `72h` |
 | Dependency packages in normal npm, uv, and pip updates | Each manager | KestreLynx does not specify an additional waiting period |
 | Dependency packages in normal pnpm updates | pnpm | Follow the release-age restrictions built into the selected pnpm version |
 | Package versions newly introduced by re-resolution | KestreLynx re-resolution validation | Wait 72 hours after publication ([Release waiting periods and retries](remediation-reresolution-logic.md#dependent-reresolution-waits)) |
@@ -221,7 +221,7 @@ KestreLynx checks cached npm, pnpm, and uv tools’ contents and usage condition
 - Do not execute cached contents as they are if they cannot be verified
 - Defer if removing unused cache entries does not free enough space
 
-For capacity settings, see [Work containers](configuration.md#remediation-worker); for stored contents, see [Stored files](remediation-pr-logic.md#stored-records).
+For capacity settings, see [Work containers](configuration-remediation.md#remediation-worker); for stored contents, see [Stored files](remediation-pr-logic.md#stored-records).
 
 ## Updates and validation {#node-python-update-checks}
 

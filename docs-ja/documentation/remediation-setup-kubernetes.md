@@ -14,7 +14,7 @@ Kubernetesで動かしているKestreLynxで、修正計画を確認してから
 
 修正計画で調べる対象を設定します。
 
-1. [クラスタ内で実行](getting-started.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml`に、次の最小設定を統合する
+1. [クラスタ内で実行](getting-started-kubernetes.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml`に、次の最小設定を統合する
 
     配布イメージの候補だけを調べる場合は、次の設定だけで始められます。
 
@@ -51,7 +51,7 @@ kubectl logs -n kestrelynx deployment/kestrelynx | grep "running workload"
 対象コンテナの`workload=`の値（`<kind>/<namespace>/<name>/<container>`）を、そのまま`remediation.mappings[].workload`に写してください。
 `deployment/example/web/app`は、種類が`deployment`、名前空間が`example`、ワークロード名が`web`、コンテナ名が`app`を表します。
 
-キーの制約は[Kubernetesの対応付け](configuration.md#remediation-mappings-kubernetes)、有効化の設定は[基本設定](configuration.md#remediation-basics)を参照してください。
+キーの制約は[Kubernetesの対応付け](configuration-remediation.md#remediation-mappings-kubernetes)、有効化の設定は[基本設定](configuration-remediation.md#remediation-basics)を参照してください。
 
 修正計画では追加で`deployments`・`statefulsets`・`daemonsets`・`cronjobs`をLISTしますが、配布の読み取り専用ClusterRoleに権限の追加は不要です。
 
@@ -198,7 +198,7 @@ Kustomizeの`images`で管理するタグの更新先と、タグの変更で影
     KestreLynxはKustomizeを展開しないため、利用者が確認してください。
     `affects`を省略できるのは、影響を受けるコンテナが`workload`の1つだけだと確認した場合です。
 
-設定の制約は[Kubernetesの対応付け](configuration.md#remediation-mappings-kubernetes)、書式は[Kustomizeの書式](remediation-source-formats.md#kustomize-formats)、PRの作成条件は[KustomizeのPR](remediation-kubernetes-logic.md#kustomize-prs)を参照してください。
+設定の制約は[Kubernetesの対応付け](configuration-remediation.md#remediation-mappings-kubernetes)、書式は[Kustomizeの書式](remediation-source-formats.md#kustomize-formats)、PRの作成条件は[KustomizeのPR](remediation-kubernetes-logic.md#kustomize-prs)を参照してください。
 
 ### HelmのvaluesのPR設定 {#helm-values-pull-requests}
 
@@ -265,13 +265,13 @@ Helmのvaluesで管理するタグの更新先と、タグの変更で影響を�
     - Argo CDの`parameters`・`valuesObject`・`valuesFrom`
     - CIの`--set`やほかのvaluesファイル
 
-設定の制約は[Kubernetesの対応付け](configuration.md#remediation-mappings-kubernetes)、書式は[Helmのvaluesの書式](remediation-source-formats.md#helm-values-formats)、PRの作成条件は[HelmのvaluesのPR](remediation-kubernetes-logic.md#helm-values-prs)を参照してください。
+設定の制約は[Kubernetesの対応付け](configuration-remediation.md#remediation-mappings-kubernetes)、書式は[Helmのvaluesの書式](remediation-source-formats.md#helm-values-formats)、PRの作成条件は[HelmのvaluesのPR](remediation-kubernetes-logic.md#helm-values-prs)を参照してください。
 
 ### PR作成の有効化と反映 {#kubernetes-enable-pr-creation}
 
 設定した更新先へのPR作成を有効にし、KestreLynxに反映します。
 先に[PR作成の前提と注意](remediation-setup.md#enable-pr-creation)で、tokenの権限と共通の注意を確認してください。
-保存先は、[基本設定の`remediation.storage_dir`](configuration.md#remediation-basics)を確認してください。
+保存先は、[基本設定の`remediation.storage_dir`](configuration-remediation.md#remediation-basics)を確認してください。
 
 1. 既存の対応付け、GitHub token、認証情報、保存先を保持し、`config.yml`に次の設定を統合する
 

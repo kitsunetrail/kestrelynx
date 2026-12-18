@@ -19,71 +19,74 @@
 
 ## 主な機能
 
+### スキャンと通知
+
+稼働中のコンテナが使うイメージを特定し、次の方法で脆弱性を検出します。
+
+- digestなどでスキャン対象を固定して稼働中のイメージと実体が一致することを確かめ、同一と確認できたイメージのスキャン結果を共有する
+- [Trivy](https://github.com/aquasecurity/trivy)のイメージスキャンで識別できるOSパッケージと言語パッケージの脆弱性を検出する（既定ではHIGH／CRITICAL）
+- Trivyが報告しない公式`node`・`python`・`eclipse-temurin`イメージのランタイム本体を、Node.js・Python・Java（Temurin）の各プロジェクトのセキュリティ情報と照合して所見に加える
+
+検出した所見には優先度を付け、パッケージごとにまとめて通知します。
+
+- 深刻度・CISA KEV・EPSSに基づき、今すぐ対応／要監視／低優先度の3区分に分類する
+- DockerまたはKubernetesに任意で追加できる[Sensor（稼働時の使用状況・実験的）](docs-ja/documentation/runtime-usage.md)で、使用中のパッケージの所見に印を付け、優先度を変えずに同じ区分内で先に表示する
+- パッケージごとに修正版の有無・バージョン・アップグレード時の注意度を表示し、修正版がない脆弱性も通知する
+- 次の2種類をCVEの優先度とは別に通知の最上部で強調する
+    - サポートが終了したベースOS（EOL base）
+    - ベンダーがこのリリースではサポート対象外と報告したCVEを持つパッケージ（EOL package）
+
+前回のスキャンからの変化と、対象の環境やコンテナを通知で確認できます。
+
+- 新規検出・CVE追加・修正版公開・優先度昇格・解消を差分として通知する
+- Slackの見出しに任意の環境名を表示する
+- 汎用Webhookにコンテナ名・Composeプロジェクト／サービス・Kubernetes Workloadの情報を付加する
+
 ### 修正
 
 稼働中のイメージで検出した所見に対して、次の機能を利用できます。
 
-- **更新候補の比較**：更新前後を同じ条件で再スキャンし、解消する所見・残る所見・新たに入る所見を比較
-- **イメージタグと依存ファイルの更新PR**：対応付けたGitHubリポジトリで次のイメージタグ・依存ファイルを更新し、版指定を新しい設定ファイルや別の管理方法へ移さずに修正PRを作成
-    - Composeファイルの配布イメージのタグ
-    - Kubernetesのプレーンなマニフェストのイメージタグ、Kustomizeの`images[].newTag`、Helmのvaluesのイメージタグ
-    - Dockerfileのベースイメージのタグ
-    - npm・pnpm・pip・uv・Go・Maven(`pom.xml`)・Gradle(`gradle.lockfile`)・Rust(`Cargo.lock`)・Ruby(`Gemfile.lock`)・PHP(`composer.lock`)の依存ファイル
-- **依存元からの再解決**：npm・pnpm・uvでは、対応する条件の下で依存元のパッケージも更新して依存関係を再解決
+- **更新候補の比較**
+    - 配布イメージとDockerfileのベースイメージは現在と更新先のイメージを、言語パッケージは更新前後の依存ファイルを同じ条件で再スキャンする
+    - 解消する所見・残る所見・新たに入る所見を比較する
+- **イメージタグと依存ファイルの更新PR**
+    - 対応付けたGitHubリポジトリで、版指定を新しい設定ファイルや別の管理方法へ移さずに、既存のファイルを更新する修正PRを作成する
+    - npm・pnpm・uvでは、対応する条件の下で依存元のパッケージも更新して依存関係を再解決する
 - [**再ビルドの起動**](docs-ja/documentation/remediation-setup-rebuild.md)
-    - 再ビルドだけで所見が消える見込みがある場合に、指定したGitHub Actionsのworkflowを起動
-    - 次の周期以降に、実行の結果と稼働中のイメージでの所見の解消を確認
-- **マージ・デプロイ後の解消確認**：次のスキャンで更新前からの履歴を引き継ぎ、稼働イメージで検出されなくなった所見と現在の未解決を通知
+    - 現在のベースイメージの再取得やDockerfileのOSパッケージの全件更新により、ソースを変更せずに所見が消える見込みがある場合に、対応付けで指定したGitHub Actionsのworkflow全体を起動する
+    - 次の周期以降に、実行の結果と稼働中のイメージでの所見の解消を確認する
+- **マージ・デプロイ後の解消確認**
+    - 次のスキャンで更新前からの履歴を引き継ぎ、稼働中のイメージで検出されなくなった所見と現在の未解決の所見を通知する
+- [**パッケージの削除PR**](docs-ja/documentation/remediation-removal.md#removal-overview)
+    - 脆弱性のあるapkパッケージのうち、Sensorが観測期間中に使用を確認しなかったものをイメージから削除する命令をDockerfileに追加するPRを作成する
 
-### スキャンと通知
+イメージタグと依存ファイルの更新PRでは、次の部分を更新できます。
 
-- **イメージスキャン**：[Trivy](https://github.com/aquasecurity/trivy)のイメージスキャンで識別できるOSパッケージと言語パッケージのHIGH／CRITICALの検出（既定）
-- **Node.js・Python・Java（Temurin）本体の照合**：Trivyが報告しない公式`node`・`python`・`eclipse-temurin`イメージのランタイム本体を、各プロジェクトのセキュリティ情報と照合して所見に追加
-- **重複スキャンの抑制**：同一と確認できたイメージの結果共有
-- **優先順位付け**：深刻度・CISA KEV・EPSSに基づく今すぐ対応／要監視／低優先度の分類
-- **稼働時の使用状況（実験的）**：DockerまたはKubernetesに追加できる任意のSensorで使用中のパッケージの所見に印を付け、優先度を変えずに同じ区分内で先に表示（[稼働時の使用状況](docs-ja/documentation/runtime-usage.md)）
-- **パッケージ単位の集約**：修正版の有無・バージョン・アップグレード時の注意度
-- **未修正の脆弱性**：修正版がない項目も通知対象
-- **ベースOS・パッケージのEOL**：サポート終了したベースOS（EOL base）と、ベンダーがこのリリースではサポート対象外と報告したCVEを持つパッケージ（EOL package）を、CVEの優先度とは別に最上部で強調して通知
-- **差分通知**：新規検出・CVE追加・修正版公開・優先度昇格・解消
-- **環境の識別**：Slack見出しへの任意の環境名の表示
-- **対象コンテナの識別**：汎用Webhookへのコンテナ名・Composeプロジェクト／サービス・Kubernetes Workload情報の付加
-- **稼働イメージの検証**：digestなどによるスキャン対象の固定と実体の一致確認
+- Composeファイルの配布イメージのタグ
+- Kubernetesのプレーンなマニフェストのイメージタグ、[Kustomizeの`images[].newTag`](docs-ja/documentation/remediation-setup-kubernetes.md#kustomize-pull-requests)、[Helmのvaluesのイメージタグ](docs-ja/documentation/remediation-setup-kubernetes.md#helm-values-pull-requests)
+- Dockerfileのベースイメージのタグ
+- npm・pnpm・pip・uv・Go・Maven（`pom.xml`）・Gradle（`gradle.lockfile`）・Rust（`Cargo.lock`）・Ruby（`Gemfile.lock`）・PHP（`composer.lock`）の依存ファイル
 
 ## 修正計画と修正PR（実験的）
 
 修正計画で更新候補を確認し、必要に応じて修正PRと再ビルドの起動を有効にできます。
+修正計画・修正PR・再ビルドの起動は既定ではすべて無効です。
 
-- 更新前後のスキャン結果を同じ条件で比較する
-    - 配布イメージとDockerfileのベースイメージは、現在と更新先のイメージを再スキャン
-    - 言語パッケージは更新前後の依存ファイルを再スキャン
-    - 解消する所見・残る所見・新たに入る所見を比較
-- すでに使っているファイルの次の部分を更新する修正PRをGitHubに作る
-    - Composeファイルの配布イメージのタグ
-    - Kubernetesのプレーンなマニフェストのイメージタグ、[Kustomizeの`images[].newTag`](docs-ja/documentation/remediation-setup-kubernetes.md#kustomize-pull-requests)、[Helmのvaluesのイメージタグ](docs-ja/documentation/remediation-setup-kubernetes.md#helm-values-pull-requests)
-    - Dockerfileのベースイメージのタグ
-    - npm・pnpm・pip・uv・Go・Maven(`pom.xml`)・Gradle(`gradle.lockfile`)・Rust(`Cargo.lock`)・Ruby(`Gemfile.lock`)・PHP(`composer.lock`)の依存ファイル
-    - npm・pnpm・uvでは、対応する条件の下で依存元のパッケージも更新して再解決
-    - Kubernetesでnpm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPを更新するには、[作業用Podの設定](docs-ja/documentation/remediation-setup-work-pods.md#kubernetes-language-updates)が必要
-- ソースを変更せずに所見が消える見込みがある場合に、[再ビルドを起動する](docs-ja/documentation/remediation-setup-rebuild.md)
-    - 現在のベースイメージの再取得やDockerfileのOSパッケージの全件更新で所見が消える見込みのイメージが対象
-    - 対応付けで指定したGitHub Actionsのworkflow全体を起動
-    - 次の周期以降に、実行の結果と稼働中のイメージでの所見の解消を確認
-- マージ・デプロイ後の次のスキャンで解消を確かめる
-    - 利用者が変更内容を確認し、マージ前のCI、マージ、再ビルド、デプロイを実施
-    - KestreLynxが更新前からの履歴を引き継ぎ、所見の解消を通知
+修正計画だけを有効にした場合、GitHubには書き込みません。
+再ビルドの起動を有効にすると、修正PRが無効でも指定したGitHub Actionsのworkflowを起動します。
 
 候補やPRがあることは、稼働イメージが修正済みであることを意味しません。
-マージ前に比較した範囲を確認し、CIを実行してください。
+マージ前に変更内容とスキャンで比較した範囲を確認し、CIを実行してください。
 
 KestreLynx自身はビルドもデプロイも行いません。
-ビルド・配布・デプロイのどこまでをworkflowで行うかを決め、残る作業は利用者が行ってください。
+ビルド・配布・デプロイのどこまでをworkflowで行うかを決め、マージや再ビルド、デプロイのうち残る作業は利用者が行ってください。
 
 ソースホストと言語パッケージの取得元には次の制約があります。
 
-- 言語パッケージの取得元は公開npm・公開PyPI・公開Go module proxy・Maven Central・crates.io・RubyGems・Packagistのみ
-- 非公開の言語パッケージのレジストリは対象外
 - ソースホストはGitHubのみ
+- 言語パッケージの取得元は公開npm・公開PyPI・公開Go module proxy・Maven Central・crates.io・RubyGems・Packagistに限り、非公開の言語パッケージのレジストリは対象外
+
+Kubernetesでnpm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPを更新するには、[作業用Podの設定](docs-ja/documentation/remediation-setup-work-pods.md#kubernetes-language-updates)が必要です。
 
 以下は古いイメージと依存を意図的に固定した[デモ用リポジトリ](https://github.com/kitsunetrail/kestrelynx-demo)での実際の出力（英語UI）で、[作成されたPR](https://github.com/kitsunetrail/kestrelynx-demo/pulls)も公開しています。
 
@@ -99,32 +102,44 @@ PR #1をマージして稼働中の`proxy`コンテナをnginx 1.27.5に入れ�
 
 ![nginxのイメージ更新と、libabsl20220623・libavif15・libfreetype6・liblzma5の所見の解消を示すSlackのスキャン通知](docs/assets/screenshots/slack-resolved.png)
 
-| 知りたいこと | 詳細ページ |
-| --- | --- |
-| 目的に合うページを探す | [ページの案内](docs-ja/documentation/remediation.md#contents) |
-| 修正計画と修正PRを有効にする | [有効化の手順](docs-ja/documentation/remediation-setup.md) |
-| GitHub Actionsで再ビルドを起動する | [再ビルドの起動の有効化](docs-ja/documentation/remediation-setup-rebuild.md) |
-| 再ビルドの起動対象と所見の確認方法を調べる | [再ビルドの起動と稼働中のイメージの確認](docs-ja/documentation/remediation-rebuild-logic.md) |
-| 候補やPRが出ない原因を切り分ける | [候補やPRが出ない場合](docs-ja/documentation/remediation-troubleshooting.md) |
-| SlackやPRの内容を読む | [通知の読み方](docs-ja/documentation/remediation-results.md)・[PRの内容](docs-ja/documentation/remediation-pr-results.md) |
-| 候補の選定とPRの処理を確認する | [処理の流れ](docs-ja/documentation/remediation-logic.md) |
-| 対応する入力と理由コードを調べる | [対応範囲](docs-ja/documentation/remediation-reference.md)・[結果の値と理由コード](docs-ja/documentation/remediation-reason-codes.md) |
-| 設定値と必要な権限を調べる | [設定リファレンス](docs-ja/documentation/configuration.md) |
-| 通知条件、Webhook仕様、外向きの通信を確認する | [KestreLynxの仕組み](docs-ja/documentation/how-it-works.md) |
+修正計画と修正PRの設定や処理の詳細は、[ページの案内](docs-ja/documentation/remediation.md#contents)を参照してください。
 
 ## 対応環境
+
+KestreLynxの配置単位とスキャン範囲は環境ごとに次のとおりです。
 
 | 対象 | 動作と範囲 |
 | --- | --- |
 | Docker | ホストごとに1インスタンス、全Composeプロジェクト・単独コンテナの稼働イメージ |
 | Kubernetes | クラスタ内配置、スキャンは読み取り専用、全namespaceまたは指定namespace、言語パッケージ更新時は作業用namespaceに限定した追加権限 |
 
-- **Kubernetesの所属取得**：Deployment・StatefulSet・DaemonSet・Job・CronJob（管理元不明は`unknown`）
-- **スキャン対象**：取得時点で稼働中のコンテナ、Kubernetesのnative sidecar
-- **対象外**：通常のinit container・ephemeral container
-- **Kubernetesの検証済み構成**：Ubuntu／linux/amd64、単一ノードK3s 1.36＋containerd 2.3
-- **Kubernetesの未検証構成**：複数ノード・混在アーキテクチャ・arm64・EKS／GKE／AKS・CRI-O
-- **詳細**：[検証記録と制約](docs-ja/development/kubernetes-support.md)
+スキャン対象は、コンテナの一覧を取得した時点で稼働中のコンテナです。
+Kubernetesのnative sidecarも対象に含み、通常のinit containerとephemeral containerは対象外です。
+
+### Kubernetes
+
+クラスタ内でのスキャンには、次の構成と接続環境が必要です。
+
+- **スキャン対象の自動判別**
+    - Pod内でKestreLynxを起動した時点で`/var/run/docker.sock`がなければ、設定不要で自動的にクラスタをスキャンする
+    - スキャンにはDockerソケットもノードごとのエージェントも不要
+    - コンテナの管理元としてDeployment・StatefulSet・DaemonSet・Job・CronJobを識別し、管理元が不明な場合は`unknown`とする
+- **レジストリへの接続**
+    - Trivyがイメージを取得するため、スキャナPodから対象レジストリへのアクセスが必要
+    - [非公開レジストリの認証情報](docs-ja/documentation/getting-started-kubernetes.md#kubernetes-private-registry)は`config.yml`の`registries`に設定する
+    - アプリケーション側の`imagePullSecrets`から認証情報を自動で引き継がない
+    - ノード上にしか存在しないイメージ・削除済みdigest・K3sの`registries.yaml`によるミラー／書き換え・エアギャップ環境は対応範囲外
+- **履歴の保存**
+    - 履歴はPVCに保存し、複数のインスタンスから同じstateファイルに同時に書き込むことはできない
+    - 同梱のDeploymentは1レプリカ・`Recreate`方式
+
+Kubernetesでの検証状況は次のとおりです。
+
+- Ubuntu／linux/amd64の単一ノードK3s 1.36＋containerd 2.3で動作を確認済み
+- 単一ノードK3sと`ghcr.io`の非公開イメージでスキャンを確認済み
+- 複数ノード・混在アーキテクチャ・arm64・EKS／GKE／AKS・CRI-Oは未検証
+
+詳細は[検証記録と制約](docs-ja/development/kubernetes-support.md)を参照してください。
 
 ## 通知の例
 
@@ -162,13 +177,18 @@ CVE: CVE-2024-37890 (EPSS 0.1%)
 
 長い通知は複数のメッセージに分け、続きには区分とイメージの見出しを繰り返します。各メッセージには、通知のプレビューと画面読み上げ用の短い要約も付けます。
 
-- **変更あり**：変化した項目と未解決件数（KEV追加などによる優先度昇格も対象）
-- **未解決項目あり・変更なし**：短い概要
-- **問題なし・変更なし**：既定では通知なし（`notify.notify_on_clean`で変更可能）
-- **週次レポート**：全体レポート（既定：月曜日、曜日変更・無効化も可能）
-- **参考リンク**：アドバイザリ・KEVのベンダーガイダンス
+`diff`モードでは、スキャン結果と前回からの変化に応じて通知内容が変わります。
+
+- 変更がある場合は、KEV追加などによる優先度昇格も含め、変化した項目と未解決件数を通知する
+- 未解決の項目があり、変更がない場合は短い概要を通知する
+- 問題も変更もない場合は既定では通知しない（`notify.notify_on_clean`で変更可能）
+- 週次レポートでは全体の結果を通知する（既定は月曜日で、曜日の変更・無効化も可能）
+
+参考情報として、アドバイザリやKEVのベンダーガイダンスへのリンクも掲載します。
 
 ### 通知先の選択
+
+通知先ごとの通知内容と必要な設定は次のとおりです。
 
 | 通知先 | 内容 | 必要な設定 |
 | --- | --- | --- |
@@ -177,17 +197,25 @@ CVE: CVE-2024-37890 (EPSS 0.1%)
 | 汎用Webhook | 現在のスキャン結果と、diffモードでの差分を構造化JSONとしてPOST | `notify.generic_webhook_url` |
 | メール | TLS必須のSMTPでプレーンテキストの概要を送信 | `notify.email`（`host`・`port`・`tls`・`from`・`to`） |
 
-- **Slack Botの詳細**：今すぐ対応／要監視の根拠・参照情報・未解決期間、低優先度の件数
-- **詳細レポートの更新**：変更時・週次レポートの日
-- **変更のない日のSlack Bot通知**：直近の詳細レポートへのリンク
-- **Slack Botの必要条件**：`chat:write`スコープ、通知先チャンネルへの招待
-- **メールのTLS**：`starttls`または`tls`のみ。暗号化なしのSMTPは拒否
-- **併用可能**：Slack Incoming WebhookまたはSlack Botと、汎用Webhookおよび／またはメール
-- **併用不可**：Slack Incoming WebhookとSlack Bot
+Slack Botを使う場合は、次の設定と詳細レポートの更新条件を確認してください。
 
-## クイックスタート：Docker
+- `chat:write`スコープを付与し、通知先チャンネルにBotを招待する
+- 詳細レポートには今すぐ対応／要監視の根拠・参照情報・未解決期間と、低優先度の件数を掲載する
+- 未解決の所見があり、前回からの変更がある場合、週次レポートの日、または前回の詳細レポートへの有効なリンクがない場合に詳細レポートを更新する
+- 詳細レポートを更新しない回は、前回の詳細レポートへの有効なリンクがあれば通知に付ける
 
-Dockerが動作するホストが必要です。配布イメージにはTrivyを同梱しています。
+メールのTLS設定は`starttls`または`tls`のみで、暗号化なしのSMTPは拒否します。
+
+Slack Incoming WebhookとSlack Botはどちらか一方を選んでください。
+選択したSlackの通知先と、汎用Webhook・メールの一方または両方を併用できます。
+
+## クイックスタート
+
+KestreLynxを動かす環境を選び、[必要なもの](docs-ja/documentation/getting-started.md#requirements)を確認してください。配布イメージにはTrivyを同梱しています。
+
+### Docker
+
+Dockerが動作するホストで、次の手順に従ってKestreLynxを起動します。
 
 1. 作業用のディレクトリを作成して移動する
 
@@ -196,7 +224,9 @@ Dockerが動作するホストが必要です。配布イメージにはTrivyを
     cd kestrelynx
     ```
 
-2. 同じディレクトリに`config.yml`を作成し、Slackに通知する場合は次の2行を保存して、URLを通知先のWebhook URLに置き換える
+2. 作業用のディレクトリに`config.yml`を作成し、通知先を設定する
+
+    Slackに通知する場合は、次の例のURLを通知先のWebhook URLに置き換えてください。
 
     ```yaml
     notify:
@@ -218,33 +248,13 @@ Dockerが動作するホストが必要です。配布イメージにはTrivyを
     docker logs -f kestrelynx
     ```
 
-- **実行タイミング**：`schedule.daily_at`を省略すると、起動時に1回スキャンし、以後は前回のスキャン終了から24時間後に実行
-- **タイムゾーン**：`config.yml`の`schedule.timezone`で指定（省略時はコンテナのタイムゾーンで、既定はUTC）
-- **永続化先**：`kestrelynx-state`ボリューム
-- **保存内容**：差分通知の履歴・初回検出日・脅威情報キャッシュ
-- **再作成・更新時**：既存ボリュームの引き継ぎ
-- **配置単位**：ホストごとに1インスタンス（コンテナ・Composeプロジェクトごとの配置は不要）
+修正計画・修正PR・再ビルド・Sensor・パッケージの削除PRの設定も、[Dockerでのセットアップ](docs-ja/documentation/getting-started-docker.md)で順に案内しています。
 
-### 修正計画の有効化
+### Docker Compose
 
-修正計画、修正PR、再ビルドの起動は既定で無効です。
-修正計画を確認した後、修正PRと再ビルドの起動は別々に選べます。
+Docker Composeを使う場合は、次の手順で`docker-compose.yml`と`config.yml`を用意してKestreLynxを起動します。
 
-1. [修正計画を有効にする](docs-ja/documentation/remediation-setup.md#enable-fix-plans)
-2. 通知で対象のワークロードとソース、更新候補を確認する
-3. 必要な機能を有効にする
-
-    - GitHubに修正PRを作る場合は[修正PRの有効化](docs-ja/documentation/remediation-setup.md#enable-pull-requests)に進む
-    - GitHub Actionsで再ビルドを起動する場合は[再ビルドの起動の有効化](docs-ja/documentation/remediation-setup-rebuild.md)に進む
-
-修正計画だけならGitHubへの書き込みは行いません。
-再ビルドの起動を有効にすると、修正PRが無効でも指定したworkflowを起動し、次の周期以降に実行の結果と稼働中のイメージでの所見の解消を確かめます。
-
-動作報告は[Discussions](https://github.com/kitsunetrail/kestrelynx/discussions/categories/trying-kestrelynx)で受け付けています。
-
-### Docker Composeでの実行
-
-1. 作業用のディレクトリを作成して移動し、`docker-compose.yml`を取得する
+1. 作業用のディレクトリを作成して移動し、[docker-compose.yml](docker-compose.yml)を取得する
 
     ```sh
     mkdir -p kestrelynx
@@ -252,7 +262,9 @@ Dockerが動作するホストが必要です。配布イメージにはTrivyを
     curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
     ```
 
-2. 同じディレクトリに`config.yml`を作成し、Slackに通知する場合は次の2行を保存して、URLを通知先のWebhook URLに置き換える
+2. 作業用のディレクトリに`config.yml`を作成し、通知先を設定する
+
+    Slackに通知する場合は、次の例のURLを通知先のWebhook URLに置き換えてください。
 
     ```yaml
     notify:
@@ -268,25 +280,22 @@ Dockerが動作するホストが必要です。配布イメージにはTrivyを
     docker compose logs -f
     ```
 
-- **使用ファイル**：作業用ディレクトリに取得した[docker-compose.yml](docker-compose.yml)と`config.yml`
+修正計画・修正PR・再ビルド・Sensor・パッケージの削除PRの設定も、[Docker Composeでのセットアップ](docs-ja/documentation/getting-started-compose.md)で順に案内しています。
 
-### Dockerソケットへのアクセス
+### Kubernetes
 
-- **対象取得**：`GET /containers/json`による稼働中コンテナの一覧取得
-- **使用状況**：`runtime.enabled: true`では本体が`GET /containers/{id}/json`を使い、Sensorのコンテナを作成・起動・削除し、そのコンテナから証拠ファイルを取得する
-- **イメージ読み取り**：TrivyからDocker APIへのアクセス
-- **コンテナ操作**：修正PR有効時に、言語パッケージ更新用の所有する作業用コンテナを作成・起動・削除し、監視対象のアプリケーションコンテナは変更しない
-- **作業用コンテナの制限**：非root、全capabilityの削除、no-new-privileges、資源と時間の上限
-- **作業用コンテナの書き込み先**：配布作業用イメージでは容量制限付きtmpfsに限定し、上書きイメージにも同じ所有者・権限の制約が必要で、イメージ内の全ファイルの権限は実行時には検査しない
-- **作業用コンテナの認証情報**：GitHub token・本体の設定・Docker socketを渡さず、出力はKestreLynxが検査
-- **`:ro`の制約**：Docker APIの操作権限は制限対象外で、PRのためにソケットを`:rw`へ変更する必要もない
-- **マウント先**：信頼できるイメージのみ
+クラスタ内でKestreLynxを起動するには、次の手順で設定をSecretに登録し、マニフェストを適用します。
 
-## Kubernetesでの実行
+1. 作業用のディレクトリを作成して移動する
 
-1. 作業用のディレクトリに`config.yml`を作成し、通知先を設定する
+    ```sh
+    mkdir -p kestrelynx
+    cd kestrelynx
+    ```
 
-    Slackに通知する場合の最小設定です。URLは通知先のWebhook URLに置き換えてください。
+2. 作業用のディレクトリに`config.yml`を作成し、通知先を設定する
+
+    Slackに通知する場合は、次の例のURLを通知先のWebhook URLに置き換えてください。
 
     ```yaml
     notify:
@@ -295,12 +304,11 @@ Dockerが動作するホストが必要です。配布イメージにはTrivyを
 
     通知先を設定しない場合は、空の`config.yml`を作成してください。
 
-    必要に応じて、`config.yml`に`kubernetes.namespaces`と`environment.name`も設定してください。
+    必要に応じて、[クラスタ内での設定手順](docs-ja/documentation/getting-started-kubernetes.md#kubernetes-steps)に従い、`kubernetes.namespaces`にスキャン対象の名前空間を、`environment.name`に環境名を指定してください。
 
-2. 名前空間を作成し、`config.yml`からSecret `kestrelynx-config`を作成してマニフェストを適用する
+3. KestreLynxを起動し、ログで起動とスキャン結果を確認する
 
-    PVCを変更する場合は、[クラスタ内で実行](docs-ja/documentation/getting-started.md#kubernetes-steps)に従って[deploy/kubernetes.yaml](deploy/kubernetes.yaml)を取得し、編集したファイルを次のコマンドのURLの代わりに指定してください。
-    タイムゾーンは`config.yml`の`schedule.timezone`で指定します。設定例は[実行時刻とタイムゾーン](docs-ja/documentation/getting-started.md#schedule)を参照してください。
+    クラスタに既定のStorageClassがない場合や容量を変える場合は、[クラスタ内での起動手順](docs-ja/documentation/getting-started-kubernetes.md#kubernetes-steps)に従って[deploy/kubernetes.yaml](deploy/kubernetes.yaml)のPVCを編集し、次の`kubectl apply`のURLの代わりに編集したファイルを指定する
 
     ```sh
     kubectl create namespace kestrelynx
@@ -313,37 +321,38 @@ Dockerが動作するホストが必要です。配布イメージにはTrivyを
     kubectl logs -n kestrelynx deployment/kestrelynx -f
     ```
 
-- **有効化**：Pod内でKestreLynxを起動した時点で`/var/run/docker.sock`がなければ、設定不要で自動的にクラスタをスキャンする
-- **不要な構成要素**：Dockerソケット・ノードごとのエージェント
-- **接続要件**：スキャナPodから対象レジストリへのアクセス（Trivyによるイメージ取得）
-- **非公開レジストリの認証**：`config.yml`の`registries`に設定（[設定手順](docs-ja/documentation/getting-started.md#kubernetes-private-registry)、単一ノードK3sと`ghcr.io`の非公開イメージでスキャン確認済み）
-- **認証情報の引き継ぎ**：アプリ側の`imagePullSecrets`からの自動引き継ぎなし
-- **対応範囲外**：ノード上にしか存在しないイメージ・削除済みdigest・K3sの`registries.yaml`によるミラー／書き換え・エアギャップ環境
-- **履歴の保存先**：PVC（同じstateファイルへの複数インスタンスからの同時書き込み不可）
-- **同梱Deploymentの構成**：1レプリカ・`Recreate`方式
+修正計画・修正PR・再ビルド・Sensor・パッケージの削除PRの設定も、[Kubernetesでのセットアップ](docs-ja/documentation/getting-started-kubernetes.md)で順に案内しています。
+[クラスタの外から接続する方法](docs-ja/documentation/getting-started-kubernetes.md#kubernetes-outside)もあります。
 
-## 主な設定
+全設定の例は[config.example.yml](config.example.yml)、各項目の既定値と制約は[設定リファレンス](docs-ja/documentation/configuration.md)を参照してください。
 
-全設定の例は[config.example.yml](config.example.yml)、通知やスケジュールの詳細は[設定リファレンス](docs-ja/documentation/configuration.md)を参照してください。
+動作報告は[Discussions](https://github.com/kitsunetrail/kestrelynx/discussions/categories/trying-kestrelynx)で受け付けています。
 
-| 設定 | 内容 |
-| --- | --- |
-| `schedule.daily_at` | 毎日の実行時刻（設定例：`09:00`、省略・空文字列：24時間間隔） |
-| `schedule.run_on_start` | 起動直後のスキャン（既定：`true`） |
-| `scan.severity` | 対象の深刻度（既定：`[HIGH, CRITICAL]`） |
-| `notify.language` | Slackおよびメール通知とPR本文の言語：`en`（既定）または`ja`、それ以外は設定エラーで、汎用Webhookは英語のまま |
-| `notify.mode` | `diff`：差分通知（既定）、`full`：毎回全体レポート |
-| `notify.full_report_day` | diffモードの週次レポートの曜日（既定：`monday`、無効化：`never`） |
-| `notify.notify_on_clean` | 問題・変更のない場合の通知（既定：`false`） |
-| `environment.name` | 通知元を見分ける任意の環境名（例：`prod-vps`） |
-| `state.path` | 履歴ファイル（既定：`/var/lib/kestrelynx/state.json`） |
-| `triage.enabled` | `true`：KEV／EPSSによる優先順位付け（既定）、`false`：深刻度に基づく通知 |
-| `triage.act_now_epss` / `triage.watch_epss` | EPSSの判定しきい値（既定：`0.10`／`0.01`） |
+## Dockerソケットへのアクセス
 
-- **環境名の文字種**：小文字英数字・ハイフン、先頭と末尾は英数字
-- **環境名の長さ**：1〜63文字、未設定も可
-- **複数環境への配置**：インスタンスごとに異なる環境名・履歴保存先
-- **再構築・移行時の履歴継続**：環境名とstateの引き継ぎ
+DockerとDocker Composeで実行する場合、KestreLynxとTrivyは次の操作にDocker APIを使います。
+
+- **スキャン**
+    - KestreLynxが`GET /containers/json`で稼働中のコンテナの一覧を取得する
+    - TrivyがDocker APIを使ってイメージを読み取る
+- **稼働時の使用状況**
+    - `runtime.enabled: true`の場合、KestreLynx本体が`GET /containers/{id}/json`を使う
+    - 本体がSensorのコンテナを作成・起動・削除し、そのコンテナから証拠ファイルを取得する
+- **修正PR**
+    - 修正PRを有効にすると、KestreLynxが自身の所有する言語パッケージ更新用の作業用コンテナを作成・起動・削除する
+    - 監視対象のアプリケーションコンテナは変更しない
+
+言語パッケージの更新に使う作業用コンテナには、次の制限があります。
+
+- 非rootで実行し、すべてのcapabilityを削除して`no-new-privileges`を設定し、資源と実行時間に上限を設ける
+- 配布する作業用イメージでは、書き込み先を容量制限付きのtmpfsに限定する
+- 作業用イメージを上書きする場合も同じ所有者・権限の制約が必要で、イメージ内の全ファイルの権限は実行時には検査しない
+- GitHub token・KestreLynx本体の設定・Dockerソケットを作業用コンテナに渡さず、出力はKestreLynxが検査する
+
+Dockerソケットを`:ro`でマウントしても、Docker APIの操作権限は制限されません。
+修正PRを作るためにマウントを`:rw`へ変更する必要もありません。
+
+Dockerソケットは信頼できるイメージにのみマウントしてください。
 
 ## 開発
 

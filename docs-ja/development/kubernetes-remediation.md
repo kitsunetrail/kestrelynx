@@ -225,7 +225,7 @@ uv の依存元からの再解決は、候補に含まれる certifi の公開�
 | --- | --- |
 | 起きたこと | 削除中の作業用 Pod を同時実行数の上限に数え、次の作業が待たされていた |
 | 対応 | 削除中の Pod を数えないように修正した |
-| 確認結果 | [`max_concurrent_pods`](../documentation/configuration.md#remediation-worker-kubernetes) が1でも、削除中の Pod による言語パッケージの項目の待機は起きなかった |
+| 確認結果 | [`max_concurrent_pods`](../documentation/configuration-remediation.md#remediation-worker-kubernetes) が1でも、削除中の Pod による言語パッケージの項目の待機は起きなかった |
 
 #### 新しい Pod への通信制限の適用時間
 

@@ -52,7 +52,7 @@ For Docker, follow these steps on the host running KestreLynx.
         enabled: true
     ```
 
-2. Follow [Update the configuration](getting-started.md#update-config) to restart KestreLynx using the command for your setup.
+2. Restart KestreLynx using the command for your setup.
 
     If you started KestreLynx with `docker run`, run the following command.
 

@@ -47,7 +47,7 @@ KestreLynx fetches it at startup and at the start of each cycle, without changin
 The publication destination is `ghcr.io/kitsunetrail/kestrelynx-runtimes`.
 Publish the table when the weekly table update PR is merged.
 
-Settings are described in [Work containers](../documentation/configuration.md#remediation-worker), and destinations in [Runtime table downloads](../documentation/outbound-communication.md#runtime-table-download).
+Settings are described in [Work containers](../documentation/configuration-remediation.md#remediation-worker), and destinations in [Runtime table downloads](../documentation/outbound-communication.md#runtime-table-download).
 
 ### Conditions for replacing the table with a fetched table
 

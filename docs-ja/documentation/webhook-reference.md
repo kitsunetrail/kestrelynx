@@ -34,7 +34,7 @@ Slackと併用できますが、DiscordやTeams専用のメッセージ形式に
 
 | 内容 | ページ |
 | --- | --- |
-| 送信先 | [設定](configuration.md) |
+| 送信先 | [通知先](configuration-notifications.md#notify-destinations) |
 | 送信のタイミング | [通知の送信条件](notification-conditions.md#notification-conditions) |
 | `diff`のフィールド | [Webhookの差分のフィールド](webhook-diff-reference.md) |
 | トップレベルの`runtime`と`findings[].runtime`のフィールド | [Webhookの稼働時のフィールド](webhook-runtime-reference.md) |

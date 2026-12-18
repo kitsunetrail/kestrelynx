@@ -371,7 +371,7 @@ Inspect the actual data in the program that receives the webhook, and use the fo
 `plan.json` contains planning-time information, `prs.json` contains PR processing records, and `rebuilds.json` contains records of rebuild requests and follow-up checks.
 They are stored under `remediation.storage_dir`, which defaults to `/var/lib/kestrelynx/remediation`.
 
-Check the [Basic settings](configuration.md#remediation-basics) in the configuration used by KestreLynx to identify the actual directory.
+Check the [Basic settings](configuration-remediation.md#remediation-basics) in the configuration used by KestreLynx to identify the actual directory.
 Read `plan.json` and `prs.json` in that directory with the following recording sequence in mind.
 
 1. After planning and dependency updates, save the pre-PR-processing information in `plan.json`

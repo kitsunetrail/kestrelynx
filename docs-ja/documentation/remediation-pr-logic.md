@@ -168,7 +168,7 @@ PR数の上限を空けるためだけに、古いPRを閉じることはあり�
 
 最新の修正計画のPR処理結果は通知で、継続して管理する記録は`prs.json`で確認できます。
 
-保存先の設定は[基本設定](configuration.md#remediation-basics)を参照してください。
+保存先の設定は[基本設定](configuration-remediation.md#remediation-basics)を参照してください。
 
 ### 記録の保存順序 {#record-order}
 
@@ -251,4 +251,4 @@ PRの種類をサポートしていない版のKestreLynxでは、その種類�
 たとえば、未配信のイベントだけで1,000件に達すると、削除できるイベントがないため新しい操作を開始できません。
 
 停止の報告は[書き込み停止のフィールド](webhook-remediation-pr-reference.md#remediation-problem-fields)、理由コードは[PR処理の理由](remediation-update-reason-codes.md#pr-reasons)と[保存処理の理由](remediation-update-reason-codes.md#storage-reasons)を参照してください。
-上限の設定は[処理の上限](configuration.md#remediation-limits)、確認と対処は[記録を照合できない場合の確認](remediation-troubleshooting.md#check-record-failure)を参照してください。
+上限の設定は[処理の上限](configuration-remediation.md#remediation-limits)、確認と対処は[記録を照合できない場合の確認](remediation-troubleshooting.md#check-record-failure)を参照してください。

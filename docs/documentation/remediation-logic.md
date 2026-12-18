@@ -87,7 +87,7 @@ The following limits apply when only plans are enabled.
 - No package managers are run and no work containers are created
 - Nothing is written to GitHub, while plans and delivery records are saved locally
 
-See [Basic settings](configuration.md#remediation-basics) for enablement and [Interpreting update results](remediation-update-results.md#interpreting-updates) for reading the results.
+See [Basic settings](configuration-remediation.md#remediation-basics) for enablement and [Interpreting update results](remediation-update-results.md#interpreting-updates) for reading the results.
 
 ### Checked scope {#checked-scope}
 
@@ -160,7 +160,7 @@ Mappings and matching package names and versions do not prove that an image was 
 PRs for workload keys of the form `container/<name>` (PRs targeting containers started with `docker run`) include a note that the link to the target source is based on configuration and has not been verified by KestreLynx.
 If the note cannot be retained within the PR body length limit, no PR is created.
 
-See [Source mappings](configuration.md#remediation-mappings) for the configuration specification.
+See [Source mappings](configuration-remediation.md#remediation-mappings) for the configuration specification.
 
 ## Comparison and acceptance conditions {#comparison-and-adoption}
 

@@ -371,7 +371,7 @@ Webhookを利用していない場合も、実際に提案された変更はPR�
 `plan.json`は計画時点の情報、`prs.json`はPR処理の記録、`rebuilds.json`は再ビルドの起動とその後の確認の記録です。
 保存場所は`remediation.storage_dir`の下で、既定値は`/var/lib/kestrelynx/remediation`です。
 
-実際の保存先は、KestreLynxが使用する設定の[基本設定](configuration.md#remediation-basics)を確認してください。
+実際の保存先は、KestreLynxが使用する設定の[基本設定](configuration-remediation.md#remediation-basics)を確認してください。
 そのディレクトリの`plan.json`・`prs.json`を、次の記録時点に注意して確認します。
 
 1. 計画を作り、依存更新を処理した後、PR処理前の情報を`plan.json`に保存する

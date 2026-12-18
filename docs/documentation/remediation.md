@@ -135,7 +135,7 @@ Use the following pages to look up supported features, file constraints, result 
 
 Related configuration and specifications are on the following pages.
 
-- [Configuration: Remediation plans and pull requests](configuration.md#remediation)
+- [Configuration: Remediation plans and pull requests](configuration-remediation.md)
 - [How KestreLynx works: Scan notification conditions](notification-conditions.md#notification-conditions)
 - [How KestreLynx works: Common remediation plan fields](webhook-remediation-reference.md#remediation-fields)
 - [How KestreLynx works: Communication destinations](outbound-communication.md#outbound-communication)

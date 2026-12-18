@@ -34,7 +34,7 @@ See the following pages for configuration, notification conditions, and field de
 
 | Contents | Page |
 | --- | --- |
-| Destinations | [Configuration](configuration.md) |
+| Destinations | [Notification destinations](configuration-notifications.md#notify-destinations) |
 | Delivery timing | [Notification conditions](notification-conditions.md#notification-conditions) |
 | Fields in `diff` | [Webhook diff fields](webhook-diff-reference.md) |
 | Fields in the top-level `runtime` and `findings[].runtime` | [Webhook runtime fields](webhook-runtime-reference.md) |

@@ -35,13 +35,13 @@ The table lists communication conditions based on enabled features and work need
 | [Image layers for Java runtime checks](#java-runtime-download) | Java runtime checks and [`scan.java_runtime.read_images`](configuration.md#scan) are enabled (both enabled by default) and layers need to be fetched | Image repository name and digests to the registry, or image ID to Docker Engine |
 | [CVE record downloads](#cve-record-download) | Only when [`scan.cve_record_severity.enabled`](configuration.md#scan) is enabled (default: enabled) and Trivy reports CVEs with `UNKNOWN` severity during a scan | CVE IDs with UNKNOWN severity |
 | [Trivy downloads](#trivy-downloads) | [Every time a scan runs](configuration.md#schedule) | Names, tags, and digests of requested images |
-| [GitHub communication](#github-communication) | Reads require [remediation planning](configuration.md#remediation-basics), and writes require remediation PRs or [CI rebuilds](configuration.md#remediation-rebuild-workflow) (each disabled by default) | Repository and source identifiers, PR contents, workflow filename, branch, inputs, and run ID |
-| [Image candidate downloads](#candidate-registry-communication) | [Remediation planning](configuration.md#remediation-basics) is enabled (default: disabled) | Image names, tags, and digests |
-| [Runtime table downloads](#runtime-table-download) | At startup and at the start of each scan cycle when [remediation planning](configuration.md#remediation-basics) (disabled by default) and [table fetching](configuration.md#remediation-worker) (enabled by default) are enabled | None |
-| [Work image downloads](#worker-image-downloads) | Dependency updates run with [both remediation planning and PRs](configuration.md#remediation-basics) enabled (each disabled by default) | Work image names and digests |
-| [Tool downloads](#tool-downloads) | Dependency updates run with [both remediation planning and PRs](configuration.md#remediation-basics) enabled (each disabled by default) | Tool names and versions |
-| [Dependency downloads](#dependency-downloads) | Dependency updates run with [both remediation planning and PRs](configuration.md#remediation-basics) enabled (each disabled by default) | Package names and versions |
-| [Notification delivery](#notification-delivery) | [Destinations are configured](configuration.md#notify-destinations) and delivery conditions are met (no default destinations) | Vulnerability findings, remediation plans, PR information, and rebuild start and follow-up results |
+| [GitHub communication](#github-communication) | Reads require [remediation planning](configuration-remediation.md#remediation-basics), and writes require remediation PRs or [CI rebuilds](configuration-remediation.md#remediation-rebuild-workflow) (each disabled by default) | Repository and source identifiers, PR contents, workflow filename, branch, inputs, and run ID |
+| [Image candidate downloads](#candidate-registry-communication) | [Remediation planning](configuration-remediation.md#remediation-basics) is enabled (default: disabled) | Image names, tags, and digests |
+| [Runtime table downloads](#runtime-table-download) | At startup and at the start of each scan cycle when [remediation planning](configuration-remediation.md#remediation-basics) (disabled by default) and [table fetching](configuration-remediation.md#remediation-worker) (enabled by default) are enabled | None |
+| [Work image downloads](#worker-image-downloads) | Dependency updates run with [both remediation planning and PRs](configuration-remediation.md#remediation-basics) enabled (each disabled by default) | Work image names and digests |
+| [Tool downloads](#tool-downloads) | Dependency updates run with [both remediation planning and PRs](configuration-remediation.md#remediation-basics) enabled (each disabled by default) | Tool names and versions |
+| [Dependency downloads](#dependency-downloads) | Dependency updates run with [both remediation planning and PRs](configuration-remediation.md#remediation-basics) enabled (each disabled by default) | Package names and versions |
+| [Notification delivery](#notification-delivery) | [Destinations are configured](configuration-notifications.md#notify-destinations) and delivery conditions are met (no default destinations) | Vulnerability findings, remediation plans, PR information, and rebuild start and follow-up results |
 | [Checking for new releases](#release-check-download) | At the start of a scan when [`release_check.enabled`](configuration.md#release-check) is enabled (default: enabled) and the KestreLynx image you are running has a recorded version number | None |
 
 ### KEV downloads {#kev-download}
@@ -172,7 +172,7 @@ See [Scan comparison conditions](remediation-logic.md#comparison-conditions) for
 ### GitHub communication {#github-communication}
 
 A remediation plan proposes updates to resolve vulnerabilities.
-[Source mappings](configuration.md#remediation-mappings) associate running containers with GitHub repositories and files.
+[Source mappings](configuration-remediation.md#remediation-mappings) associate running containers with GitHub repositories and files.
 
 KestreLynx specifies repository names, branches, file paths, and similar identifiers in the following reads and writes to `api.github.com`.
 
@@ -186,7 +186,7 @@ KestreLynx specifies repository names, branches, file paths, and similar identif
 | Write | Repository name, workflow filename, `base_branch`, a request to return run information, and the value of `no_cache` if needed | KestreLynx requests a rebuild |
 | Read | Run status and result retrieved by run ID | KestreLynx obtained the run ID at startup and checks the run result in the next cycle or a later cycle |
 
-Enabling [CI rebuilds](configuration.md#remediation-rebuild-workflow) causes writes to GitHub even when remediation PRs are disabled.
+Enabling [CI rebuilds](configuration-remediation.md#remediation-rebuild-workflow) causes writes to GitHub even when remediation PRs are disabled.
 A rebuild request sends the string `"true"` as a workflow input only when `no_cache` is specified.
 
 A rebuild request does not send the targeted findings, package names, image names, or workload names as inputs.
@@ -234,7 +234,7 @@ Fetch requests contain only the repository name, tag, and digest, with no inform
 Credentials are not sent to the default source, even if `registries` contains credentials for `ghcr.io`.
 When a different repository is specified, KestreLynx uses the [`registries` credentials](configuration.md#registries) for that host.
 
-See [Work container configuration](configuration.md#remediation-worker) to enable or disable fetching or change the source, and [Updating the runtime table](remediation-worker-logic.md#runtime-table-updates) for handling after fetching and on failure.
+See [Work container configuration](configuration-remediation.md#remediation-worker) to enable or disable fetching or change the source, and [Updating the runtime table](remediation-worker-logic.md#runtime-table-updates) for handling after fetching and on failure.
 
 ### Work image downloads {#worker-image-downloads}
 
@@ -250,8 +250,8 @@ Requests include work image names and digests.
 
 See [Pinning official images](remediation-worker-logic.md#worker-images) for pinning and handling unavailable images.
 
-The official-image mirror is set through [`remediation.worker.registry`](configuration.md#remediation-worker), and container runtime mirror settings also affect actual destinations.
-The input container image is set through [`remediation.worker.kubernetes.receiver_image`](configuration.md#remediation-worker-kubernetes), or taken from KestreLynx's own Pod when unset.
+The official-image mirror is set through [`remediation.worker.registry`](configuration-remediation.md#remediation-worker), and container runtime mirror settings also affect actual destinations.
+The input container image is set through [`remediation.worker.kubernetes.receiver_image`](configuration-remediation.md#remediation-worker-kubernetes), or taken from KestreLynx's own Pod when unset.
 
 ### Tool downloads {#tool-downloads}
 
@@ -375,7 +375,7 @@ Re-resolution notifications include the re-resolution outcomes.
 See [Webhook rebuild fields](webhook-remediation-rebuild-reference.md) for details of the information sent about rebuilds.
 
 Configure notification destinations according to the information you can share.
-See [Notification destinations](configuration.md#notify-destinations) for settings, [Notification conditions](notification-conditions.md#notification-conditions) for delivery rules, and [Webhook field reference](webhook-reference.md#generic-webhook) for JSON contents.
+See [Notification destinations](configuration-notifications.md#notify-destinations) for settings, [Notification conditions](notification-conditions.md#notification-conditions) for delivery rules, and [Webhook field reference](webhook-reference.md#generic-webhook) for JSON contents.
 
 ### Checking for new releases {#release-check-download}
 
@@ -398,7 +398,7 @@ This section explains credential destinations and the restrictions applied by ea
 
 ### GitHub tokens {#github-token-destinations}
 
-KestreLynx selects tokens from [GitHub access settings](configuration.md#remediation-github) using the following rules.
+KestreLynx selects tokens from [GitHub access settings](configuration-remediation.md#remediation-github) using the following rules.
 The owner is the `owner` part of the repository name `owner/name`.
 
 - Use the token in `remediation.github.tokens` matching the target repository owner

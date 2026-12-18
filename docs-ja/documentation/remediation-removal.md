@@ -52,7 +52,7 @@ Dockerでは、KestreLynxを実行しているホストで次の手順を行い�
         enabled: true
     ```
 
-2. [設定の変更](getting-started.md#update-config)に従い、起動方法に合わせてKestreLynxを再起動する
+2. 起動方法に合わせてKestreLynxを再起動する
 
     `docker run`で起動した場合は、次のコマンドを実行します。
 

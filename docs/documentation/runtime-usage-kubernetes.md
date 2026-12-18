@@ -96,7 +96,7 @@ Follow these steps to add the Sensor and relay to a cluster where KestreLynx is 
       enabled: true
     ```
 
-    Follow the steps for [running inside a Kubernetes cluster](getting-started.md#kubernetes-update-config) and run the following commands in the same directory to update the Secret and restart the Pod.
+    Run the following commands in the same directory to update the Secret and restart the Pod.
 
     ```bash
     kubectl create secret generic kestrelynx-config \
@@ -104,6 +104,7 @@ Follow these steps to add the Sensor and relay to a cluster where KestreLynx is 
       --from-file=config.yml=config.yml \
       --dry-run=client -o yaml | kubectl apply -f -
     kubectl rollout restart -n kestrelynx deployment/kestrelynx
+    kubectl rollout status -n kestrelynx deployment/kestrelynx
     ```
 
 At the destination configured in `config.yml`, check the next scan notification for [Slack usage labels](slack-runtime-display.md#usage-labels) or [webhook runtime usage](webhook-runtime-reference.md#finding-runtime).

@@ -307,22 +307,22 @@ elif "remediation" in report:
 
 scripts/kubernetes_manifest.sh --check
 
-pages="docs/documentation/getting-started.md docs-ja/documentation/getting-started.md"
+pages="docs/documentation/getting-started-kubernetes.md docs-ja/documentation/getting-started-kubernetes.md"
 # shellcheck disable=SC2086
 check_steps '{#kubernetes-steps}' '{#kubernetes-private-registry}' $pages \
   "$cmd_dir" "$(fenced "$page_config")" "$cmd_namespace" "$cmd_secret" "$cmd_download" "$cmd_apply_file" "$cmd_apply
 $cmd_rollout
 $cmd_logs"
 # shellcheck disable=SC2086
-check_steps '{#kubernetes-update-config}' '{#remediation}' $pages \
+check_steps '{#kubernetes-private-registry}' '{#kubernetes-outside}' $pages \
   "$cmd_secret_update
 $cmd_restart"
 # shellcheck disable=SC2086
-check_steps '{#kubernetes-outside}' '{#update-config}' $pages \
+check_steps '{#kubernetes-outside}' '{#kubernetes-fix-plans}' $pages \
   "$cmd_dir" "$cmd_namespace
 $cmd_out_account" "$cmd_out_token" "$cmd_out_files" "$(fenced "$out_config")" "$cmd_out_server" "$cmd_out_run"
 # shellcheck disable=SC2086
-check_docs $pages "$(fenced "$page_schedule")"
+check_docs docs/documentation/getting-started.md docs-ja/documentation/getting-started.md "$(fenced "$page_schedule")"
 check_docs README.md README.ja.md "$cmd_namespace
 $cmd_secret
 $cmd_apply

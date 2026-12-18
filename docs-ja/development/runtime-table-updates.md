@@ -47,7 +47,7 @@ KestreLynx は起動時と各サイクルの開始時に読み込み、サイク
 公開先は `ghcr.io/kitsunetrail/kestrelynx-runtimes` とする。
 週次の一覧の更新の PR をマージしたときに公開する。
 
-設定は[作業用コンテナの設定](../documentation/configuration.md#remediation-worker)、通信先は[実行環境の一覧の取得](../documentation/outbound-communication.md#runtime-table-download)にまとめている。
+設定は[作業用コンテナの設定](../documentation/configuration-remediation.md#remediation-worker)、通信先は[実行環境の一覧の取得](../documentation/outbound-communication.md#runtime-table-download)にまとめている。
 
 ### 読み込んだ一覧に置き換える条件
 

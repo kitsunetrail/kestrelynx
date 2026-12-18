@@ -67,10 +67,10 @@ KEVは、悪用が確認された脆弱性を収録するCISAのKnown Exploited 
 | `pip_target_undecidable` | 稼働イメージのスキャン情報とパッケージの検出パスから、Python版やOS・CPUに合う検証対象環境を決められない | [pipの検証環境](remediation-node-python-logic.md#pip-target-environment) |
 | `pip_target_mismatch` | 各パッケージの検出元から導いた検証環境で、Pythonの版・実装・プラットフォームタグ・ABIが一致しない | [pipの検証環境](remediation-node-python-logic.md#pip-target-environment) |
 | `work_image_not_configured` | 更新用の作業環境が用意されていない | [更新を実行できない場合](remediation-troubleshooting.md#check-update-failure) |
-| `work_namespace_not_configured` | KubernetesでのMaven以外の言語パッケージ更新に必要な作業用namespaceが未設定で、手動対応になる | [Kubernetesの作業用Podの設定](configuration.md#remediation-worker-kubernetes) |
-| `work_runtime_class_unsupported` | 作業用Podに未対応のRuntimeClassが設定されていて、手動対応になる | [Kubernetesの作業用Podの設定](configuration.md#remediation-worker-kubernetes) |
+| `work_namespace_not_configured` | KubernetesでのMaven以外の言語パッケージ更新に必要な作業用namespaceが未設定で、手動対応になる | [Kubernetesの作業用Podの設定](configuration-remediation.md#remediation-worker-kubernetes) |
+| `work_runtime_class_unsupported` | 作業用Podに未対応のRuntimeClassが設定されていて、手動対応になる | [Kubernetesの作業用Podの設定](configuration-remediation.md#remediation-worker-kubernetes) |
 | `work_cluster_too_old` | クラスタが作業用Podのポリシーに必要なKubernetes 1.30より古く、手動対応になる | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
-| `work_pod_limit` | 作業用Pod数またはnamespaceのクォータが上限で、更新を次のサイクルへ保留する | [Kubernetesの作業用Podの設定](configuration.md#remediation-worker-kubernetes) |
+| `work_pod_limit` | 作業用Pod数またはnamespaceのクォータが上限で、更新を次のサイクルへ保留する | [Kubernetesの作業用Podの設定](configuration-remediation.md#remediation-worker-kubernetes) |
 | `work_admission_unverified` | 作業用namespaceのPod作成規則が有効と確認できず、作業用Podを起動しない | [作業用Podの実行](remediation-worker-logic.md#kubernetes-work-pods) |
 | `work_priority_class_missing` | 作業用Podに設定したPriorityClassが存在しない、または必要な設定と一致せず、手動対応になる | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
 | `work_pod_not_started` | 作業用Podが時間内に起動せず、更新を次のサイクルへ保留する | [更新を実行できない場合の確認](remediation-troubleshooting.md#check-update-failure) |

@@ -143,7 +143,7 @@ In `40-networkpolicy.yaml`, align the NetworkPolicy DNS selectors and outbound T
 The supplied example allows outbound TCP 443 to destinations in `cidr: 0.0.0.0/0`, excluding the ranges in `except`.
 Include the cluster's Pod, Service, and node address ranges in the exclusions in `except`.
 
-See [Work containers](configuration.md#remediation-worker) for image source settings and [Work container network](outbound-communication.md#worker-network) for the scope of network restrictions.
+See [Work containers](configuration-remediation.md#remediation-worker) for image source settings and [Work container network](outbound-communication.md#worker-network) for the scope of network restrictions.
 
 ### Applying the manifests {#work-pod-apply}
 
@@ -181,7 +181,7 @@ See [work Pod execution](remediation-worker-logic.md#kubernetes-work-pods) for P
 
 In the KestreLynx configuration, set `remediation.worker.kubernetes.namespace` to the work namespace and map the update targets.
 
-1. Merge the following YAML into the existing `config.yml` in the working directory you created in [Run inside the cluster](getting-started.md#kubernetes-steps)
+1. Merge the following YAML into the existing `config.yml` in the working directory you created in [Run inside the cluster](getting-started-kubernetes.md#kubernetes-steps)
 
     Preserve the existing GitHub token and `remediation.mappings`.
 
@@ -206,6 +206,6 @@ In the KestreLynx configuration, set `remediation.worker.kubernetes.namespace` t
     ```
 
     If you changed the work ServiceAccount or PriorityClass name, align `remediation.worker.kubernetes.service_account` and `remediation.worker.kubernetes.priority_class` in the same `config.yml`.
-    See [Kubernetes work container settings](configuration.md#remediation-worker-kubernetes) for configuration defaults and constraints.
+    See [Kubernetes work container settings](configuration-remediation.md#remediation-worker-kubernetes) for configuration defaults and constraints.
 
 2. Return to [Enable and apply PR creation](remediation-setup-kubernetes.md#kubernetes-enable-pr-creation) on the Kubernetes page to enable PR creation, apply the configuration, and verify startup and processing results

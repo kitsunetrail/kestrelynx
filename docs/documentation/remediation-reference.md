@@ -47,7 +47,7 @@ For the dependency directory, specify the directory containing dependency declar
 For the files and directory scope each manager reads, follow its link in [Supported input formats](#supported-inputs).
 
 Across all mappings with the same `workload`, use only one of `manifest`, `kustomize`, or `helm_values` to manage Kubernetes image tags.
-For the syntax of each value, see [Source mappings](configuration.md#remediation-mappings).
+For the syntax of each value, see [Source mappings](configuration-remediation.md#remediation-mappings).
 
 The table shows Kubernetes plan contents, files a PR can update, and whether a work Pod is required.
 

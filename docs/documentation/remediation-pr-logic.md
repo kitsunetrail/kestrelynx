@@ -168,7 +168,7 @@ For detailed retry and stop conditions, see [Release waiting periods and retries
 
 Check notifications for the latest plan's PR processing results, and `prs.json` for records maintained across cycles.
 
-For the storage location setting, see [Basic settings](configuration.md#remediation-basics).
+For the storage location setting, see [Basic settings](configuration-remediation.md#remediation-basics).
 
 ### Record save order {#record-order}
 
@@ -251,4 +251,4 @@ Cleanup removes only delivered events that are no longer needed for unsettled op
 For example, if undelivered events alone reach 1,000, no events can be removed and no new operation can start.
 
 For stop reports, see [Write-blocking problem fields](webhook-remediation-pr-reference.md#remediation-problem-fields); for reason codes, see [PR processing reasons](remediation-update-reason-codes.md#pr-reasons) and [Storage reasons](remediation-update-reason-codes.md#storage-reasons).
-For limit settings, see [Processing limits](configuration.md#remediation-limits); for checks and actions, see [Checking record reconciliation failures](remediation-troubleshooting.md#check-record-failure).
+For limit settings, see [Processing limits](configuration-remediation.md#remediation-limits); for checks and actions, see [Checking record reconciliation failures](remediation-troubleshooting.md#check-record-failure).

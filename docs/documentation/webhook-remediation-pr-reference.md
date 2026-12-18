@@ -151,7 +151,7 @@ The following fields have additional notes.
     - Match `pull_requests[].target_key` across notifications to associate proposals for the same edit target
 - `update_key`
     - Distinguishes the previous reference and candidate tag and digest for image updates, or adopted versions and dependency file changes for language package updates
-    - For Kubernetes manifest updates, also distinguishes the combination of containers specified by `workload` in [Source mappings](configuration.md#remediation-mappings)
+    - For Kubernetes manifest updates, also distinguishes the combination of containers specified by `workload` in [Source mappings](configuration-remediation.md#remediation-mappings)
     - For Kustomize and Helm values updates, also distinguishes the combination of containers specified by `workload` and `affects` in the configuration
     - Match `pull_requests[].update_key` across notifications to associate proposals for the same update
 - `attempt_key`

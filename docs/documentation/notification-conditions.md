@@ -8,7 +8,7 @@ description: "Compare diff and full modes in KestreLynx, check when notify.notif
 
 Scan notifications are sent according to the notification mode and the findings and changes in the current cycle.
 When a notification is due for a cycle, it is sent to all configured destinations (Slack, generic webhooks, and email).
-See [Notification mode](configuration.md#notify-mode) for notification mode settings.
+See [Notification mode](configuration-notifications.md#notify-mode) for notification mode settings.
 
 ### Delivery in diff mode {#diff-delivery}
 
@@ -52,7 +52,7 @@ Even on the weekly report day, no full report is sent in the following cases:
 - Cycles that do not meet the scan notification conditions (for example, cycles with no findings or changes and `notify.notify_on_clean` set to `false`)
 - Cycles that send only a remediation plan
 
-See [Configuration](configuration.md) for the weekday and disabling options, and [Channel reports](slack-display.md#channel-display) for what the full report includes.
+See [Notification mode](configuration-notifications.md#notify-mode) for the weekday and disabling options, and [Channel reports](slack-display.md#channel-display) for what the full report includes.
 
 ## Slack thread delivery conditions {#slack-thread-delivery}
 
@@ -99,7 +99,7 @@ No reply is posted for a cycle that sends only a remediation plan.
 In `full` mode, unresolved findings are listed directly in the channel messages, without replies or links to previous replies.
 Slack Incoming Webhooks do not support replies.
 
-See [Thread reports](slack-display.md#thread-display) for reply placement and links to previous replies, and [Configuration](configuration.md) for connection settings.
+See [Thread reports](slack-display.md#thread-display) for reply placement and links to previous replies, and [Notification destinations](configuration-notifications.md#notify-destinations) for connection settings.
 
 ## Scan notification redelivery {#scan-redelivery}
 

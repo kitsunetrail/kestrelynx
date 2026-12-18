@@ -40,7 +40,7 @@ The following example extracts `language_summary`.
 
 `language_items[]` contains one item per language for each directory containing dependency files such as `package.json` or `go.mod`.
 
-This directory is specified by `remediation.mappings[].dependencies.directory` in [Source mappings](configuration.md#remediation-mappings).
+This directory is specified by `remediation.mappings[].dependencies.directory` in [Source mappings](configuration-remediation.md#remediation-mappings).
 Findings from multiple workloads mapped to the same directory are grouped into one item per language.
 
 The following excerpt shows the main fields of an item where npm was identified.

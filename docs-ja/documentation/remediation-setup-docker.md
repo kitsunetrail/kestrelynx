@@ -84,9 +84,9 @@ level=INFO msg="running workload" workload=compose/example/web image=nginx:1.27.
             directory: .
     ```
 
-    [Composeの設定](configuration.md#remediation-mappings-compose)で対応付けたサービスの`build`からDockerfileを特定できる場合は、`dockerfile`の対応付けを省略できます。
+    [Composeの設定](configuration-remediation.md#remediation-mappings-compose)で対応付けたサービスの`build`からDockerfileを特定できる場合は、`dockerfile`の対応付けを省略できます。
 
-設定キーと複数の対応付けの制約は[Composeの設定](configuration.md#remediation-mappings-compose)、有効化キーは[基本設定](configuration.md#remediation-basics)を参照してください。
+設定キーと複数の対応付けの制約は[Composeの設定](configuration-remediation.md#remediation-mappings-compose)、有効化キーは[基本設定](configuration-remediation.md#remediation-basics)を参照してください。
 
 ## docker runのコンテナの対応付け {#docker-run-mappings}
 
@@ -114,7 +114,7 @@ GitHub上のDockerfileや依存ファイルを更新する場合は、次の手�
     ```
 
     リポジトリやブランチが異なる場合は、同じ`workload`を指定した別の項目に分けてください。
-    依存ディレクトリの準備は共通の[ソースの対応付け](remediation-setup.md#map-source)、名前と設定の制約は[docker runの設定](configuration.md#remediation-mappings-docker-run)を参照してください。
+    依存ディレクトリの準備は共通の[ソースの対応付け](remediation-setup.md#map-source)、名前と設定の制約は[docker runの設定](configuration-remediation.md#remediation-mappings-docker-run)を参照してください。
 
 同じアプリケーションのコンテナを作り直すときは、`docker run --name`で同じ名前を指定してください。
 KestreLynxは指定したリポジトリからコンテナが作られたことを確かめないため、名前を別のアプリケーションに使い回さないでください。
@@ -149,7 +149,7 @@ KestreLynxは指定したリポジトリからコンテナが作られたこと�
 
 5. 通知が届いたら、対象のワークロード、ソース、更新対象が意図したものか、[表示項目](remediation-results.md#slack-fields)と照らして確認する
 
-起動に失敗した場合は、ログのエラーの文と[修正計画と修正PRの設定](configuration.md#remediation)を確認してください。
+起動に失敗した場合は、ログのエラーの文と[修正計画と修正PRの設定](configuration-remediation.md)を確認してください。
 計画が見つからない場合は、[計画が出ない場合の確認](remediation-troubleshooting.md#check-missing-plan)へ進んでください。
 
 ## 修正PRの有効化 {#docker-enable-pull-requests}

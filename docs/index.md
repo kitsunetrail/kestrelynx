@@ -223,8 +223,8 @@ Setup requires a Docker host with Docker Compose. You can optionally configure a
 If you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes. Remediation planning and PR creation are disabled by default.
 
 [Setup instructions →](documentation/getting-started.md)
-[Run on Kubernetes →](documentation/getting-started.md#run-on-kubernetes)
-[Enable remediation plans →](documentation/remediation-setup.md)
+[Run on Kubernetes →](documentation/getting-started-kubernetes.md)
+[Enable remediation plans →](documentation/getting-started-compose.md#compose-fix-plans)
 { .kl-more-links }
 
 </div>

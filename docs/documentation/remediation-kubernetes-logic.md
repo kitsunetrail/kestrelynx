@@ -95,7 +95,7 @@ Unmapped containers are left unchanged even when they use the same image in the 
 The following example shows the update scope when `app` and `log` in the same Pod template use the same image.
 If only `app` is mapped, only `app` is updated, and `log` is listed as unchanged in the PR body.
 
-See [Source mappings](configuration.md#remediation-mappings) for configuration and [Manifest formats](remediation-source-formats.md#manifest-formats) for file restrictions.
+See [Source mappings](configuration-remediation.md#remediation-mappings) for configuration and [Manifest formats](remediation-source-formats.md#manifest-formats) for file restrictions.
 
 ## Kustomize and Helm values PRs {#kustomize-and-helm-prs}
 
@@ -156,7 +156,7 @@ If `web/prepare` is omitted, it is detected from the Pod definition for `web`.
 If a running-state check fails for a mapping of a file, every PR targeting that file is skipped.
 If the containers being updated fail candidate or omission checks, every PR for the same file is also skipped.
 
-See [Kubernetes mappings](configuration.md#remediation-mappings-kubernetes) for configuration details, and [Configure Kustomize PRs](remediation-setup-kubernetes.md#kustomize-pull-requests) and [Configure Helm values PRs](remediation-setup-kubernetes.md#helm-values-pull-requests) for examples.
+See [Kubernetes mappings](configuration-remediation.md#remediation-mappings-kubernetes) for configuration details, and [Configure Kustomize PRs](remediation-setup-kubernetes.md#kustomize-pull-requests) and [Configure Helm values PRs](remediation-setup-kubernetes.md#helm-values-pull-requests) for examples.
 
 ### Kustomize PRs {#kustomize-prs}
 

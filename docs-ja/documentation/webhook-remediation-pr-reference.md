@@ -151,7 +151,7 @@ PRを識別するときは、`repo`と`number`を組み合わせます。
     - 通知間の`pull_requests[].target_key`と照合して、同じ編集対象の提案を関連付ける
 - `update_key`
     - イメージ更新では更新前の参照と更新先のタグ・digest、言語パッケージ更新では採用した版や依存ファイルの変更内容を区別する
-    - Kubernetesマニフェストの更新では、[ソースの対応付け](configuration.md#remediation-mappings)の`workload`で指定したコンテナの組み合わせも区別する
+    - Kubernetesマニフェストの更新では、[ソースの対応付け](configuration-remediation.md#remediation-mappings)の`workload`で指定したコンテナの組み合わせも区別する
     - Kustomize・Helmのvaluesの更新では、設定の`workload`と`affects`で指定したコンテナの組み合わせも区別する
     - 通知間の`pull_requests[].update_key`と照合して、同じ更新の提案を関連付ける
 - `attempt_key`

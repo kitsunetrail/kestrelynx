@@ -84,9 +84,9 @@ Specify the file to update using the configuration keys selected in the shared [
             directory: .
     ```
 
-    You can omit the `dockerfile` mapping if KestreLynx can identify the Dockerfile from the mapped service's `build` setting, as described in [Compose settings](configuration.md#remediation-mappings-compose).
+    You can omit the `dockerfile` mapping if KestreLynx can identify the Dockerfile from the mapped service's `build` setting, as described in [Compose settings](configuration-remediation.md#remediation-mappings-compose).
 
-See [Compose settings](configuration.md#remediation-mappings-compose) for configuration keys and constraints on multiple mappings, and [basic settings](configuration.md#remediation-basics) for the enablement keys.
+See [Compose settings](configuration-remediation.md#remediation-mappings-compose) for configuration keys and constraints on multiple mappings, and [basic settings](configuration-remediation.md#remediation-basics) for the enablement keys.
 
 ## Mapping docker run containers {#docker-run-mappings}
 
@@ -114,7 +114,7 @@ To update a Dockerfile or dependency files on GitHub, follow these steps.
     ```
 
     If the repositories or branches differ, use separate entries with the same `workload`.
-    See the shared [source mapping instructions](remediation-setup.md#map-source) for preparing dependency directories and [docker run settings](configuration.md#remediation-mappings-docker-run) for name and configuration constraints.
+    See the shared [source mapping instructions](remediation-setup.md#map-source) for preparing dependency directories and [docker run settings](configuration-remediation.md#remediation-mappings-docker-run) for name and configuration constraints.
 
 When recreating a container for the same application, specify the same name with `docker run --name`.
 KestreLynx does not verify that the container was built from the specified repository, so do not reuse its name for another application.
@@ -149,7 +149,7 @@ The following commands use the configuration from the [setup guide](getting-star
 
 5. When a notification arrives, check that the workload, source, and update target are as intended using the [displayed fields](remediation-results.md#slack-fields)
 
-If startup fails, check the error message in the log and the [remediation plan and pull request settings](configuration.md#remediation).
+If startup fails, check the error message in the log and the [remediation plan and pull request settings](configuration-remediation.md).
 If you cannot find a plan, follow [checking for a missing plan](remediation-troubleshooting.md#check-missing-plan).
 
 ## Enabling remediation pull requests {#docker-enable-pull-requests}

@@ -135,7 +135,7 @@ Sensorは[パッケージの削除PR](remediation-removal.md#removal-requirement
 
 関連する設定と仕様は、次のページにあります。
 
-- [設定：修正計画と修正PR](configuration.md#remediation)
+- [設定：修正計画と修正PR](configuration-remediation.md)
 - [仕組み：スキャン通知の送信条件](notification-conditions.md#notification-conditions)
 - [仕組み：修正計画の共通フィールド](webhook-remediation-reference.md#remediation-fields)
 - [仕組み：通信先一覧](outbound-communication.md#outbound-communication)

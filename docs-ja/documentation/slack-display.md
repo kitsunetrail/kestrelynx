@@ -99,7 +99,7 @@ Botのスレッドは、`📊 未解決の所見の全体 — 日時`の見出�
 ## 通知の言語 {#notification-language}
 
 Slackの定型文は、設定した通知言語で表示します。
-言語の設定値と適用範囲は[設定](configuration.md)を参照してください。
+言語の設定値と適用範囲は[通知先](configuration-notifications.md#notify-destinations)を参照してください。
 
 日本語の通知でも、深刻度（`CRITICAL`・`HIGH`など）、脆弱性の説明文は元の英語のまま表示します。
 

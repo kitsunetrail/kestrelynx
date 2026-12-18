@@ -189,7 +189,7 @@ pnpmでサポートするのは、9.x・10.x・11.x・12.10.0以上の12.xです
 直接依存が5パッケージを超える場合は、`dependents_update_limit`で手動対応にします。
 作業時間は再解決の作業開始から計ります。
 
-サイクルの期限が先に来る場合は、[処理の上限](configuration.md#remediation-limits)で定める期限で止めます。
+サイクルの期限が先に来る場合は、[処理の上限](configuration-remediation.md#remediation-limits)で定める期限で止めます。
 処理上限による保留（`deferred`）が続いた場合の停止条件は[公開後の待機と再試行](#dependent-reresolution-waits)で説明します。
 
 ### この仕組みでしないこと {#dependent-reresolution-non-goals}

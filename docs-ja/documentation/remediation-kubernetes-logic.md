@@ -95,7 +95,7 @@ KestreLynxは手動対応（`manual`、Slackでは「要判断」）にします
 同じPodテンプレートの`app`と`log`が同じイメージを使う例で、更新する範囲を示します。
 `app`だけを対応付けた場合は、`app`だけを更新し、`log`は変更なしとしてPR本文に載せます。
 
-設定は[ソースの対応付け](configuration.md#remediation-mappings)、ファイルの制約は[マニフェストの編集制約](remediation-source-formats.md#manifest-formats)を参照してください。
+設定は[ソースの対応付け](configuration-remediation.md#remediation-mappings)、ファイルの制約は[マニフェストの編集制約](remediation-source-formats.md#manifest-formats)を参照してください。
 
 ## KustomizeとHelmのvaluesのPR {#kustomize-and-helm-prs}
 
@@ -156,7 +156,7 @@ KestreLynxは、その確認を前提に、観測した情報から列挙漏れ�
 同じファイルの対応付けで稼働状態の確認に失敗すると、そのファイルを対象とするPRをすべて見送ります。
 更新対象のコンテナが候補や列挙漏れの確認に通らない場合も、同じファイルのPRをすべて見送ります。
 
-設定の詳細は[Kubernetesの対応付け](configuration.md#remediation-mappings-kubernetes)、設定例は[KustomizeのPR設定](remediation-setup-kubernetes.md#kustomize-pull-requests)と[HelmのvaluesのPR設定](remediation-setup-kubernetes.md#helm-values-pull-requests)を参照してください。
+設定の詳細は[Kubernetesの対応付け](configuration-remediation.md#remediation-mappings-kubernetes)、設定例は[KustomizeのPR設定](remediation-setup-kubernetes.md#kustomize-pull-requests)と[HelmのvaluesのPR設定](remediation-setup-kubernetes.md#helm-values-pull-requests)を参照してください。
 
 ### KustomizeのPR {#kustomize-prs}
 

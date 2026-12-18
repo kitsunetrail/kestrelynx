@@ -48,7 +48,7 @@ Kubernetes固有の作成前後の確認は[作業用Podの実行](#kubernetes-w
 イメージを取得できない場合は言語パッケージの更新を保留（`deferred`）にし、後のサイクルへ回します。
 取得に失敗しても、KestreLynx自身のコンテナ内で代わりにパッケージマネージャーを実行しません。
 
-取得先の指定は[作業用コンテナの設定](configuration.md#remediation-worker)を参照してください。
+取得先の指定は[作業用コンテナの設定](configuration-remediation.md#remediation-worker)を参照してください。
 
 ### 実行環境の一覧の更新 {#runtime-table-updates}
 
@@ -105,7 +105,7 @@ Kubernetes固有の作成前後の確認は[作業用Podの実行](#kubernetes-w
 Gradleは、実行するplatformで統合テストを通った版とJDKの組だけを使います。
 一覧に載っているだけの組は使いません。
 
-取得の止め方と取得元の変更は[作業用コンテナの設定](configuration.md#remediation-worker)、通信先と認証情報は[実行環境の一覧の取得](outbound-communication.md#runtime-table-download)を参照してください。
+取得の止め方と取得元の変更は[作業用コンテナの設定](configuration-remediation.md#remediation-worker)、通信先と認証情報は[実行環境の一覧の取得](outbound-communication.md#runtime-table-download)を参照してください。
 
 ### 使わなくなった作業用イメージの削除 {#worker-image-cleanup}
 
@@ -191,7 +191,7 @@ root filesystem（コンテナのルートファイルシステム）とプロ�
 Gradleで実行を許すプラグインは、KestreLynxの[プラグインの許可](remediation-dependency-formats.md#gradle-plugins)で定めます。
 外部プラグインは、プラグインID・版・Gradleの版が許可された組み合わせに一致する必要があります。
 
-個別の実行設定は[Goの実行設定](remediation-go-logic.md#go-worker-settings)と[Gradleの実行設定](remediation-gradle-logic.md#gradle-worker-settings)、処理量の設定は[処理の上限](configuration.md#remediation-limits)を参照してください。
+個別の実行設定は[Goの実行設定](remediation-go-logic.md#go-worker-settings)と[Gradleの実行設定](remediation-gradle-logic.md#gradle-worker-settings)、処理量の設定は[処理の上限](configuration-remediation.md#remediation-limits)を参照してください。
 
 Dockerはbridgeネットワークを使い、通信先をネットワークの許可リストでは制限しません。
 Kubernetesでは利用者がNetworkPolicyを適用し、提供例では受信を拒否して送信をDNSと指定範囲を除くIPv4宛てTCP 443に限定します。
@@ -258,4 +258,4 @@ KestreLynxは次の順に確認と実行を進めます。
 | Pod数や資源の上限に達した | `work_pod_limit` | 保留 |
 
 保留した更新は後のサイクルで再試行し、Pod作成規則も言語パッケージを更新する各サイクルで再確認します。
-手動対応の場合は[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)で必要なリソースを確認し、Pod数などの設定は[Kubernetesの作業用コンテナ設定](configuration.md#remediation-worker-kubernetes)を参照してください。
+手動対応の場合は[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)で必要なリソースを確認し、Pod数などの設定は[Kubernetesの作業用コンテナ設定](configuration-remediation.md#remediation-worker-kubernetes)を参照してください。

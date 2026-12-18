@@ -24,9 +24,10 @@ Docker・Compose・Kubernetesで使うイメージについて、修正計画を
       workflow_dispatch:
     ```
 
-3. `on.workflow_dispatch.inputs`で、各入力の`required: true`を`required: false`に変更する
+3. `on.workflow_dispatch.inputs`で、`required: true`の入力のうち、KestreLynxから起動するときに省略してよいものだけを`required: false`に変更する
 
     KestreLynxは`no_cache`以外の入力を渡しません。
+    省略できない入力がある場合は、その入力を必須のまま残し、再ビルド用に別のworkflowを用意してください。
 
 4. workflowのビルド手順を編集し、同じタグのベースイメージに新しい内容があれば取り直すようにする
 
@@ -108,17 +109,47 @@ Docker・Compose・Kubernetesで使うイメージについて、修正計画を
 6. Composeの`build`からDockerfileを特定できる場合も、`rebuild_workflow`と同じ項目に`dockerfile`があることを確認する
 
     `compose`を設定している場合は、その指定も残せます。
-    ファイル名の制限は[再ビルドを起動するworkflow](configuration.md#remediation-rebuild-workflow)を参照してください。
+    ファイル名の制限は[再ビルドを起動するworkflow](configuration-remediation.md#remediation-rebuild-workflow)を参照してください。
 
 ## 設定を反映して起動を確認する {#verify-rebuilds}
 
 `config.yml`の変更を反映し、対象の所見があるスキャンでworkflowが起動されることを確認します。
 
-1. [設定の変更](getting-started.md#update-config)に従い、起動方法に合わせてKestreLynxを再起動する
+1. 起動方法に合わせて次のコマンドで変更を反映する
+
+    - Dockerでは、次のコマンドを実行する
+
+        ```bash
+        docker restart kestrelynx
+        ```
+
+    - Docker Composeでは、`docker-compose.yml`のあるディレクトリで次のコマンドを実行する
+
+        ```bash
+        docker compose restart
+        ```
+
+    - Kubernetesクラスタ内では、作業用のディレクトリで次のコマンドを実行する
+
+        ```bash
+        kubectl create secret generic kestrelynx-config \
+          --namespace kestrelynx \
+          --from-file=config.yml=config.yml \
+          --dry-run=client -o yaml | kubectl apply -f -
+        kubectl rollout restart -n kestrelynx deployment/kestrelynx
+        kubectl rollout status -n kestrelynx deployment/kestrelynx
+        ```
+
+    - Kubernetesクラスタの外では、Dockerホストで次のコマンドを実行する
+
+        ```bash
+        docker restart kestrelynx
+        ```
+
 2. [Docker](remediation-setup-docker.md#verify-fix-plans)または[Kubernetes](remediation-setup-kubernetes.md#kubernetes-verify-plans)のログ表示のコマンドを実行し、`fix plan enabled`と`fix plan built`を確認する
 3. [再ビルドの起動の対象](remediation-rebuild-logic.md)になる所見があるスキャンの後に、修正計画の通知で`再ビルド: CI の`で始まる行を確認する
 
-    通知先を設定していない場合は、ログの[`rebuild request`と`rebuild problem`](configuration.md#no-notify-destination)を確認してください。
+    通知先を設定していない場合は、ログの[`rebuild request`と`rebuild problem`](configuration-notifications.md#no-notify-destination)を確認してください。
     汎用Webhookでは[再ビルドのフィールド](webhook-remediation-rebuild-reference.md)を確認してください。
 
 表示の読み方と起動の後に行うことは[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照してください。

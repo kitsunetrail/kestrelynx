@@ -35,13 +35,13 @@ EPSSは、脆弱性について今後30日以内に悪用活動が観測され�
 | [Java本体の照合に使うイメージ層の取得](#java-runtime-download) | Java本体の照合と[`scan.java_runtime.read_images`](configuration.md#scan)が有効（既定有効）で、層の取得が必要な場合 | レジストリにはイメージのリポジトリ名とdigest、Docker EngineにはイメージID |
 | [CVEレコードの取得](#cve-record-download) | [`scan.cve_record_severity.enabled`](configuration.md#scan)が有効（既定有効）で、Trivyがスキャンで深刻度`UNKNOWN`のCVEを報告した場合のみ | 深刻度がUNKNOWNのCVE ID |
 | [Trivyの取得通信](#trivy-downloads) | [スキャンを実行するたび](configuration.md#schedule) | 取得するイメージの名前・タグ・digest |
-| [GitHubへの通信](#github-communication) | 読み取りは[修正計画](configuration.md#remediation-basics)が有効、書き込みは修正PRまたは[再ビルドの起動](configuration.md#remediation-rebuild-workflow)が有効（各既定無効） | リポジトリ・ソースの指定、PRの内容、workflowのファイル名・ブランチ・入力・実行の番号 |
-| [イメージ候補の取得](#candidate-registry-communication) | [修正計画](configuration.md#remediation-basics)が有効（既定無効） | イメージ名・タグ・digest |
-| [実行環境の一覧の取得](#runtime-table-download) | [修正計画](configuration.md#remediation-basics)（既定無効）と[一覧の取得](configuration.md#remediation-worker)（既定有効）が有効な場合の起動時と各スキャンサイクルの開始時 | なし |
-| [作業用イメージの取得](#worker-image-downloads) | [修正計画と修正PRの両方](configuration.md#remediation-basics)が有効で依存更新を実行（各既定無効） | 作業用イメージの名前・digest |
-| [ツールの取得](#tool-downloads) | [修正計画と修正PRの両方](configuration.md#remediation-basics)が有効で依存更新を実行（各既定無効） | ツール名・版 |
-| [依存パッケージの取得](#dependency-downloads) | [修正計画と修正PRの両方](configuration.md#remediation-basics)が有効で依存更新を実行（各既定無効） | パッケージ名・版 |
-| [通知先への送信](#notification-delivery) | [通知先を設定](configuration.md#notify-destinations)し、送信条件を満たす（既定の通知先なし） | 脆弱性の所見、修正計画、PRの情報、再ビルドの起動と確認の結果 |
+| [GitHubへの通信](#github-communication) | 読み取りは[修正計画](configuration-remediation.md#remediation-basics)が有効、書き込みは修正PRまたは[再ビルドの起動](configuration-remediation.md#remediation-rebuild-workflow)が有効（各既定無効） | リポジトリ・ソースの指定、PRの内容、workflowのファイル名・ブランチ・入力・実行の番号 |
+| [イメージ候補の取得](#candidate-registry-communication) | [修正計画](configuration-remediation.md#remediation-basics)が有効（既定無効） | イメージ名・タグ・digest |
+| [実行環境の一覧の取得](#runtime-table-download) | [修正計画](configuration-remediation.md#remediation-basics)（既定無効）と[一覧の取得](configuration-remediation.md#remediation-worker)（既定有効）が有効な場合の起動時と各スキャンサイクルの開始時 | なし |
+| [作業用イメージの取得](#worker-image-downloads) | [修正計画と修正PRの両方](configuration-remediation.md#remediation-basics)が有効で依存更新を実行（各既定無効） | 作業用イメージの名前・digest |
+| [ツールの取得](#tool-downloads) | [修正計画と修正PRの両方](configuration-remediation.md#remediation-basics)が有効で依存更新を実行（各既定無効） | ツール名・版 |
+| [依存パッケージの取得](#dependency-downloads) | [修正計画と修正PRの両方](configuration-remediation.md#remediation-basics)が有効で依存更新を実行（各既定無効） | パッケージ名・版 |
+| [通知先への送信](#notification-delivery) | [通知先を設定](configuration-notifications.md#notify-destinations)し、送信条件を満たす（既定の通知先なし） | 脆弱性の所見、修正計画、PRの情報、再ビルドの起動と確認の結果 |
 | [新しいリリースの確認](#release-check-download) | [`release_check.enabled`](configuration.md#release-check)が有効（既定有効）で、使用中のKestreLynxのイメージに版番号が記録されている場合のスキャン開始時 | なし |
 
 ### KEVの取得 {#kev-download}
@@ -172,7 +172,7 @@ Trivyは、通常のスキャンや、修正計画で更新前後を比べるス
 ### GitHubへの通信 {#github-communication}
 
 修正計画は、脆弱性を解消するための更新案です。
-[ソースの対応付け](configuration.md#remediation-mappings)で、稼働中のコンテナとGitHub上のリポジトリ・ファイルの関係を設定します。
+[ソースの対応付け](configuration-remediation.md#remediation-mappings)で、稼働中のコンテナとGitHub上のリポジトリ・ファイルの関係を設定します。
 
 KestreLynxは`api.github.com`へ、リポジトリ名・ブランチ・ファイルパスなどを指定して、次の読み取りや書き込みを行います。
 
@@ -186,7 +186,7 @@ KestreLynxは`api.github.com`へ、リポジトリ名・ブランチ・ファイ
 | 書き込み | リポジトリ名・workflowのファイル名・`base_branch`・実行の情報を返す指定・必要な場合は`no_cache`の値 | 再ビルドの起動を要求する場合 |
 | 読み取り | 実行の番号を指定して取得する実行の状態・結果 | 起動時に実行の番号を取得でき、次の周期以降に実行の結果を確認する場合 |
 
-[再ビルドの起動](configuration.md#remediation-rebuild-workflow)を有効にすると、修正PRが無効でもGitHubへの書き込みが発生します。
+[再ビルドの起動](configuration-remediation.md#remediation-rebuild-workflow)を有効にすると、修正PRが無効でもGitHubへの書き込みが発生します。
 起動の要求には、`no_cache`を指定する場合だけ、workflowの入力として文字列の`"true"`を送ります。
 
 起動の要求には、対象の所見、パッケージ名、イメージ名、ワークロード名を入力として送りません。
@@ -234,7 +234,7 @@ Docker Hubの場合は`registry-1.docker.io`へ接続します。
 既定の取得元には、`registries`に`ghcr.io`の認証情報があっても送りません。
 別のリポジトリを指定した場合は、そのホストの[`registries`の認証情報](configuration.md#registries)を使います。
 
-有効・無効と取得元は[作業用コンテナの設定](configuration.md#remediation-worker)、取得後の扱いと失敗時の動作は[実行環境の一覧の更新](remediation-worker-logic.md#runtime-table-updates)を参照してください。
+有効・無効と取得元は[作業用コンテナの設定](configuration-remediation.md#remediation-worker)、取得後の扱いと失敗時の動作は[実行環境の一覧の更新](remediation-worker-logic.md#runtime-table-updates)を参照してください。
 
 ### 作業用イメージの取得 {#worker-image-downloads}
 
@@ -250,8 +250,8 @@ Docker Hubの場合は`registry-1.docker.io`へ接続します。
 
 イメージの固定と取得不能時の扱いは[公式イメージの固定](remediation-worker-logic.md#worker-images)を参照してください。
 
-公式イメージのミラーは[`remediation.worker.registry`](configuration.md#remediation-worker)で指定し、実際の接続先にはコンテナランタイムのミラー設定も関係します。
-入力用のイメージは[`remediation.worker.kubernetes.receiver_image`](configuration.md#remediation-worker-kubernetes)、未設定ならKestreLynx自身のPodのイメージで決まります。
+公式イメージのミラーは[`remediation.worker.registry`](configuration-remediation.md#remediation-worker)で指定し、実際の接続先にはコンテナランタイムのミラー設定も関係します。
+入力用のイメージは[`remediation.worker.kubernetes.receiver_image`](configuration-remediation.md#remediation-worker-kubernetes)、未設定ならKestreLynx自身のPodのイメージで決まります。
 
 ### ツールの取得 {#tool-downloads}
 
@@ -375,7 +375,7 @@ KestreLynxが`repo.maven.apache.org`へ取り次ぎ、要求の`User-Agent`に`k
 再ビルドについて送る情報の詳細は[Webhookの再ビルドのフィールド](webhook-remediation-rebuild-reference.md)を参照してください。
 
 共有できる範囲に合わせて通知先を設定してください。
-設定は[通知先](configuration.md#notify-destinations)、送信条件は[通知の送信条件](notification-conditions.md#notification-conditions)、JSONは[Webhookのフィールド仕様](webhook-reference.md#generic-webhook)を参照してください。
+設定は[通知先](configuration-notifications.md#notify-destinations)、送信条件は[通知の送信条件](notification-conditions.md#notification-conditions)、JSONは[Webhookのフィールド仕様](webhook-reference.md#generic-webhook)を参照してください。
 
 ### 新しいリリースの確認 {#release-check-download}
 
@@ -398,7 +398,7 @@ KestreLynxが`repo.maven.apache.org`へ取り次ぎ、要求の`User-Agent`に`k
 
 ### GitHub token {#github-token-destinations}
 
-KestreLynxは、[GitHubアクセスの設定](configuration.md#remediation-github)から次の規則でtokenを選びます。
+KestreLynxは、[GitHubアクセスの設定](configuration-remediation.md#remediation-github)から次の規則でtokenを選びます。
 所有者は、リポジトリ名`owner/name`の`owner`を指します。
 
 - 対象リポジトリの所有者に該当する`remediation.github.tokens`のtokenを使う

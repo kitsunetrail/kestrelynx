@@ -19,79 +19,85 @@
 
 ## What it does
 
+### Scanning and notifications
+
+KestreLynx identifies the images used by running containers and detects vulnerabilities in the following ways.
+
+- It pins scan targets to observed identifiers such as digests, verifies that they match the running images, and shares scan results for images confirmed to be identical.
+- It detects vulnerabilities in OS and language packages identified by [Trivy](https://github.com/aquasecurity/trivy) image scanning (HIGH / CRITICAL by default).
+- It checks the Node.js, Python, and Java (Temurin) runtimes in official `node`, `python`, and `eclipse-temurin` images against each project's security advisories and adds findings for vulnerabilities that Trivy does not report.
+
+KestreLynx prioritizes findings and groups them by package in notifications.
+
+- It assigns findings to one of three priority levels based on severity, CISA KEV, and EPSS (act now / watch / low).
+- The optional [Sensor (runtime usage, experimental)](docs/documentation/runtime-usage.md) for Docker or Kubernetes marks findings for packages in use and puts them first within the same priority level without changing their priority.
+- For each package, KestreLynx shows fix availability, fixed versions, and upgrade-risk annotations.
+- It also reports vulnerabilities without available fixes.
+- It highlights the following two types of findings at the top of notifications, separately from CVE priority.
+    - Unsupported base operating systems (EOL base)
+    - Packages with CVEs reported by vendors as out of support for this release (EOL package)
+
+Notifications show what has changed since the previous scan and identify the affected environments and containers.
+
+- KestreLynx reports new findings, added CVEs, newly available fixes, priority escalations, and resolutions.
+- Slack headers can include an optional environment name.
+- The generic webhook includes container names, Compose project and service names, and Kubernetes workload information.
+
 ### Remediation
 
 The following features are available for findings detected in running images.
 
-- **Update candidate comparison**: rescans before and after an update under the same conditions to compare resolved, remaining, and newly introduced findings
-- **Pull requests to update image tags and dependency files**: remediation PRs that update the following image tags and dependency files in mapped GitHub repositories without moving version specifications to new configuration files or a different management method
-    - Published image tags in Compose files
-    - Image tags in plain Kubernetes manifests, Kustomize `images[].newTag`, and image tags in Helm values
-    - Base image tags in Dockerfiles
-    - Dependency files for npm, pnpm, pip, uv, Go, Maven (`pom.xml`), Gradle (`gradle.lockfile`), Rust (`Cargo.lock`), Ruby (`Gemfile.lock`), and PHP (`composer.lock`)
-- **Re-resolution through dependent packages**: updates to dependent packages and dependency re-resolution for npm, pnpm, and uv under the supported conditions
-- [**Enabling CI rebuilds**](docs/documentation/remediation-setup-rebuild.md)
-    - Starts the specified GitHub Actions workflow when findings are expected to disappear with a rebuild alone
-    - Checks the run result and whether findings have disappeared from the running images in the next cycle or a later cycle
-- **Resolution checks after merge and deployment**: history carried forward from before the update into the next scan, with notifications for findings no longer detected in the running image and findings that remain open
+- **Update candidate comparison**
+    - For published images and Dockerfile base images, KestreLynx rescans the current and candidate images under the same conditions.
+    - For language packages, it rescans the dependency files before and after the update under the same conditions.
+    - It compares resolved, remaining, and newly introduced findings.
+- **Pull requests to update image tags and dependency files**
+    - KestreLynx creates remediation pull requests that update existing files in mapped GitHub repositories without moving version specifications to new configuration files or a different management method.
+    - For npm, pnpm, and uv, it also updates dependent packages and re-resolves dependencies under the supported conditions.
+- [**CI rebuilds**](docs/documentation/remediation-setup-rebuild.md)
+    - KestreLynx starts the entire GitHub Actions workflow specified in the mapping when pulling the current base image again or repeating the upgrade of all OS packages in the Dockerfile is expected to resolve findings without source changes.
+    - In the next cycle or a later cycle, it checks the run result and whether the findings have disappeared from the running images.
+- **Resolution checks after merge and deployment**
+    - The next scan carries history forward from before the update and reports findings no longer detected in the running image and findings that remain open.
+- [**Package removal pull requests**](docs/documentation/remediation-removal.md#removal-overview)
+    - KestreLynx opens a PR that adds instructions to the Dockerfile to remove vulnerable apk packages from the image if the Sensor did not observe their use during the observation period.
 
-### Scanning and notifications
+Pull requests to update image tags and dependency files can change the following parts of your files.
 
-- **Image scanning**: HIGH / CRITICAL detection by default for OS and language packages identified by [Trivy](https://github.com/aquasecurity/trivy) image scanning
-- **Node.js, Python, and Java (Temurin) runtime checks**: checks the runtimes in official `node`, `python`, and `eclipse-temurin` images against each project's security advisories and adds findings for vulnerabilities that Trivy does not report
-- **Scan deduplication**: shared results for images confirmed to be identical
-- **Prioritization**: act now / watch / low, based on severity, CISA KEV, and EPSS
-- **Runtime usage (experimental)**: optional Sensor for Docker or Kubernetes marks findings for packages in use and puts them first within the same priority, without changing priority; see [Runtime usage](docs/documentation/runtime-usage.md)
-- **Package grouping**: fix availability, fixed versions, and upgrade-risk annotations
-- **Unpatched vulnerabilities**: inclusion of findings without available fixes
-- **Base-OS and package EOL**: prominent reporting at the top, separately from CVE priority, of unsupported base operating systems (EOL base) and packages with CVEs reported by vendors as out of support for this release (EOL package)
-- **Change tracking**: new findings, added CVEs, newly available fixes, priority escalations, and resolutions
-- **Environment identification**: optional environment name in Slack headers
-- **Container identification**: container names, Compose project/service, and Kubernetes workload information in the generic webhook
-- **Running-image verification**: scan pinning to observed identifiers such as digests, with identity matching
+- Published image tags in Compose files
+- Image tags in plain Kubernetes manifests, [Kustomize `images[].newTag`](docs/documentation/remediation-setup-kubernetes.md#kustomize-pull-requests), and [image tags in Helm values](docs/documentation/remediation-setup-kubernetes.md#helm-values-pull-requests)
+- Base image tags in Dockerfiles
+- Dependency files for npm, pnpm, pip, uv, Go, Maven (`pom.xml`), Gradle (`gradle.lockfile`), Rust (`Cargo.lock`), Ruby (`Gemfile.lock`), and PHP (`composer.lock`)
 
 ## Remediation plans and pull requests (experimental)
 
 You can review update candidates in remediation plans and enable remediation pull requests and CI rebuilds as needed.
+Remediation plans, remediation pull requests, and CI rebuilds are disabled by default.
 
-- Compare scan results before and after an update under the same conditions
-    - Rescan the current and candidate images for published images and Dockerfile bases
-    - Rescan dependency files before and after language-package updates
-    - Compare resolved, remaining, and newly introduced findings
-- Create remediation pull requests on GitHub that update the following parts of files you already use
-    - Published image tags in Compose files
-    - Image tags in plain Kubernetes manifests, [Kustomize `images[].newTag`](docs/documentation/remediation-setup-kubernetes.md#kustomize-pull-requests), and [image tags in Helm values](docs/documentation/remediation-setup-kubernetes.md#helm-values-pull-requests)
-    - Base image tags in Dockerfiles
-    - Dependency files for npm, pnpm, pip, uv, Go, Maven (`pom.xml`), Gradle (`gradle.lockfile`), Rust (`Cargo.lock`), Ruby (`Gemfile.lock`), and PHP (`composer.lock`)
-    - Updates to dependent packages and dependency re-resolution for npm, pnpm, and uv under the supported conditions
-    - npm, pnpm, pip, uv, Go, Gradle, Rust, Ruby, and PHP updates on Kubernetes require [work Pod configuration](docs/documentation/remediation-setup-work-pods.md#kubernetes-language-updates)
-- Start a rebuild when findings are expected to disappear without source changes by [enabling CI rebuilds](docs/documentation/remediation-setup-rebuild.md)
-    - Eligible images are those whose findings are expected to disappear when you pull the current base again or repeat the upgrade of all OS packages in the Dockerfile
-    - KestreLynx starts the entire GitHub Actions workflow specified in the mapping
-    - KestreLynx checks the run result and whether findings have disappeared from the running images in the next cycle or a later cycle
-- Check for resolved findings in the next scan after merge and deployment
-    - You review the changes, run CI before merging, merge, rebuild, and deploy
-    - KestreLynx carries history forward from before the update and reports resolved findings
+If you enable only remediation plans, KestreLynx does not write to GitHub.
+If you enable CI rebuilds, KestreLynx starts the specified GitHub Actions workflow even if remediation pull requests are disabled.
 
 A candidate or pull request does not mean the running image has been fixed.
-Review the comparison scope and run CI before merging.
+Review the changes and the scope of the scan comparison, and run CI before merging.
 
 KestreLynx itself does not build or deploy images.
-Decide which build, distribution, and deployment steps the workflow performs and complete the remaining steps yourself.
+Decide which build, distribution, and deployment steps the workflow performs and complete any remaining merge, rebuild, and deployment steps yourself.
 
 The following restrictions apply to source hosts and language package sources.
 
-- Language packages are retrieved only from the public npm registry, public PyPI, the public Go module proxy, Maven Central, crates.io, RubyGems, and Packagist
-- Private language-package registries are not supported
-- GitHub is the only supported source host
+- GitHub is the only supported source host.
+- Language packages are retrieved only from the public npm registry, public PyPI, the public Go module proxy, Maven Central, crates.io, RubyGems, and Packagist.
+- Private language-package registries are not supported.
 
-These screenshots show actual output from the [demo repository](https://github.com/kitsunetrail/kestrelynx-demo), which intentionally pins older images and dependencies, with the [generated PRs available on GitHub](https://github.com/kitsunetrail/kestrelynx-demo/pulls).
+npm, pnpm, pip, uv, Go, Gradle, Rust, Ruby, and PHP updates on Kubernetes require [work Pod configuration](docs/documentation/remediation-setup-work-pods.md#kubernetes-language-updates).
+
+These screenshots show actual output in English from the [demo repository](https://github.com/kitsunetrail/kestrelynx-demo), which intentionally pins older images and dependencies, with the [generated PRs available on GitHub](https://github.com/kitsunetrail/kestrelynx-demo/pulls).
 
 The Slack fix plan lists three created PRs and a Dockerfile base image update candidate marked “Needs a decision” because the candidate introduces new findings.
 
 ![Slack fix plan showing Compose, pip, and npm update PRs and a Dockerfile base image update candidate requiring a decision](docs/assets/screenshots/slack-fix-plan.png)
 
-[PR #1](https://github.com/kitsunetrail/kestrelynx-demo/pull/1) proposes updating nginx from 1.27.0 to 1.27.5 and records the candidate scan comparison: 17 targeted findings resolved, 86 remaining.
+[PR #1](https://github.com/kitsunetrail/kestrelynx-demo/pull/1) proposes updating nginx from 1.27.0 to 1.27.5. The candidate scan comparison shows that 17 targeted findings would be resolved and 86 would remain.
 
 ![GitHub PR body with What, Change, and Verification sections, including 94 other findings remaining and no introduced findings](docs/assets/screenshots/pr-compose-body.png)
 
@@ -99,36 +105,49 @@ After PR #1 was merged and the running `proxy` container was replaced with nginx
 
 ![Slack scan notification showing the nginx image update and resolutions for libabsl20220623, libavif15, libfreetype6, and liblzma5](docs/assets/screenshots/slack-resolved.png)
 
-| Topic | Detailed page |
-| --- | --- |
-| Find the page for your task | [Page guide](docs/documentation/remediation.md#contents) |
-| Enable remediation plans and fix pull requests | [Enabling remediation](docs/documentation/remediation-setup.md) |
-| Start a rebuild with GitHub Actions | [Enabling CI rebuilds](docs/documentation/remediation-setup-rebuild.md) |
-| Check which images are eligible for rebuilds and how findings are checked | [CI rebuilds and checks of running images](docs/documentation/remediation-rebuild-logic.md) |
-| Diagnose missing candidates or PRs | [When no candidate or pull request appears](docs/documentation/remediation-troubleshooting.md) |
-| Read Slack and PR contents | [Notifications](docs/documentation/remediation-results.md) and [PR contents](docs/documentation/remediation-pr-results.md) |
-| Understand candidate selection and PR processing | [Processing flow](docs/documentation/remediation-logic.md) |
-| Look up supported inputs and reason codes | [Support scope](docs/documentation/remediation-reference.md) and [Result values and reason codes](docs/documentation/remediation-reason-codes.md) |
-| Look up settings and required permissions | [Configuration reference](docs/documentation/configuration.md) |
-| Check notification conditions, webhook specifications, and outbound communication | [How KestreLynx works](docs/documentation/how-it-works.md) |
+See the [Page guide](docs/documentation/remediation.md#contents) for details on how to configure remediation plans and pull requests and how they work.
 
 ## Supported environments
 
+The following table shows how to deploy KestreLynx and what it scans in each environment.
+
 | Target | Operation and scope |
 | --- | --- |
-| Docker | One instance per host; running images across all Compose projects and standalone containers |
-| Kubernetes | In-cluster deployment; read-only scanning; all or selected namespaces; additional permissions limited to a work namespace for language-package updates |
+| Docker | One instance per host, covering running images across all Compose projects and standalone containers |
+| Kubernetes | In-cluster deployment with read-only scanning across all or selected namespaces and additional permissions limited to a work namespace for language-package updates |
 
-- **Kubernetes ownership**: Deployment, StatefulSet, DaemonSet, Job, and CronJob associations (`unknown` for unresolved ownership)
-- **Scan targets**: containers running at discovery time, including Kubernetes native sidecars
-- **Excluded targets**: ordinary init containers and ephemeral containers
-- **Verified Kubernetes setup**: Ubuntu on linux/amd64, single-node K3s 1.36 with containerd 2.3
-- **Unverified Kubernetes setups**: multiple nodes, mixed architectures, arm64, EKS / GKE / AKS, and CRI-O
-- **Details**: [verification record and constraints](docs/development/kubernetes-support.md)
+KestreLynx scans containers that are running when it retrieves the container list.
+This includes Kubernetes native sidecars and excludes ordinary init containers and ephemeral containers.
+
+### Kubernetes
+
+The following configuration and connectivity requirements apply to in-cluster scanning.
+
+- **Automatic scan target detection**
+    - KestreLynx automatically scans the cluster without additional configuration if it starts in a Pod and `/var/run/docker.sock` does not exist at startup.
+    - Scanning requires neither a Docker socket nor per-node agents.
+    - KestreLynx identifies the Deployment, StatefulSet, DaemonSet, Job, or CronJob that owns each container and uses `unknown` when it cannot resolve ownership.
+- **Registry access**
+    - The scanner Pod needs access to the target registry so that Trivy can retrieve images.
+    - Configure [private registry credentials](docs/documentation/getting-started-kubernetes.md#kubernetes-private-registry) under `registries` in `config.yml`.
+    - KestreLynx does not automatically inherit credentials from workload `imagePullSecrets`.
+    - Node-only images, deleted registry digests, K3s `registries.yaml` mirrors and rewrites, and air-gapped environments are outside the supported scope.
+- **History storage**
+    - KestreLynx stores history on a PVC.
+    - Multiple instances must not write to the same state file concurrently.
+    - The supplied Deployment uses one replica with the `Recreate` strategy.
+
+Kubernetes verification covers the following environments.
+
+- KestreLynx has been verified on Ubuntu (linux/amd64) with single-node K3s 1.36 and containerd 2.3.
+- Scanning has been verified with single-node K3s and private images on `ghcr.io`.
+- Multiple nodes, mixed architectures, arm64, EKS / GKE / AKS, and CRI-O have not been verified.
+
+For details, see the [verification record and constraints](docs/development/kubernetes-support.md).
 
 ## What a notification looks like
 
-This example uses the default `diff` mode and English notification text. Slack uses Block Kit cards with a package heading and labeled lines.
+This example uses the default `diff` mode and `notify.language: en`. Slack uses Block Kit cards with a package heading and labeled lines.
 
 ```text
 🛡️ KestreLynx [prod-vps] — scan results for 2026-06-28 09:00
@@ -162,13 +181,18 @@ oldest act-now/watch unresolved 12 day(s)
 
 Long notifications continue in additional messages with repeated section and image headings. Each message also includes a short summary for notification previews and screen readers.
 
-- **Changes detected**: changed findings and open counts, including priority escalations such as KEV additions
-- **Open findings, no changes**: short summary
-- **No issues or changes**: no notification by default (configurable with `notify.notify_on_clean`)
-- **Weekly report**: full report on Mondays by default, with day selection and disabling options
-- **Reference links**: advisories and vendor guidance from KEV
+In `diff` mode, notification contents depend on the scan results and what has changed since the previous scan.
+
+- When there are changes, KestreLynx reports changed findings and open counts, including priority escalations such as KEV additions.
+- When findings remain open and there are no changes, it sends a short summary.
+- When there are no issues or changes, it sends no notification by default (configurable with `notify.notify_on_clean`).
+- The weekly report includes the full results on Mondays by default, and you can change the day or disable the report.
+
+Notifications also include links to advisories and vendor guidance from KEV.
 
 ### Choosing a notification target
+
+The following table shows what each notification target receives and which settings it requires.
 
 | Target | Delivery | Required settings |
 | --- | --- | --- |
@@ -177,17 +201,25 @@ Long notifications continue in additional messages with repeated section and ima
 | Generic webhook | Structured JSON POST with current scan results and, in diff mode, changes | `notify.generic_webhook_url` |
 | Email | Plain-text summary over SMTP with required TLS | `notify.email` (`host`, `port`, `tls`, `from`, `to`) |
 
-- **Slack Bot details**: evidence, references, and time open for act-now/watch findings; counts for low-priority findings
-- **Report refresh**: on changes and weekly report days
-- **Slack Bot on quiet days**: link to the last detailed report
-- **Slack Bot requirements**: `chat:write` scope and invitation to the destination channel
-- **Email TLS**: `starttls` or `tls` only; unencrypted SMTP is refused
-- **Allowed combination**: either Slack Incoming Webhook or Slack Bot, plus the generic webhook and/or email
-- **Unsupported combination**: Slack Incoming Webhook and Slack Bot together
+If you use a Slack Bot, check the following setup requirements and when the detailed report is refreshed.
 
-## Quick start: Docker
+- Grant the `chat:write` scope and invite the bot to the destination channel.
+- The detailed report includes evidence, references, and time open for act-now and watch findings, along with counts for low-priority findings.
+- When findings remain open, KestreLynx refreshes the detailed report if there are changes, the weekly report is due, or no valid link to the previous detailed report exists.
+- When KestreLynx does not refresh the detailed report, the notification includes a link to the previous detailed report if a valid link is available.
 
-You need a working Docker host. The distributed image includes Trivy.
+Email supports only `starttls` or `tls` for TLS settings. KestreLynx refuses unencrypted SMTP.
+
+Choose either Slack Incoming Webhook or Slack Bot.
+You can combine the selected Slack target with the generic webhook, email, or both.
+
+## Quick start
+
+Choose where to run KestreLynx and check the [requirements](docs/documentation/getting-started.md#requirements). The distributed image includes Trivy.
+
+### Docker
+
+Follow these steps to start KestreLynx on a working Docker host.
 
 1. Create a working directory and change to it.
 
@@ -196,7 +228,9 @@ You need a working Docker host. The distributed image includes Trivy.
     cd kestrelynx
     ```
 
-2. Create `config.yml` in the same directory and, for Slack notifications, save the following two lines in it and replace the URL with the webhook URL for your destination.
+2. Create `config.yml` in the working directory and configure a notification destination.
+
+    For Slack notifications, replace the URL in the following example with the webhook URL for your destination.
 
     ```yaml
     notify:
@@ -218,33 +252,13 @@ You need a working Docker host. The distributed image includes Trivy.
     docker logs -f kestrelynx
     ```
 
-- **Scan schedule**: if you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes
-- **Timezone**: set `schedule.timezone` in `config.yml` (if omitted, the container's timezone applies, which defaults to UTC)
-- **Persistent storage**: `kestrelynx-state` volume
-- **Stored data**: diff history, first-seen dates, and intel cache
-- **Recreation and updates**: reuse of the existing volume
-- **Deployment unit**: one instance per host, covering all containers and Compose projects
+[Setup with Docker](docs/documentation/getting-started-docker.md) also walks you through setting up remediation plans, remediation pull requests, CI rebuilds, the Sensor, and package removal pull requests in that order.
 
-### Enabling remediation plans
+### Docker Compose
 
-Remediation plans, remediation pull requests, and CI rebuilds are disabled by default.
-After reviewing the remediation plan, you can enable remediation pull requests and CI rebuilds independently.
+Follow these steps to prepare `docker-compose.yml` and `config.yml` and start KestreLynx with Docker Compose.
 
-1. [Enable remediation plans](docs/documentation/remediation-setup.md#enable-fix-plans)
-2. Check the target workloads, sources, and update candidates in the notification
-3. Enable the features you need
-
-    - To create remediation pull requests on GitHub, proceed to [Enabling remediation pull requests](docs/documentation/remediation-setup.md#enable-pull-requests)
-    - To start rebuilds with GitHub Actions, proceed to [Enabling CI rebuilds](docs/documentation/remediation-setup-rebuild.md)
-
-Remediation plans alone do not write to GitHub.
-When CI rebuilds are enabled, KestreLynx starts the specified workflow even if remediation pull requests are disabled, then checks the run result and whether findings have disappeared from the running images in the next cycle or a later cycle.
-
-Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestrelynx/discussions/categories/trying-kestrelynx).
-
-### Running with Docker Compose
-
-1. Create a working directory, change to it, and download `docker-compose.yml`.
+1. Create a working directory, change to it, and download [docker-compose.yml](docker-compose.yml).
 
     ```sh
     mkdir -p kestrelynx
@@ -252,7 +266,9 @@ Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestr
     curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/docker-compose.yml
     ```
 
-2. Create `config.yml` in the same directory and, for Slack notifications, save the following two lines in it and replace the URL with the webhook URL for your destination.
+2. Create `config.yml` in the working directory and configure a notification destination.
+
+    For Slack notifications, replace the URL in the following example with the webhook URL for your destination.
 
     ```yaml
     notify:
@@ -268,25 +284,22 @@ Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestr
     docker compose logs -f
     ```
 
-- **Configuration files**: [docker-compose.yml](docker-compose.yml) downloaded to the working directory and `config.yml` in the same directory
+[Setup with Docker Compose](docs/documentation/getting-started-compose.md) also walks you through setting up remediation plans, remediation pull requests, CI rebuilds, the Sensor, and package removal pull requests in that order.
 
-### Docker socket access
+### Kubernetes
 
-- **Discovery**: running-container listing through `GET /containers/json`
-- **Runtime usage**: when `runtime.enabled: true`, the main agent uses `GET /containers/{id}/json`, creates, starts, and removes the Sensor container, and retrieves evidence files from it
-- **Image access**: Docker API reads by Trivy
-- **Container operations**: creation, startup, and removal of owned work containers for language-package updates when remediation pull requests are enabled, without modifying monitored application containers
-- **Work-container restrictions**: non-root user, all capabilities dropped, no-new-privileges, and resource and time limits
-- **Work-container writes**: limited to size-capped tmpfs with the distributed work image, with the same ownership and permission restrictions required for override images and no runtime inspection of all image file permissions
-- **Work-container credentials**: no GitHub token, main configuration, or Docker socket, with output checked by KestreLynx
-- **`:ro` limitation**: no restriction on Docker API permissions and no need to change the socket mount to `:rw` for PRs
-- **Mount targets**: trusted images only
+To start KestreLynx inside the cluster, follow these steps to store the configuration as a Secret and apply the manifest.
 
-## Running on Kubernetes
+1. Create a working directory and change to it.
 
-1. Create `config.yml` in the working directory and configure a notification destination.
+    ```sh
+    mkdir -p kestrelynx
+    cd kestrelynx
+    ```
 
-    The following is the minimal configuration for Slack notifications. Replace the URL with the webhook URL for your notification target.
+2. Create `config.yml` in the working directory and configure a notification destination.
+
+    For Slack notifications, replace the URL in the following example with the webhook URL for your destination.
 
     ```yaml
     notify:
@@ -295,12 +308,11 @@ Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestr
 
     If you are not configuring a notification destination, create an empty `config.yml` file.
 
-    Set `kubernetes.namespaces` and `environment.name` in `config.yml` if needed.
+    If needed, follow the [in-cluster setup instructions](docs/documentation/getting-started-kubernetes.md#kubernetes-steps) to specify the namespaces to scan in `kubernetes.namespaces` and the environment name in `environment.name`.
 
-2. Create the namespace, create the `kestrelynx-config` Secret from `config.yml`, and apply the manifest.
+3. Start KestreLynx and check the logs for startup and scan results.
 
-    To change the PVC, follow [Run inside the cluster](docs/documentation/getting-started.md#kubernetes-steps) to download [deploy/kubernetes.yaml](deploy/kubernetes.yaml), edit it, and use the file in place of the URL in the commands below.
-    Set the timezone with `schedule.timezone` in `config.yml`. For an example, see [Scan schedule and timezone](docs/documentation/getting-started.md#schedule).
+    If the cluster has no default StorageClass or you want to change the capacity, follow the [in-cluster startup instructions](docs/documentation/getting-started-kubernetes.md#kubernetes-steps) to edit the PVC in [deploy/kubernetes.yaml](deploy/kubernetes.yaml) and use the edited file in place of the URL in the `kubectl apply` command below.
 
     ```sh
     kubectl create namespace kestrelynx
@@ -313,37 +325,40 @@ Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestr
     kubectl logs -n kestrelynx deployment/kestrelynx -f
     ```
 
-- **Activation**: KestreLynx automatically scans the cluster if it starts in a Pod and `/var/run/docker.sock` does not exist at startup
-- **Unnecessary components**: Docker socket and per-node agents
-- **Connectivity requirement**: scanner Pod access to the target registry for Trivy image retrieval
-- **Private registry credentials**: configure `registries` in `config.yml` ([setup instructions](docs/documentation/getting-started.md#kubernetes-private-registry), scanning verified with single-node K3s and private images on `ghcr.io`)
-- **Credential inheritance**: no automatic transfer of workload `imagePullSecrets`
-- **Unsupported scope**: node-only images, deleted registry digests, K3s `registries.yaml` mirrors/rewrites, and air-gapped clusters
-- **History storage**: PVC, with no concurrent writes to the same state file by multiple instances
-- **Supplied Deployment**: one replica with the `Recreate` strategy
+[Setup on Kubernetes](docs/documentation/getting-started-kubernetes.md) also walks you through setting up remediation plans, remediation pull requests, CI rebuilds, the Sensor, and package removal pull requests in that order.
+You can also [connect from outside the cluster](docs/documentation/getting-started-kubernetes.md#kubernetes-outside).
 
-## Key configuration
+See [config.example.yml](config.example.yml) for examples of all settings and the [configuration reference](docs/documentation/configuration.md) for the default values and constraints for each setting.
 
-See [config.example.yml](config.example.yml) for all configuration options and the [configuration reference](docs/documentation/configuration.md) for notification and scheduling details.
+Trial reports are welcome in [Discussions](https://github.com/kitsunetrail/kestrelynx/discussions/categories/trying-kestrelynx).
 
-| Setting | Behavior |
-| --- | --- |
-| `schedule.daily_at` | Daily scan time (`09:00` in the example; 24-hour interval if omitted or empty) |
-| `schedule.run_on_start` | Startup scan (default: `true`) |
-| `scan.severity` | Included severities (default: `[HIGH, CRITICAL]`) |
-| `notify.language` | Language for Slack and email notifications and PR bodies: `en` (default) or `ja`; other values are configuration errors, and the generic webhook remains in English |
-| `notify.mode` | `diff`: change notifications (default); `full`: full report every scan |
-| `notify.full_report_day` | Weekly report day in diff mode (default: `monday`; disabled: `never`) |
-| `notify.notify_on_clean` | Notifications with no issues or changes (default: `false`) |
-| `environment.name` | Optional environment name for reports (example: `prod-vps`) |
-| `state.path` | History file (default: `/var/lib/kestrelynx/state.json`) |
-| `triage.enabled` | `true`: KEV/EPSS prioritization (default); `false`: severity-based notifications |
-| `triage.act_now_epss` / `triage.watch_epss` | EPSS thresholds (defaults: `0.10` / `0.01`) |
+## Docker socket access
 
-- **Environment-name characters**: lowercase alphanumerics and hyphens, with alphanumeric first and last characters
-- **Environment-name length**: 1–63 characters, or empty
-- **Multiple environments**: separate environment names and state storage per instance
-- **History continuity after rebuilds or migrations**: retention of the environment name and state
+When running with Docker or Docker Compose, KestreLynx and Trivy use the Docker API for the following operations.
+
+- **Scanning**
+    - KestreLynx lists running containers through `GET /containers/json`.
+    - Trivy uses the Docker API to read images.
+- **Runtime usage**
+    - When `runtime.enabled: true`, the main KestreLynx agent uses `GET /containers/{id}/json`.
+    - The main agent creates, starts, and removes the Sensor container and retrieves evidence files from it.
+- **Remediation pull requests**
+    - When remediation pull requests are enabled, KestreLynx creates, starts, and removes its own work containers for language-package updates.
+    - It does not modify monitored application containers.
+
+The following restrictions apply to work containers used for language-package updates.
+
+- They run as a non-root user with all capabilities dropped, `no-new-privileges` set, and limits on resources and execution time.
+- The distributed work image limits writes to a size-capped tmpfs.
+- Override images must meet the same ownership and permission restrictions.
+- KestreLynx does not inspect the permissions of every file in the image at runtime.
+- Work containers receive no GitHub token, main KestreLynx configuration, or Docker socket.
+- KestreLynx checks the output of work containers.
+
+Mounting the Docker socket with `:ro` does not restrict Docker API permissions.
+You do not need to change the socket mount to `:rw` to create remediation pull requests.
+
+Mount the Docker socket only into containers running trusted images.
 
 ## Development
 

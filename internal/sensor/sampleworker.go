@@ -1,6 +1,7 @@
 package sensor
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -64,16 +65,27 @@ func sameMountBasis(a, b mountBasis) bool {
 // per sample) and from the dbworker goroutine (handleBuildJob, once per
 // build) — never from loop, which must never read procfs/rootfs directly.
 func openRootWithBasis(init InitProcess, scopePath string) (r *rootfs.Reader, basis mountBasis) {
+	r, basis, _ = openRootWithBasisRefused(init, scopePath)
+	return r, basis
+}
+
+// openRootWithBasisRefused is openRootWithBasis, and also says whether what
+// stopped it was the kernel refusing a read for want of permission (refused)
+// rather than init being gone, replaced or dead, or any other failure. Only a
+// sample worker asks: such a refusal can pass within moments (see
+// refusedReadWaits), and it reads again before giving up. A build that is
+// stopped the same way is simply submitted again later.
+func openRootWithBasisRefused(init InitProcess, scopePath string) (r *rootfs.Reader, basis mountBasis, refused bool) {
 	h, err := procfs.Open(init.PID)
 	if err != nil {
-		return nil, mountBasis{}
+		return nil, mountBasis{}, refusedForPermission(err)
 	}
 	defer h.Close()
 	if h.Starttime() != init.Starttime {
-		return nil, mountBasis{}
+		return nil, mountBasis{}, false
 	}
 	if !stillInScope(h, scopePath) {
-		return nil, mountBasis{}
+		return nil, mountBasis{}, false
 	}
 	// A zombie or already-dead task still reports its own original,
 	// unchanged starttime (proc_pid_stat(5)) right up until its parent
@@ -82,22 +94,22 @@ func openRootWithBasis(init InitProcess, scopePath string) (r *rootfs.Reader, ba
 	// comment for the identical concern on genconfirm.go's own side of this
 	// same check.
 	if state, err := h.State(); err != nil || isDeadOrZombieState(state) {
-		return nil, mountBasis{}
+		return nil, mountBasis{}, false
 	}
 	mnt, err := h.NSLink("mnt")
 	if err != nil {
-		return nil, mountBasis{}
+		return nil, mountBasis{}, refusedForPermission(err)
 	}
 	rootFD, err := h.OpenRoot()
 	if err != nil {
-		return nil, mountBasis{}
+		return nil, mountBasis{}, refusedForPermission(err)
 	}
 	var st unix.Stat_t
 	if err := unix.Fstat(int(rootFD.Fd()), &st); err != nil {
 		rootFD.Close()
-		return nil, mountBasis{}
+		return nil, mountBasis{}, false
 	}
-	return rootfs.Open(rootFD), mountBasis{mntNS: mnt, rootDev: formatDevForCompare(st.Dev), rootIno: st.Ino, ok: true}
+	return rootfs.Open(rootFD), mountBasis{mntNS: mnt, rootDev: formatDevForCompare(st.Dev), rootIno: st.Ino, ok: true}, false
 }
 
 // stillInScope says whether the process behind h is, right now, in the
@@ -131,6 +143,13 @@ type sampleJob struct {
 	indexReady bool
 	ownUserNS  string
 	now        time.Time
+	// waitRefused is whether this sample waits and reads again what it was
+	// refused (see refusedReadWaits). loop asks for it only while the
+	// generation's record is still whole: the waits are there to keep a
+	// refusal that passes from marking the record incomplete, and have
+	// nothing left to keep once it is marked. For a container that can never
+	// be read, no sample waits after the first one that recorded the refusal.
+	waitRefused bool
 	// pendingEvents is this generation's own generationState.pendingEvents
 	// snapshot at dispatch time — only ever non-empty when indexReady is
 	// also true (loop only ever hands these to a worker once there is an
@@ -261,7 +280,128 @@ type sampleResult struct {
 // generation's not-observed verdicts stay withdrawn rather than risk
 // crediting an executable to the wrong filesystem view.
 func runSampleWorker(job sampleJob) sampleResult {
+	return sampleWith(job, sampleReads{wait: time.Sleep, identity: readIdentity, basis: openRootWithBasisRefused})
+}
+
+// refusedReadWaits is how long one sample waits, in turn, before it reads
+// again what it was refused, and so how long it waits in all: two seconds,
+// shared by init's own basis and every process of the job.
+//
+// A process that joins a running container (a command run in it, a health
+// check, the container's own first process before the container is started)
+// spends its first moments as the container runtime's own setup program. It
+// is already in the container's cgroup, but not yet under the container's
+// AppArmor profile, and a Sensor confined to that same profile is refused its
+// exe, maps, namespace links and root until the program the container was
+// asked to run replaces it. Those moments are tens of milliseconds long for a
+// command run in a container and a few hundred at most for a container being
+// started, as measured on a small, busy host. The
+// process then either becomes an ordinary process of the container, which is
+// read like any other, or ends, which a sample makes nothing of either way:
+// one that came and went between two samples was never read at all, and what
+// it ran is the eBPF events' to report.
+//
+// Only that one refusal is waited for: the kernel refusing, for want of
+// permission, before anything of the process was read. A read that failed
+// another way, or one that had already read the process's exe or maps, is
+// recorded at once as it always was, since reading again would put what a
+// later moment shows in the place of what this one did.
+//
+// Whatever is still refused after the last wait is recorded as refused, as it
+// always was. A sample waits only when its job asks (sampleJob.waitRefused).
+var refusedReadWaits = []time.Duration{
+	10 * time.Millisecond, 20 * time.Millisecond, 40 * time.Millisecond, 80 * time.Millisecond,
+	150 * time.Millisecond, 300 * time.Millisecond, 400 * time.Millisecond, 500 * time.Millisecond,
+	500 * time.Millisecond,
+}
+
+// sampleReads is what a sample reads a process through, and how it waits
+// before reading again what it was refused. runSampleWorker gives the real
+// ones; a test can stand in for any of them, since a refusal cannot be
+// produced on demand from a real /proc.
+type sampleReads struct {
+	wait     func(time.Duration)
+	identity func(h *procfs.Handle) processIdentity
+	basis    func(init InitProcess, scopePath string) (r *rootfs.Reader, basis mountBasis, refused bool)
+}
+
+// processIdentity is what a sample reads of a process before anything else:
+// its exe, its maps and its status, each with the error that read met.
+type processIdentity struct {
+	exePath       string
+	exeDeleted    bool
+	exeErr        error
+	maps          []procfs.MapEntry
+	mapsTruncated bool
+	mapsErr       error
+	effUID        int
+	capEff        string
+	statusErr     error
+}
+
+func readIdentity(h *procfs.Handle) processIdentity {
+	var id processIdentity
+	id.exePath, id.exeDeleted, id.exeErr = h.Exe()
+	id.maps, id.mapsTruncated, id.mapsErr = h.Maps()
+	id.effUID, id.capEff, id.statusErr = h.Status()
+	return id
+}
+
+// pathCandidate is one sampleCandidate with the path it stands for.
+type pathCandidate struct {
+	path      string
+	candidate sampleCandidate
+}
+
+// processRead is everything one read of one process would add to a sample.
+// It is kept apart from sampleResult until the sample decides to keep it: a
+// read that was refused (refused) is made again after a wait, and only the
+// last one made counts.
+type processRead struct {
+	refused     bool
+	denied      bool
+	succeeded   bool
+	truncated   bool
+	reasons     []incompleteReason
+	executables []executableObs
+	candidates  []pathCandidate
+}
+
+func (res *sampleResult) fold(p processRead) {
+	if p.denied {
+		res.denied++
+	}
+	if p.succeeded {
+		res.succeeded++
+	}
+	if p.truncated {
+		res.truncated = true
+	}
+	for _, r := range p.reasons {
+		res.incomplete = true
+		res.reasons.add(r.code, r.detail)
+	}
+	res.executables = append(res.executables, p.executables...)
+	for _, c := range p.candidates {
+		res.candidates[c.path] = append(res.candidates[c.path], c.candidate)
+	}
+}
+
+// sampleWith is runSampleWorker with the reads it is given.
+func sampleWith(job sampleJob, reads sampleReads) sampleResult {
 	res := sampleResult{genKey: job.genKey, candidates: map[string][]sampleCandidate{}, indexReadyAtStart: job.indexReady}
+
+	waited := 0
+	// waitRefused waits before another read of what was refused, and says
+	// false once the sample has no wait left to spend.
+	waitRefused := func() bool {
+		if !job.waitRefused || waited >= len(refusedReadWaits) {
+			return false
+		}
+		reads.wait(refusedReadWaits[waited])
+		waited++
+		return true
+	}
 
 	// Resolved here, by the worker itself, rather than by loop before
 	// dispatching this job: loop's own goroutine must never read
@@ -285,7 +425,13 @@ func runSampleWorker(job sampleJob) sampleResult {
 	// then contributes nothing to lastAliveNs, exactly as if basis.ok were
 	// false, rather than reporting a wrong instant.
 	preBasisNs, nsErr := bootNsNow()
-	root, basis := openRootWithBasis(job.init, job.scopePath)
+	root, basis, refused := reads.basis(job.init, job.scopePath)
+	for refused && waitRefused() {
+		// Captured again: the instant has to precede the very check that
+		// succeeds.
+		preBasisNs, nsErr = bootNsNow()
+		root, basis, refused = reads.basis(job.init, job.scopePath)
+	}
 	if root != nil {
 		defer root.Close()
 	}
@@ -295,139 +441,26 @@ func runSampleWorker(job sampleJob) sampleResult {
 		res.initAliveNsOK = true
 	}
 
-	for _, proc := range job.processes {
-		res.attempted++
-		h, err := procfs.Open(proc.PID)
-		if err != nil {
-			if procfs.Classify(err) == procfs.OutcomeDenied {
-				res.denied++
-				res.incomplete = true
-				res.reasons.add("sample_procfs_denied", fmt.Sprintf("pid=%d open %s", proc.PID, errDiag(err)))
-			}
-			continue
-		}
-		if h.Starttime() != proc.Starttime {
-			// The PID discovery reported has since been reused by an
-			// unrelated process; this is not the process this sample meant
-			// to read at all.
-			h.Close()
-			continue
-		}
-		if !stillInScope(h, job.scopePath) {
-			// The process is no longer where discovery placed it. Nothing
-			// is read of it, and what it does elsewhere is not this
-			// container's; but a container whose processes come and go
-			// between its cgroup and another's was not watched whole.
-			res.incomplete = true
-			res.reasons.add("sample_left_container", fmt.Sprintf("pid=%d", proc.PID))
-			h.Close()
-			continue
-		}
-
-		exePath, exeDeleted, exeErr := h.Exe()
-		maps, mapsTruncated, mapsErr := h.Maps()
-		effUID, capEff, statusErr := h.Status()
-		if exeErr != nil || mapsErr != nil || statusErr != nil {
-			if isDeniedAny(exeErr, mapsErr, statusErr) {
-				res.denied++
-				res.incomplete = true
-				res.reasons.add("sample_procfs_denied", fmt.Sprintf("pid=%d exe: %s maps: %s status: %s", proc.PID, errDiag(exeErr), errDiag(mapsErr), errDiag(statusErr)))
-			}
-			h.Close()
-			continue
-		}
-		if mapsTruncated {
-			res.truncated = true
-		}
-
-		listeners := ownedListeners(h)
-		userns := h.PID() != 0 && ownsDistinctUserNS(h, job.ownUserNS)
-		mnt, mntErr := h.NSLink("mnt")
-
-		sameRoot := false
-		// notSameRoot is the diagnostic-only counterpart of sameRoot: why
-		// this process's root could not be confirmed identical to init's.
-		notSameRoot := incompleteReason{code: "sample_basis_unknown"}
-		switch {
-		case !basis.ok:
-		case mntErr != nil:
-			notSameRoot = incompleteReason{code: "sample_mnt_ns_unreadable", detail: fmt.Sprintf("pid=%d %s", proc.PID, errDiag(mntErr))}
-		case mnt != basis.mntNS:
-			notSameRoot = incompleteReason{code: "sample_not_same_root", detail: fmt.Sprintf("pid=%d mntns=%s init_mntns=%s", proc.PID, quoteDiag(mnt), quoteDiag(basis.mntNS))}
-		default:
-			notSameRoot = incompleteReason{code: "sample_root_unreadable", detail: fmt.Sprintf("pid=%d", proc.PID)}
-			rootFD, rerr := h.OpenRoot()
-			if rerr != nil {
-				notSameRoot.detail += " open root: " + errDiag(rerr)
-			} else {
-				var st unix.Stat_t
-				if ferr := unix.Fstat(int(rootFD.Fd()), &st); ferr != nil {
-					notSameRoot.detail += " fstat root: " + errDiag(ferr)
-				} else if formatDevForCompare(st.Dev) == basis.rootDev && st.Ino == basis.rootIno {
-					sameRoot = true
-				} else {
-					notSameRoot = incompleteReason{code: "sample_not_same_root", detail: fmt.Sprintf("pid=%d root=%s:%d init_root=%s:%d", proc.PID, formatDevForCompare(st.Dev), st.Ino, basis.rootDev, basis.rootIno)}
-				}
-				rootFD.Close()
-			}
-		}
-
-		if err := h.Recheck(); err != nil {
-			// The process behind this pid changed identity mid-read:
-			// discard everything just read for it.
-			h.Close()
-			continue
-		}
-		if !stillInScope(h, job.scopePath) {
-			// It left the container while it was being read: what was read
-			// is not attributed to the container.
-			res.incomplete = true
-			res.reasons.add("sample_left_container", fmt.Sprintf("pid=%d", proc.PID))
-			h.Close()
-			continue
-		}
-		h.Close()
-		res.succeeded++
-
-		if !sameRoot {
-			// Either the basis itself was unknown, this process's own
-			// mount namespace or root could not be confirmed identical to
-			// init's, or reading either failed outright: nothing about
-			// this process is trustworthy to attribute to this
-			// generation's own filesystem view, so nothing is recorded for
-			// it at all, not even its exe path.
-			res.incomplete = true
-			res.reasons.add(notSameRoot.code, notSameRoot.detail)
-			continue
-		}
-
-		obs := evidence.ProcessObservation{
-			EffectiveUID: effUID, Userns: userns, CapEff: capEff,
-			Listeners: listeners, LastSeen: job.now,
-		}
-
-		var exeDev string
-		var exeInode uint64
-		if exePath != "" {
-			obs.Exe = exePath
-			exeDev, exeInode = findMapEntry(maps, exePath)
-			if !exeDeleted {
-				res.executables = append(res.executables, executableObs{
-					path: exePath, dev: exeDev, inode: exeInode, kind: evidence.KindExe, obs: obs,
-				})
-			}
-			res.candidates[exePath] = append(res.candidates[exePath], sampleCandidate{
-				kind: evidence.KindExe, dev: exeDev, inode: exeInode, deleted: exeDeleted, obs: obs,
-			})
-		}
-		for _, m := range maps {
-			if m.Path == exePath {
+	res.attempted = len(job.processes)
+	for pending := job.processes; len(pending) > 0; {
+		var again []InitProcess
+		var held []processRead
+		for _, proc := range pending {
+			p := readProcess(job, proc, basis, reads)
+			if p.refused {
+				again = append(again, proc)
+				held = append(held, p)
 				continue
 			}
-			res.candidates[m.Path] = append(res.candidates[m.Path], sampleCandidate{
-				kind: evidence.KindMappedLibrary, dev: m.Dev, inode: m.Inode, deleted: m.Deleted, obs: obs,
-			})
+			res.fold(p)
 		}
+		if len(again) > 0 && !waitRefused() {
+			for _, p := range held {
+				res.fold(p)
+			}
+			break
+		}
+		pending = again
 	}
 
 	switch {
@@ -472,6 +505,137 @@ func runSampleWorker(job sampleJob) sampleResult {
 	}
 
 	return res
+}
+
+// readProcess reads one process of job once, and reports what that read
+// would add to the sample. Nothing here touches the sample's own result.
+func readProcess(job sampleJob, proc InitProcess, basis mountBasis, reads sampleReads) processRead {
+	var p processRead
+	h, err := procfs.Open(proc.PID)
+	if err != nil {
+		if procfs.Classify(err) == procfs.OutcomeDenied {
+			p.refused, p.denied = refusedForPermission(err), true
+			p.reasons = append(p.reasons, incompleteReason{code: "sample_procfs_denied", detail: fmt.Sprintf("pid=%d open %s", proc.PID, errDiag(err))})
+		}
+		return p
+	}
+	defer h.Close()
+	if h.Starttime() != proc.Starttime {
+		// The PID discovery reported has since been reused by an
+		// unrelated process; this is not the process this sample meant
+		// to read at all.
+		return p
+	}
+	if !stillInScope(h, job.scopePath) {
+		// The process is no longer where discovery placed it. Nothing
+		// is read of it, and what it does elsewhere is not this
+		// container's; but a container whose processes come and go
+		// between its cgroup and another's was not watched whole.
+		p.reasons = append(p.reasons, incompleteReason{code: "sample_left_container", detail: fmt.Sprintf("pid=%d", proc.PID)})
+		return p
+	}
+
+	id := reads.identity(h)
+	if id.exeErr != nil || id.mapsErr != nil || id.statusErr != nil {
+		if isDeniedAny(id.exeErr, id.mapsErr, id.statusErr) {
+			// Worth another read only when neither the exe nor the maps was
+			// read, and nothing failed but for want of permission.
+			p.refused = refusedForPermission(id.exeErr) && refusedForPermission(id.mapsErr) &&
+				(id.statusErr == nil || refusedForPermission(id.statusErr))
+			p.denied = true
+			p.reasons = append(p.reasons, incompleteReason{code: "sample_procfs_denied", detail: fmt.Sprintf("pid=%d exe: %s maps: %s status: %s", proc.PID, errDiag(id.exeErr), errDiag(id.mapsErr), errDiag(id.statusErr))})
+		}
+		return p
+	}
+	exePath, exeDeleted, maps := id.exePath, id.exeDeleted, id.maps
+	p.truncated = id.mapsTruncated
+
+	listeners := ownedListeners(h)
+	userns := h.PID() != 0 && ownsDistinctUserNS(h, job.ownUserNS)
+	mnt, mntErr := h.NSLink("mnt")
+
+	sameRoot := false
+	// notSameRoot is the diagnostic-only counterpart of sameRoot: why
+	// this process's root could not be confirmed identical to init's.
+	notSameRoot := incompleteReason{code: "sample_basis_unknown"}
+	switch {
+	case !basis.ok:
+	case mntErr != nil:
+		notSameRoot = incompleteReason{code: "sample_mnt_ns_unreadable", detail: fmt.Sprintf("pid=%d %s", proc.PID, errDiag(mntErr))}
+	case mnt != basis.mntNS:
+		notSameRoot = incompleteReason{code: "sample_not_same_root", detail: fmt.Sprintf("pid=%d mntns=%s init_mntns=%s", proc.PID, quoteDiag(mnt), quoteDiag(basis.mntNS))}
+	default:
+		notSameRoot = incompleteReason{code: "sample_root_unreadable", detail: fmt.Sprintf("pid=%d", proc.PID)}
+		rootFD, rerr := h.OpenRoot()
+		if rerr != nil {
+			notSameRoot.detail += " open root: " + errDiag(rerr)
+		} else {
+			var st unix.Stat_t
+			if ferr := unix.Fstat(int(rootFD.Fd()), &st); ferr != nil {
+				notSameRoot.detail += " fstat root: " + errDiag(ferr)
+			} else if formatDevForCompare(st.Dev) == basis.rootDev && st.Ino == basis.rootIno {
+				sameRoot = true
+			} else {
+				notSameRoot = incompleteReason{code: "sample_not_same_root", detail: fmt.Sprintf("pid=%d root=%s:%d init_root=%s:%d", proc.PID, formatDevForCompare(st.Dev), st.Ino, basis.rootDev, basis.rootIno)}
+			}
+			rootFD.Close()
+		}
+	}
+
+	if err := h.Recheck(); err != nil {
+		// The process behind this pid changed identity mid-read:
+		// discard everything just read for it.
+		return processRead{truncated: p.truncated}
+	}
+	if !stillInScope(h, job.scopePath) {
+		// It left the container while it was being read: what was read
+		// is not attributed to the container.
+		return processRead{
+			truncated: p.truncated,
+			reasons:   []incompleteReason{{code: "sample_left_container", detail: fmt.Sprintf("pid=%d", proc.PID)}},
+		}
+	}
+	p.succeeded = true
+
+	if !sameRoot {
+		// Either the basis itself was unknown, this process's own
+		// mount namespace or root could not be confirmed identical to
+		// init's, or reading either failed outright: nothing about
+		// this process is trustworthy to attribute to this
+		// generation's own filesystem view, so nothing is recorded for
+		// it at all, not even its exe path.
+		p.reasons = append(p.reasons, notSameRoot)
+		return p
+	}
+
+	obs := evidence.ProcessObservation{
+		EffectiveUID: id.effUID, Userns: userns, CapEff: id.capEff,
+		Listeners: listeners, LastSeen: job.now,
+	}
+
+	var exeDev string
+	var exeInode uint64
+	if exePath != "" {
+		obs.Exe = exePath
+		exeDev, exeInode = findMapEntry(maps, exePath)
+		if !exeDeleted {
+			p.executables = append(p.executables, executableObs{
+				path: exePath, dev: exeDev, inode: exeInode, kind: evidence.KindExe, obs: obs,
+			})
+		}
+		p.candidates = append(p.candidates, pathCandidate{exePath, sampleCandidate{
+			kind: evidence.KindExe, dev: exeDev, inode: exeInode, deleted: exeDeleted, obs: obs,
+		}})
+	}
+	for _, m := range maps {
+		if m.Path == exePath {
+			continue
+		}
+		p.candidates = append(p.candidates, pathCandidate{m.Path, sampleCandidate{
+			kind: evidence.KindMappedLibrary, dev: m.Dev, inode: m.Inode, deleted: m.Deleted, obs: obs,
+		}})
+	}
+	return p
 }
 
 // sampleCandidate is one process's contribution toward one observed path
@@ -758,6 +922,14 @@ func ownNamespaceLink(kind string) (string, error) {
 	}
 	defer h.Close()
 	return h.NSLink(kind)
+}
+
+// refusedForPermission says whether err is the kernel refusing a read for
+// want of permission: the one failure a sample waits for (see
+// refusedReadWaits). procfs.OutcomeDenied is wider, and also takes in every
+// failure it cannot name.
+func refusedForPermission(err error) bool {
+	return errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM)
 }
 
 func isDeniedAny(errs ...error) bool {

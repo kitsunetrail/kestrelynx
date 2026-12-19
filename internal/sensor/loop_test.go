@@ -160,6 +160,108 @@ func TestDispatchWork_DoesNotStartSecondWorkerForSameGeneration(t *testing.T) {
 	}
 }
 
+// TestDispatchWork_TurnsGoByTheLastSampleStarted covers whose turn it is
+// when there are more generations than sample workers: a generation whose
+// samples confirm nothing (its lastVerifiedAt never advances) must not keep
+// the one that was left out waiting behind it.
+func TestDispatchWork_TurnsGoByTheLastSampleStarted(t *testing.T) {
+	started := make(chan string, 4*maxConcurrentSampleWorkers)
+	s := &Session{
+		now: time.Now, cfg: Config{Interval: time.Hour}, sampleTimeout: time.Minute,
+		generations: map[string]*generationState{},
+		dbJobCh:     make(chan dbJob, 8),
+		sampleResCh: make(chan sampleEnvelope, 4*maxConcurrentSampleWorkers),
+		sampleFn: func(job sampleJob) sampleResult {
+			started <- job.genKey
+			return sampleResult{genKey: job.genKey}
+		},
+	}
+	for i := 0; i < maxConcurrentSampleWorkers+1; i++ {
+		g := newGenerationState(evidence.ContainerRef{Runtime: "docker", ID: strings64(byte('a' + i))}, InitProcess{PID: i + 1}, time.Now(), evidence.CoverageNone)
+		g.idxState = indexReady
+		s.generations[g.key()] = g
+	}
+	collect := func(n int) map[string]bool {
+		t.Helper()
+		got := map[string]bool{}
+		for len(got) < n {
+			select {
+			case key := <-started:
+				got[key] = true
+			case <-time.After(5 * time.Second):
+				t.Fatalf("only %d of %d sample workers were started", len(got), n)
+			}
+		}
+		return got
+	}
+
+	t0 := time.Now()
+	s.dispatchWork(t0)
+	first := collect(maxConcurrentSampleWorkers)
+	var leftOut string
+	for key := range s.generations {
+		if !first[key] {
+			leftOut = key
+		}
+	}
+
+	// Every one of those samples comes back having confirmed nothing: no
+	// generation's lastVerifiedAt moves. The one left out was verified at
+	// some time before, which by lastVerifiedAt alone would put it last.
+	for _, g := range s.generations {
+		g.sampleAlive = false
+	}
+	s.aliveSampleWorkers = 0
+	s.generations[leftOut].lastVerifiedAt = t0.Add(-time.Minute)
+
+	s.dispatchWork(t0.Add(time.Second))
+	if second := collect(maxConcurrentSampleWorkers); !second[leftOut] {
+		t.Errorf("the generation left out of the first pass was left out of the second as well")
+	}
+}
+
+// TestDispatchWork_SamePassGoesByTheLastVerified covers the turns among
+// generations whose last samples were started in the same pass: the one
+// verified longest ago is not left out.
+func TestDispatchWork_SamePassGoesByTheLastVerified(t *testing.T) {
+	started := make(chan string, 2*maxConcurrentSampleWorkers)
+	s := &Session{
+		now: time.Now, cfg: Config{Interval: time.Hour}, sampleTimeout: time.Minute,
+		generations: map[string]*generationState{},
+		dbJobCh:     make(chan dbJob, 8),
+		sampleResCh: make(chan sampleEnvelope, 2*maxConcurrentSampleWorkers),
+		sampleFn: func(job sampleJob) sampleResult {
+			started <- job.genKey
+			return sampleResult{genKey: job.genKey}
+		},
+	}
+	t0 := time.Now()
+	var newest string
+	for i := 0; i < maxConcurrentSampleWorkers+1; i++ {
+		g := newGenerationState(evidence.ContainerRef{Runtime: "docker", ID: strings64(byte('a' + i))}, InitProcess{PID: i + 1}, t0, evidence.CoverageNone)
+		g.idxState = indexReady
+		g.lastSampleStartedAt = t0
+		g.lastVerifiedAt = t0.Add(time.Duration(i) * time.Millisecond)
+		s.generations[g.key()] = g
+		newest = g.key()
+	}
+
+	s.dispatchWork(t0.Add(time.Second))
+
+	got := map[string]bool{}
+	for len(got) < maxConcurrentSampleWorkers {
+		select {
+		case key := <-started:
+			got[key] = true
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d of %d sample workers were started", len(got), maxConcurrentSampleWorkers)
+		}
+	}
+	if got[newest] {
+		t.Errorf("the generation verified last was given a turn ahead of one verified before it")
+	}
+}
+
 // TestStartSampleWorker_StalledWorkerBlocksNeitherOthersNorHeartbeat_Deterministic
 // covers the same property TestStartSampleWorker_StalledWorkerDoesNotBlockOthersOrHeartbeat
 // does, but with the slow worker's own completion held at an explicit,

@@ -1980,10 +1980,14 @@ func (s *Session) dispatchWork(now time.Time) {
 	// to be the thing that actually resumes a write in practice.
 	s.resumeDeferredWrite()
 
-	// Sample workers are dispatched oldest-verified-first, so that with
-	// more live generations than maxConcurrentSampleWorkers, every
-	// container eventually gets a turn rather than the same few (by map
-	// iteration order) always winning.
+	// Sample workers are dispatched to whichever generation has waited
+	// longest since its last sample was started, so that with more live
+	// generations than maxConcurrentSampleWorkers, every container gets a
+	// turn rather than the same few always winning: by map iteration order,
+	// or because their samples never confirm anything (see
+	// generationState.lastSampleStartedAt). The workers of one pass are all
+	// started at that pass's own time, so among generations sampled in the
+	// same pass the one verified longest ago goes first.
 	var candidates []*generationState
 	for _, g := range s.generations {
 		if g.ended || g.sampleAlive || !s.placed(g) {
@@ -1991,7 +1995,13 @@ func (s *Session) dispatchWork(now time.Time) {
 		}
 		candidates = append(candidates, g)
 	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].lastVerifiedAt.Before(candidates[j].lastVerifiedAt) })
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if a.lastSampleStartedAt.Equal(b.lastSampleStartedAt) {
+			return a.lastVerifiedAt.Before(b.lastVerifiedAt)
+		}
+		return a.lastSampleStartedAt.Before(b.lastSampleStartedAt)
+	})
 	for _, g := range candidates {
 		if s.aliveSampleWorkers >= maxConcurrentSampleWorkers {
 			break
@@ -2050,6 +2060,8 @@ func (s *Session) startSampleWorker(g *generationState, now time.Time) {
 		indexReady: g.idxState == indexReady,
 		ownUserNS:  s.ownUserNS,
 		now:        now,
+		// See sampleJob.waitRefused.
+		waitRefused: !g.incomplete,
 	}
 	if job.indexReady && len(g.pendingEvents) > 0 {
 		// Only handed to the worker once there is an index for the
@@ -2059,6 +2071,7 @@ func (s *Session) startSampleWorker(g *generationState, now time.Time) {
 		job.pendingEvents = append([]pendingEventItem(nil), g.pendingEvents...)
 	}
 	g.sampleAlive = true
+	g.lastSampleStartedAt = now
 	s.aliveSampleWorkers++
 
 	sampleFn := s.sampleFn

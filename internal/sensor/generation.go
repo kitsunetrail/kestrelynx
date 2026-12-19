@@ -64,6 +64,14 @@ type generationState struct {
 	// could own loss counted after some instant (couldOwnLossSince).
 	endAppliedAt   time.Time
 	lastVerifiedAt time.Time
+	// lastSampleStartedAt is the time of the discovery pass in which loop
+	// last started a sample worker for this generation, whatever came of that
+	// sample. It decides whose turn it is
+	// when there are more generations than workers (dispatchWork), and
+	// nothing else: lastVerifiedAt only advances when a sample confirmed
+	// something, so a generation whose samples confirm nothing would keep
+	// its place at the head of the queue for as long as that lasts.
+	lastSampleStartedAt time.Time
 	// lastAliveNs is the highest boot-relative CLOCK_BOOTTIME *nanosecond*
 	// (never rounded to a clock tick — see bootNsNow's own doc comment) this
 	// session has ever positively confirmed g.init (this exact PID, with

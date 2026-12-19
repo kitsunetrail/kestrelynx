@@ -6,7 +6,7 @@ description: "KestreLynx starts your GitHub Actions workflow when rebuilding sho
 
 - **Status:** Implemented (verified GitHub responses in a validation repository and the sequence from starting the workflow through confirming that findings disappeared in the production environment and on the validation host)
 - **Started:** December 14, 2026
-- **Last updated:** December 16, 2026
+- **Last updated:** December 19, 2026
 
 ## Purpose
 
@@ -165,12 +165,27 @@ On the validation host, the run succeeded in about two minutes, and Flux replace
 
 In the scans after image replacement, KestreLynx sent no new rebuild requests in either the production environment or on the validation host.
 
+KestreLynx started the workflows to upgrade all OS packages, targeting an upgrade of three packages (`busybox`, `busybox-binsh`, and `ssl_client`) from `1.38.0-r9` to the fixed version `1.38.0-r10`. Neither workflow declared `no_cache`, so KestreLynx started both without inputs.
+
+For these two rebuild requests, we checked the run results and the number of findings that disappeared after the images were replaced.
+
+| Environment | Image | Rebuild request | Run | Image replacement | Findings after replacement |
+| --- | --- | --- | --- | --- | --- |
+| Production environment | Backend | Accepted | Success | Manual deployment | 3 of 3 disappeared |
+| Production environment | Frontend | Accepted | Success | Manual deployment | 3 of 3 disappeared |
+
+After replacement, all three packages were at version `1.38.0-r13` in both images. KestreLynx sent no new rebuild requests in the scan after image replacement.
+
 ## Unverified areas and next steps
 
-- Verify the full sequence in a live environment for a workflow started to upgrade all OS packages and a build with `no_cache` passed to the workflow
+- Verify a build with `no_cache` passed to the workflow in a live environment
 - Verify notifications in a live environment when a run fails, a run is cancelled, or findings remain after image replacement
 
 ## Update history
+
+### December 19, 2026
+
+- Verification of workflows started to upgrade all OS packages
 
 ### December 17, 2026
 

@@ -11,6 +11,7 @@ This page lists the main changes in each KestreLynx release. Follow a version li
 
 | Version | Release date | Main change |
 | --- | --- | --- |
+| [v0.14.3](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.3) | December 19, 2026 | Fixed an issue that could leave a container's runtime usage record incomplete on hosts with AppArmor enabled |
 | [v0.14.2](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.2) | December 19, 2026 | Fixed an issue that could cause the Sensor to exit unexpectedly on hosts with a single CPU |
 | [v0.14.1](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.1) | December 16, 2026 | Made rebuild guidance easier to read in remediation plan notifications |
 | [v0.14.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.0) | December 16, 2026 | Added support for starting CI rebuilds with GitHub Actions to fix vulnerabilities |

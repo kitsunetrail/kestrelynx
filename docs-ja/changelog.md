@@ -11,6 +11,7 @@ KestreLynxの各版の主な変更をまとめています。版のリンクを�
 
 | 版 | 公開日 | 主な変更 |
 | --- | --- | --- |
+| [v0.14.3](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.3) | 2026年12月19日 | AppArmorが有効なホストでSensorによるコンテナの使用状況の記録が不完全になることがある不具合を修正 |
 | [v0.14.2](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.2) | 2026年12月19日 | CPUが1つのホストでSensorが予期せず終了することがある不具合を修正 |
 | [v0.14.1](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.1) | 2026年12月16日 | 修正計画の通知で再ビルドの案内を読みやすい形式に変更 |
 | [v0.14.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.0) | 2026年12月16日 | 脆弱性修正のためにGitHub Actionsで再ビルドを起動する機能を追加 |

@@ -99,8 +99,8 @@ KestreLynxは手動対応（`manual`、Slackでは「要判断」）にします
 
 ## KustomizeとHelmのvaluesのPR {#kustomize-and-helm-prs}
 
-KustomizeとHelmのvaluesのPRは、タグの変更で影響を受けるコンテナをまとめて確認し、すべてで同じ候補を採用できる場合に作ります。
-確認対象は、対応付けの`workload`と、ほかの影響を受けるコンテナを列挙する`affects`に書いたコンテナです。
+KustomizeとHelmのvaluesのPRは、書き換える`images`の項目やvaluesのキーでタグが決まるコンテナをまとめて確認し、すべてで同じ候補を採用できる場合に作ります。
+確認対象は、対応付けの`workload`と、同じ`images`の項目やvaluesのキーでタグが決まるほかのコンテナを列挙する`affects`に書いたコンテナです。
 
 次は、`workload`と`affects`の関係を示すKustomizeの対応付けです。
 Helmでは、`helm_values.affects`に同じ2つのコンテナを列挙します。
@@ -128,7 +128,7 @@ remediation:
 - 列挙したコンテナ全体で、現在のイメージ名が1つにそろう
 - すべての対象で、同じタグとdigestの候補を採用できる
 
-通常のinit containerは、Podのstatusで使用したイメージを確認し、同じPod内の列挙済み稼働コンテナと照合します。
+KestreLynxは、通常のinit containerが使ったイメージをPodのstatusで確認し、同じ対応付けの`workload`か`affects`に書いたコンテナのうち、同じPodで稼働中のコンテナのイメージと照合します。
 照合する名前と中身は、次のとおりです。
 
 | 確認項目 | 一致が必要な内容 |
@@ -141,7 +141,7 @@ remediation:
 status、イメージの中身、イメージ名、または利用できるスキャン結果を確認できない場合は、PRを作りません。
 理由は`init_container_unverified`などです。
 
-タグの変更で影響を受けるコンテナを`workload`と`affects`にすべて列挙したことは、利用者が確認します。
+書き換える`images`の項目やvaluesのキーでタグが決まるコンテナを`workload`と`affects`にすべて列挙したことは、利用者が確認します。
 KestreLynxは、その確認を前提に、観測した情報から列挙漏れも調べます。
 
 未列挙のコンテナが、列挙したコンテナと同じイメージ名を宣言していないか調べます。
@@ -156,7 +156,7 @@ KestreLynxは、その確認を前提に、観測した情報から列挙漏れ�
 同じファイルの対応付けで稼働状態の確認に失敗すると、そのファイルを対象とするPRをすべて見送ります。
 更新対象のコンテナが候補や列挙漏れの確認に通らない場合も、同じファイルのPRをすべて見送ります。
 
-設定の詳細は[Kubernetesの対応付け](configuration-remediation.md#remediation-mappings-kubernetes)、設定例は[KustomizeのPR設定](remediation-setup-kubernetes.md#kustomize-pull-requests)と[HelmのvaluesのPR設定](remediation-setup-kubernetes.md#helm-values-pull-requests)を参照してください。
+設定の詳細は[Kubernetesの対応付け](configuration-remediation.md#remediation-mappings-kubernetes)、設定例は[KustomizeのPR設定](remediation-setup-kubernetes-tags.md#kustomize-pull-requests)と[HelmのvaluesのPR設定](remediation-setup-kubernetes-tags.md#helm-values-pull-requests)を参照してください。
 
 ### KustomizeのPR {#kustomize-prs}
 
@@ -172,7 +172,7 @@ KestreLynxはKustomizeを展開しません。
 ### HelmのvaluesのPR {#helm-values-prs}
 
 Helmのvaluesでは、指定したキーの値から得るイメージ名を照合し、タグを更新できるかを決めます。
-[HelmのvaluesのPR設定](remediation-setup-kubernetes.md#helm-values-pull-requests)の例では、`web/app`・`worker/app`・`web/prepare`の共通条件を満たすと、`image.tag`を更新します。
+[HelmのvaluesのPR設定](remediation-setup-kubernetes-tags.md#helm-values-pull-requests)の例では、`web/app`・`worker/app`・`web/prepare`の共通条件を満たすと、`image.tag`を更新します。
 
 valuesの書き方に応じて、次のイメージ名をPodのspecのイメージ名と稼働イメージ名に照合します。
 
@@ -185,12 +185,12 @@ KestreLynxはHelmを描画しません。
 例えば、ほかのvaluesファイルやCIの`--set`がタグを上書きしていると、指定したキーを変更しても実際のイメージ指定に反映されません。
 KestreLynxは、次の上書きを確認しません。
 
-- Flux HelmReleaseの`spec.values`
-- Argo CDの`parameters`・`valuesObject`・`valuesFrom`
+- Flux HelmReleaseの`spec.values`・`spec.valuesFrom`
+- Argo CDの`parameters`・`valuesObject`・`values`・`valueFiles`
 - CIの`--set`
 - ほかのvaluesファイル
 
-PR本文には、値の上書きがなく影響を受けるコンテナをすべて列挙したという前提と、KestreLynxが確認した範囲を載せます。
+PR本文には、値の上書きがなく、そのキーでタグが決まるコンテナをすべて列挙したという前提と、KestreLynxが確認した範囲を載せます。
 ほかのツールがタグを管理していないことは確認していない旨も載せます。
 
 検出できるFluxの`$imagepolicy`コメントとArgo CD Image Updaterの書き戻しファイルは、[Helmのvaluesの編集制約](remediation-source-formats.md#helm-values-formats)に従って確認します。

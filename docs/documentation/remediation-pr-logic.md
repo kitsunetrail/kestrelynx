@@ -40,7 +40,7 @@ The update type, edit destination, and update content determine whether an updat
 | Update type | Compose, Dockerfile, language packages, Kubernetes manifests, Kustomize, or Helm values |
 | Edit destination | Repository, base branch, file, and edit locations |
 | Image update content | Image reference before the update, destination tag, and digest |
-| Kubernetes manifest, Kustomize, and Helm values update content | Containers affected by the tag change |
+| Kubernetes manifest, Kustomize, and Helm values update content | Containers whose tags are set by the entry being edited |
 | Language package update content | Packages and their positions in dependency files, adopted versions, and changes to version declarations |
 | Changes involving re-resolution through direct dependencies | Names and before-and-after versions of direct dependencies updated together, and the direct dependencies through which target packages were updated |
 
@@ -108,7 +108,7 @@ KestreLynx does not close an older PR solely to make room under the PR count lim
 The following common conditions apply to every update.
 
 - The destination repository, base branch, file, and edit locations match
-- The containers affected by the tag change match between the two PRs
+- The containers whose tags are set by the entry being edited match between the two PRs
 - The new PR resolves every finding that the older PR claimed to resolve
 - Both PRs are open
 - Neither PR has detected user modifications or was recovered solely from an identification marker

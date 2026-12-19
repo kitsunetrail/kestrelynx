@@ -138,7 +138,7 @@ See [Kubernetes manifest PRs](remediation-kubernetes-logic.md#kubernetes-manifes
 ## Kustomize formats {#kustomize-formats}
 
 For Kustomize, KestreLynx edits only `newTag` in the `images` entry named by `kustomize.image`.
-The KestreLynx setting `remediation.mappings[].kustomize.affects` lists containers affected by the tag change other than the container specified in `workload`.
+The KestreLynx setting `remediation.mappings[].kustomize.affects` lists every container whose tag is set by that `images` entry except the container specified in `workload`.
 
 The table shows supported declarations and conditions for matching the image name read from the file.
 
@@ -212,7 +212,7 @@ If only `newTag` in the first entry is changed to `1.27.3`, each entry specifies
 Editing the first entry is rejected because its resulting `nginx:1.27.3` also matches `name: nginx` in the second entry.
 Editing the second entry also results in `kustomize_image_chained`, because the image name written by the first entry matches `name: nginx` in the second entry.
 
-See [Kustomize and Helm values PRs](remediation-kubernetes-logic.md#kustomize-and-helm-prs) for checks on the containers listed in `workload` and `affects` and for regular init containers, and [Configure Kustomize PRs](remediation-setup-kubernetes.md#kustomize-pull-requests) for mapping configuration.
+See [Kustomize and Helm values PRs](remediation-kubernetes-logic.md#kustomize-and-helm-prs) for checks on the containers listed in `workload` and `affects` and for regular init containers, and [Configure Kustomize PRs](remediation-setup-kubernetes-tags.md#kustomize-pull-requests) for mapping configuration.
 
 ## Helm values formats {#helm-values-formats}
 
@@ -290,8 +290,8 @@ The following declarations and file conditions require manual action.
 | A file that is not of an editable type | `manifest_file_unusable` |
 | A file image name that differs from the Pod spec or running image name | `source_mismatch` |
 
-See [Kustomize and Helm values PRs](remediation-kubernetes-logic.md#kustomize-and-helm-prs) for checks on containers affected by the tag change and handling of regular init containers, and [Helm values PRs](remediation-kubernetes-logic.md#helm-values-prs) for assumptions about value overrides.
-See [Configure Helm values PRs](remediation-setup-kubernetes.md#helm-values-pull-requests) for mapping configuration, including `affects`.
+See [Kustomize and Helm values PRs](remediation-kubernetes-logic.md#kustomize-and-helm-prs) for checks on containers whose tags are set by the key specified in `helm_values.key` and handling of regular init containers, and [Helm values PRs](remediation-kubernetes-logic.md#helm-values-prs) for assumptions about value overrides.
+See [Configure Helm values PRs](remediation-setup-kubernetes-tags.md#helm-values-pull-requests) for mapping configuration, including `affects`.
 
 ## Dockerfile formats {#dockerfile-formats}
 

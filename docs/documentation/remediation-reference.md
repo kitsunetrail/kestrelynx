@@ -6,7 +6,7 @@ description: "Check update targets, input files and runtime versions for languag
 # Remediation support scope
 
 Use this page to check supported environments, update targets, input files, and runtimes for remediation plans and pull requests.
-For setup, see [Enabling remediation plans](remediation-setup.md#enable-fix-plans).
+To enable these features, see [Setup instructions by environment](getting-started.md#environments).
 
 Use the following sections to find what you need.
 
@@ -35,6 +35,23 @@ The table lists operating requirements and requirements for work containers.
 | Runtime for language updates | Versions in [Supported runtimes](#supported-runtimes) |
 | Sensor | Required only for [package removal PRs](remediation-removal.md#removal-requirements) |
 
+If you run KestreLynx on Docker, use work containers, and access the Docker API through a proxy, configure the proxy to allow the following Docker API endpoints used by KestreLynx.
+
+- `GET /version`
+- `GET /images/{name}/json`
+- `POST /images/create`
+- `DELETE /images/{name}`
+- `GET /containers/json`
+- `POST /containers/create`
+- `GET /containers/{id}/json`
+- `POST /containers/{id}/start`
+- `PUT /containers/{id}/archive`
+- `GET /containers/{id}/archive`
+- `POST /containers/{id}/wait`
+- `GET /containers/{id}/logs`
+- `POST /containers/{id}/kill`
+- `DELETE /containers/{id}`
+
 The table shows the target and files you can specify for each environment.
 
 | Running target | `workload` syntax | Files you can map |
@@ -48,6 +65,8 @@ For the files and directory scope each manager reads, follow its link in [Suppor
 
 Across all mappings with the same `workload`, use only one of `manifest`, `kustomize`, or `helm_values` to manage Kubernetes image tags.
 For the syntax of each value, see [Source mappings](configuration-remediation.md#remediation-mappings).
+
+On Kubernetes, remediation plans also require LIST access to `deployments`, `statefulsets`, `daemonsets`, and `cronjobs`, which the provided read-only ClusterRole already grants.
 
 The table shows Kubernetes plan contents, files a PR can update, and whether a work Pod is required.
 
@@ -84,7 +103,7 @@ How an old container still running after its tag is reassigned is handled depend
 | Reassign a tag with `docker tag` | containerd or overlay2 | Included in scans and remediation plans |
 
 If the containerd image store removes the old image, recreating the container with the new image makes it eligible.
-For configuration examples, see [Mapping docker run containers](remediation-setup-docker.md#docker-run-mappings).
+For a configuration example for a container started with `docker run`, see [Enabling remediation plans](getting-started-docker.md#docker-fix-plans) in the Docker setup guide.
 
 ### Supported targets {#supported-targets}
 

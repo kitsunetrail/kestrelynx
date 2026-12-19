@@ -1,5 +1,5 @@
 ---
-description: "KestreLynxで、Sensorが観測期間に使用を確認しなかったapkパッケージの削除PRをDockerとKubernetesで有効にする手順、残すパッケージの設定、マージ前の確認とマージ後の通知を説明します。"
+description: "KestreLynxが削除を提案するapkパッケージの条件と削除PRの前提を説明します。Sensorの観測日数と残すパッケージの設定、マージ前の確認事項、PR作成後の再確認と通知の変化を示します。"
 ---
 
 # パッケージの削除PR
@@ -36,87 +36,27 @@ USER node
 | 条件 | 内容 |
 | --- | --- |
 | イメージのOS | apkを使い、Trivyが`alpine`・`wolfi`・`chainguard`と報告するイメージが対象です（Debian・Ubuntu・RHEL系などは対象外）。 |
-| Sensor | [Docker](runtime-usage.md)または[Kubernetes](runtime-usage-kubernetes.md)にSensorを導入し、`runtime.enabled: true`を設定します。 |
+| Sensor | [Docker](getting-started-docker.md#docker-runtime)・[Docker Compose](getting-started-compose.md#compose-runtime)・[Kubernetes](getting-started-kubernetes.md#kubernetes-runtime)のいずれかの手順でSensorを導入し、`runtime.enabled: true`を設定します。 |
 | 修正PR | `remediation.enabled`と`remediation.pull_requests.enabled`を有効にし、[ワークロードをDockerfileに対応付けます](remediation-setup.md#map-source)。 |
 | Kubernetes | 言語パッケージの更新と同じ[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)を済ませます。 |
 
 ## 有効化 {#enable-removal}
 
-Dockerでは、KestreLynxを実行しているホストで次の手順を行います。
+パッケージの削除PRを有効にするには、[Docker](getting-started-docker.md#docker-removal)・[Docker Compose](getting-started-compose.md#compose-removal)・[Kubernetes](getting-started-kubernetes.md#kubernetes-removal)のセットアップの「パッケージの削除PRを有効にする」に従ってください。
 
-1. 作業用のディレクトリの`config.yml`で、既存の`remediation`に`package_removal`を足す
+### `work-offline/`のマニフェストに書く値 {#work-offline-values}
 
-    ```yaml
-    remediation:
-      package_removal:
-        enabled: true
-    ```
+[作業用Podのマニフェストの準備](remediation-setup-work-pods.md#work-pod-manifests)で`deploy/kubernetes/work/`の値を変えた場合は、`work-offline/`の同じ名前のファイルの同じキーに次の値を指定してください。
 
-2. 起動方法に合わせてKestreLynxを再起動する
+| `work/`で変えた値 | `work-offline/`に書く値 |
+| --- | --- |
+| 作業用namespaceの名前 | 変更後の名前に`-offline`を足した名前（全体で63文字以内） |
+| 作業用ServiceAccountの名前・PriorityClassの名前 | `work/`と同じ名前 |
+| KestreLynx本体のServiceAccount名とnamespace・`data.receiverRepository`・`data.arch` | `work/`と同じ値 |
+| `data.workRepositories`（`remediation.worker.registry`でミラーを使う場合） | `remediation.worker.registry`の値に`/library/alpine`を足したリポジトリ名 |
 
-    `docker run`で起動した場合は、次のコマンドを実行します。
-
-    ```sh
-    docker restart kestrelynx
-    ```
-
-    Composeで起動した場合は、`docker-compose.yml`のあるディレクトリで次のコマンドを実行します。
-
-    ```sh
-    docker compose restart
-    ```
-
-Kubernetesでは、apkの試算に使う作業用Podのnamespaceを準備してから、設定を反映します。
-
-1. KestreLynxのリポジトリを取得し、ルートディレクトリに移動する
-
-    ```sh
-    git clone https://github.com/kitsunetrail/kestrelynx.git
-    cd kestrelynx
-    ```
-
-2. `deploy/kubernetes/work-offline/`のマニフェストを適用する
-
-    [作業用Podのマニフェストの準備](remediation-setup-work-pods.md#work-pod-manifests)で`deploy/kubernetes/work/`の値を変えていない場合は、`work-offline/`のマニフェストを編集せずに適用してください。
-
-    値を変えた場合は、`work/`で書き換えたキーを`work-offline/`の同じ名前のファイルでも書き換え、次の表の値を指定してください。
-
-    | `work/`で変えた値 | `work-offline/`に書く値 |
-    | --- | --- |
-    | 作業用namespaceの名前 | 変更後の名前に`-offline`を足した名前（全体で63文字以内） |
-    | 作業用ServiceAccountの名前・PriorityClassの名前 | `work/`と同じ名前 |
-    | KestreLynx本体のServiceAccount名とnamespace・`data.receiverRepository`・`data.arch` | `work/`と同じ値 |
-    | `data.workRepositories`（`remediation.worker.registry`でミラーを使う場合） | `remediation.worker.registry`の値に`/library/alpine`を足したリポジトリ名 |
-
-    `51-validatingadmissionpolicybinding.yaml`の`metadata.name`は`kestrelynx-work-offline`のままにしてください。
-    試算用Podは`work/`の`20-priorityclass.yaml`と`50-validatingadmissionpolicy.yaml`で作成したリソースを共用し、`work-offline/40-networkpolicy.yaml`の`spec.egress`は空のリスト`[]`のままにします。
-
-    リポジトリのルートで、namespace、制限、ポリシーのパラメータ、binding、操作権限の順に適用します。
-
-    ```sh
-    kubectl apply -f deploy/kubernetes/work-offline/00-namespace.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/30-resourcequota.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/40-networkpolicy.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/52-policy-params.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/51-validatingadmissionpolicybinding.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/10-rbac.yaml
-    ```
-
-3. KestreLynxの設定を置いた作業用のディレクトリに戻り、Dockerの手順と同じように`config.yml`の`remediation.package_removal.enabled`を`true`にする
-
-4. `config.yml`からSecretを更新し、KestreLynx本体を再起動して完了を確認する
-
-    ```sh
-    kubectl create secret generic kestrelynx-config \
-      --namespace kestrelynx \
-      --from-file=config.yml=config.yml \
-      --dry-run=client -o yaml | kubectl apply -f -
-    kubectl rollout restart -n kestrelynx deployment/kestrelynx
-    kubectl rollout status -n kestrelynx deployment/kestrelynx
-    ```
-
-Sensorは各コンテナを起動時から観測する必要があるため、導入前から動いているコンテナはSensorの稼働中に作り直してください。
-対象のすべてのコンテナで起動時から`observation_days`日（既定7日）の観測が続くと、それ以降のスキャンで初めて候補が出ます。
+`51-validatingadmissionpolicybinding.yaml`の`metadata.name`は`kestrelynx-work-offline`のままにしてください。
+試算用Podは`work/`の`20-priorityclass.yaml`と`50-validatingadmissionpolicy.yaml`で作成したリソースを共用し、`work-offline/40-networkpolicy.yaml`の`spec.egress`は空のリスト`[]`のままにします。
 
 ## 設定 {#removal-settings}
 

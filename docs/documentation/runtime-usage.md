@@ -1,5 +1,5 @@
 ---
-description: "Set up the KestreLynx Sensor on a Docker host and learn what in_use, not_observed, and unavailable mean in notifications. Kubernetes setup has a separate page."
+description: "Learn what Docker runtime usage results mean and review KestreLynx Sensor requirements, status, permissions, manual startup, and observation limits."
 ---
 
 # Runtime usage
@@ -11,7 +11,8 @@ description: "Set up the KestreLynx Sensor on a Docker host and learn what in_us
 
 An optional Sensor container on a Docker host observes packages used by running programs.
 KestreLynx includes the observations in Slack and webhook notifications.
-For Kubernetes, see the separate [Sensor setup on Kubernetes](runtime-usage-kubernetes.md) page.
+
+For installation on Kubernetes, see [Enabling runtime usage](getting-started-kubernetes.md#kubernetes-runtime).
 
 Runtime usage does not change vulnerability priority.
 
@@ -102,20 +103,7 @@ Files in containers using `docker-default` can be read.
 
 ### Enable runtime usage
 
-To enable runtime usage, update the main agent's configuration and restart it.
-
-1. Add the following setting to the main agent's `config.yml`.
-
-    ```yaml
-    runtime:
-      enabled: true
-    ```
-
-2. Run the following command in the main agent's Compose directory.
-
-    ```bash
-    docker compose restart
-    ```
+To enable runtime usage on a Docker host, follow the “Enabling runtime usage” section of the setup guide for [Docker](getting-started-docker.md#docker-runtime) or [Docker Compose](getting-started-compose.md#compose-runtime).
 
 The main agent uses the Docker API to create and start `kestrelynx-sensor` from its own image and sets the label `io.kestrelynx.runtime.exclude: "true"` to exclude the container from usage assessment.
 The Sensor saves evidence in the named volume `kestrelynx-runtime`.

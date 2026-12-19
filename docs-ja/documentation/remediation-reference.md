@@ -6,7 +6,7 @@ description: "KestreLynxの修正計画と修正PRを利用できるDockerとKub
 # 修正計画と修正PRの対応範囲
 
 修正計画と修正PRを利用できる環境、更新対象、入力ファイル、実行環境を確認するページです。
-有効化は[修正計画の有効化](remediation-setup.md#enable-fix-plans)を参照してください。
+有効化の方法は、セットアップの[環境ごとの手順](getting-started.md#environments)を参照してください。
 
 調べたいことに応じて、次の節を参照してください。
 
@@ -35,6 +35,23 @@ description: "KestreLynxの修正計画と修正PRを利用できるDockerとKub
 | 言語更新の実行環境 | [対応する実行環境](#supported-runtimes)に記載した版 |
 | Sensor | [パッケージの削除PR](remediation-removal.md#removal-requirements)にのみ必要 |
 
+KestreLynxをDockerで動かして作業用コンテナを使い、Docker APIのプロキシを経由する場合は、プロキシでKestreLynxが使う次のDocker APIを許可してください。
+
+- `GET /version`
+- `GET /images/{name}/json`
+- `POST /images/create`
+- `DELETE /images/{name}`
+- `GET /containers/json`
+- `POST /containers/create`
+- `GET /containers/{id}/json`
+- `POST /containers/{id}/start`
+- `PUT /containers/{id}/archive`
+- `GET /containers/{id}/archive`
+- `POST /containers/{id}/wait`
+- `GET /containers/{id}/logs`
+- `POST /containers/{id}/kill`
+- `DELETE /containers/{id}`
+
 環境ごとの対象と、指定できるファイルを示します。
 
 | 稼働しているもの | `workload`の書き方 | 対応付けられるファイル |
@@ -48,6 +65,8 @@ description: "KestreLynxの修正計画と修正PRを利用できるDockerとKub
 
 Kubernetesのイメージタグは、同じ`workload`を指定する対応付け全体で、`manifest`・`kustomize`・`helm_values`のうち1種類だけで管理します。
 各値の書き方は[ソースの対応付け](configuration-remediation.md#remediation-mappings)を参照してください。
+
+Kubernetesの修正計画では追加で`deployments`・`statefulsets`・`daemonsets`・`cronjobs`をLISTしますが、配布の読み取り専用ClusterRoleに権限の追加は不要です。
 
 Kubernetesで計画に出る内容、PRで更新できるファイル、作業用Podの要否を示します。
 
@@ -84,7 +103,7 @@ Kubernetesで計画に出る内容、PRで更新できるファイル、作業�
 | `docker tag`でタグを付け替える | containerd・overlay2 | スキャン・修正計画の対象 |
 
 containerdのイメージストアで古いイメージが消えた場合は、新しいイメージでコンテナを作り直すと対象になります。
-設定例は[docker runのコンテナの対応付け](remediation-setup-docker.md#docker-run-mappings)を参照してください。
+`docker run`で起動したコンテナの設定例は、Dockerのセットアップの[修正計画を有効にする](getting-started-docker.md#docker-fix-plans)を参照してください。
 
 ### 更新対象 {#supported-targets}
 

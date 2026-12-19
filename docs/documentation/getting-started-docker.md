@@ -103,7 +103,9 @@ To also check Dockerfile base images or language packages, map the target contai
     docker restart kestrelynx
     ```
 
-5. Run `docker logs -f kestrelynx` and verify that `fix plan enabled` includes `pull_requests=false` and that `fix plan built` appears after the scan.
+5. Run `docker logs -f kestrelynx` and verify that `fix plan enabled` shows `pull_requests=false` and a `mappings` count matching the number of configured source mappings, and that `fix plan built` appears after the scan.
+
+    Even if all three candidate counts in `fix plan built` (`update_candidate`, `dependency_update_candidates`, and `dockerfile_update_candidates`) are zero, this does not mean that remediation plans are disabled.
 
     Check the target images and update candidates in the [notification](remediation-results.md#slack-fields) or in [`plan.json`](remediation-pr-logic.md#stored-records) if you have no notification destination configured.
     If you configured source mappings, also verify the workloads and target files in `config.yml`.
@@ -171,7 +173,11 @@ Configure KestreLynx to start a GitHub Actions workflow for images whose finding
 
     If you use `docker build`, add `--pull`.
 
-3. In `config.yml`, add the rebuild workflow to the source mapping for remediation plans.
+3. Commit the edited workflow file to the mapping's `base_branch`.
+
+    If `base_branch` differs from the repository's default branch, place the same workflow file on the default branch as well.
+
+4. In `config.yml`, add the rebuild workflow to the source mapping for remediation plans.
 
     ```yaml
     remediation:
@@ -192,16 +198,19 @@ Configure KestreLynx to start a GitHub Actions workflow for images whose finding
     Replace `example-token` with the token you obtained in [Preparing GitHub access](remediation-setup.md#prepare-github-access).
     If you also use remediation pull requests, keep the `pull_requests` setting from [Enabling remediation pull requests](#docker-pull-requests) and the token permissions required for both features.
 
-4. Run the following command to apply the changes.
+5. Run the following command to apply the changes.
 
     ```bash
     docker restart kestrelynx
     ```
 
-5. After a scan with findings eligible for a rebuild, check the notification for a line starting with `Rebuild:` and containing `in CI`.
+6. After a scan with findings eligible for a rebuild, check the Slack notification for a line starting with `Rebuild:` and containing `in CI`.
 
-    If you have no notification destination configured, run `docker logs -f kestrelynx` and check the `rebuild request` lines.
+    For a generic webhook, check the [rebuild fields](webhook-remediation-rebuild-reference.md).
+    If you are [running without a notification destination](configuration-notifications.md#no-notify-destination), run `docker logs -f kestrelynx` and check both the `rebuild request` and `rebuild problem` lines.
+
     See [Workflow start and follow-up results](remediation-update-results.md#workflow-results) for how to interpret the results.
+    If the workflow does not start, see [Checking a workflow that does not start](remediation-troubleshooting.md#check-missing-rebuild).
 
 ## Enabling runtime usage {#docker-runtime}
 

@@ -63,7 +63,7 @@
 イメージタグと依存ファイルの更新PRでは、次の部分を更新できます。
 
 - Composeファイルの配布イメージのタグ
-- Kubernetesのプレーンなマニフェストのイメージタグ、[Kustomizeの`images[].newTag`](docs-ja/documentation/remediation-setup-kubernetes.md#kustomize-pull-requests)、[Helmのvaluesのイメージタグ](docs-ja/documentation/remediation-setup-kubernetes.md#helm-values-pull-requests)
+- Kubernetesのプレーンなマニフェストのイメージタグ、[Kustomizeの`images[].newTag`](docs-ja/documentation/remediation-setup-kubernetes-tags.md#kustomize-pull-requests)、[Helmのvaluesのイメージタグ](docs-ja/documentation/remediation-setup-kubernetes-tags.md#helm-values-pull-requests)
 - Dockerfileのベースイメージのタグ
 - npm・pnpm・pip・uv・Go・Maven（`pom.xml`）・Gradle（`gradle.lockfile`）・Rust（`Cargo.lock`）・Ruby（`Gemfile.lock`）・PHP（`composer.lock`）の依存ファイル
 

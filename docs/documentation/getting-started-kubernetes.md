@@ -225,6 +225,8 @@ To update image tags in manifests, Dockerfile base images, or language packages,
 
 1. Check the target container's `workload=` value (`<kind>/<namespace>/<name>/<container>`) on the `running workload` lines in the startup logs.
 
+    For example, `deployment/example/web/app` identifies the kind `deployment`, namespace `example`, workload name `web`, and container name `app`.
+
     If you run KestreLynx inside the cluster, use the following command.
 
     ```bash
@@ -258,7 +260,7 @@ To update image tags in manifests, Dockerfile base images, or language packages,
 
     For a private repository, remove the leading `# ` from the `github` and `token` lines and replace `example-token` with the token you obtained in [Preparing GitHub access](remediation-setup.md#prepare-github-access).
 
-    Use one of `manifest`, [`kustomize`](remediation-setup-kubernetes.md#kustomize-pull-requests), or [`helm_values`](remediation-setup-kubernetes.md#helm-values-pull-requests) based on how you manage image tags.
+    Use one of `manifest`, [`kustomize`](remediation-setup-kubernetes-tags.md#kustomize-pull-requests), or [`helm_values`](remediation-setup-kubernetes-tags.md#helm-values-pull-requests) based on how you manage image tags.
     Omit the keys for targets you do not want to update.
 
 3. If you use private images, add [registry credentials](remediation-setup.md#configure-registry-auth) at the top level of `config.yml` (skip to step 4 if you already configured all required hosts in [Authenticate to private registries inside the cluster](#kubernetes-private-registry)).
@@ -291,9 +293,10 @@ To update image tags in manifests, Dockerfile base images, or language packages,
     docker restart kestrelynx
     ```
 
-5. Verify that `fix plan enabled` includes `pull_requests=false` in the logs and that `fix plan built` appears after the scan.
+5. Verify that the `fix plan enabled` log entry shows `pull_requests=false` and a `mappings` count matching the number of configured source mappings, and that `fix plan built` appears after the scan.
 
     Run `kubectl logs -n kestrelynx deployment/kestrelynx -f` if KestreLynx runs inside the cluster or `docker logs -f kestrelynx` if it runs outside the cluster.
+    Even if all three candidate counts in `fix plan built` (`update_candidate`, `dependency_update_candidates`, and `dockerfile_update_candidates`) are zero, this does not mean that remediation plans are disabled.
 
     Check the target images and update candidates in the [notification](remediation-results.md#slack-fields) or in [`plan.json`](remediation-pr-logic.md#stored-records) if you have no notification destination configured.
     If you configured source mappings, also verify the workloads and target files in `config.yml`.
@@ -356,7 +359,10 @@ If you target multiple clusters, assign [PR creation](remediation-setup.md#enabl
 
     Run `kubectl logs -n kestrelynx deployment/kestrelynx -f` if KestreLynx runs inside the cluster or `docker logs -f kestrelynx` if it runs outside the cluster.
 
-    Check the PR status on the [“Pull request” line](remediation-results.md#slack-fields) in the next notification.
+    In the `pull request stage finished` log entry, `created` shows the number of PRs created and `problems` counts problems that stopped writes during PR processing, such as blocked writes or failures to save records.
+    Failures to create individual PRs are excluded from `problems`.
+
+    Check the status of each PR on the [“Pull request” line](remediation-results.md#slack-fields) in the next notification.
 
 ## Enabling CI rebuilds {#kubernetes-rebuilds}
 
@@ -380,7 +386,11 @@ Configure KestreLynx to start a GitHub Actions workflow for images whose finding
 
     If you use `docker build`, add `--pull`.
 
-3. In `config.yml`, add the rebuild workflow to the source mapping for remediation plans.
+3. Commit the edited workflow file to the mapping's `base_branch`.
+
+    If `base_branch` differs from the repository's default branch, place the same workflow file on the default branch as well.
+
+4. In `config.yml`, add the rebuild workflow to the source mapping for remediation plans.
 
     ```yaml
     remediation:
@@ -406,7 +416,7 @@ Configure KestreLynx to start a GitHub Actions workflow for images whose finding
     Replace `example-token` with the token you obtained in [Preparing GitHub access](remediation-setup.md#prepare-github-access).
     If you also use remediation pull requests, keep the `pull_requests` setting from [Enabling remediation pull requests](#kubernetes-pull-requests) and the token permissions required for both features.
 
-4. Apply the changes using the commands for your setup.
+5. Apply the changes using the commands for your setup.
 
     If you run KestreLynx inside the cluster, run the following commands in the working directory.
 
@@ -425,11 +435,13 @@ Configure KestreLynx to start a GitHub Actions workflow for images whose finding
     docker restart kestrelynx
     ```
 
-5. After a scan with findings eligible for a rebuild, check the notification for a line starting with `Rebuild:` and containing `in CI`.
+6. After a scan with findings eligible for a rebuild, check the Slack notification for a line starting with `Rebuild:` and containing `in CI`.
 
-    If you have no notification destination configured, run `kubectl logs -n kestrelynx deployment/kestrelynx -f` if KestreLynx runs inside the cluster or `docker logs -f kestrelynx` if it runs outside the cluster, and check the `rebuild request` lines.
+    For a generic webhook, check the [rebuild fields](webhook-remediation-rebuild-reference.md).
+    If you are [running without a notification destination](configuration-notifications.md#no-notify-destination), run `kubectl logs -n kestrelynx deployment/kestrelynx -f` if KestreLynx runs inside the cluster or `docker logs -f kestrelynx` if it runs outside the cluster, and check both the `rebuild request` and `rebuild problem` lines.
 
     See [Workflow start and follow-up results](remediation-update-results.md#workflow-results) for how to interpret the results.
+    If the workflow does not start, see [Checking a workflow that does not start](remediation-troubleshooting.md#check-missing-rebuild).
 
 ## Enabling runtime usage {#kubernetes-runtime}
 
@@ -500,7 +512,7 @@ Prepare the namespace for the work Pods that use apk to simulate removal, then a
 
 2. Apply the manifests in `deploy/kubernetes/work-offline/` in the following order.
 
-    If you changed values in `deploy/kubernetes/work/`, follow [Enable package removal](remediation-removal.md#enable-removal) to edit the `work-offline/` manifests before applying them.
+    If you changed values in `deploy/kubernetes/work/`, check [Values for the `work-offline/` manifests](remediation-removal.md#work-offline-values) and edit the manifests before applying them.
 
     ```bash
     kubectl apply -f deploy/kubernetes/work-offline/00-namespace.yaml

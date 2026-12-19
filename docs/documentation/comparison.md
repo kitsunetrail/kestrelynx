@@ -87,7 +87,7 @@ KestreLynx creates update pull requests only when enabled in settings; this is d
 
 - Monitoring covers only Docker or Kubernetes containers running when they are discovered, as described in the [scan scope](scan-logic.md#scan-targets)
 - This monitoring does not replace scans in CI
-- Remediation plans and update pull requests are experimental and disabled by default, with enablement described in [setup](remediation-setup.md)
+- Remediation plans and update pull requests are experimental and disabled by default, with enablement described in the [setup instructions by environment](getting-started.md#environments)
 - CI rebuilds are disabled by default, and you decide which steps the workflow performs when [enabling CI rebuilds](remediation-setup-rebuild.md), including building, pushing to a registry, and deploying
 - Editing files requires a mapping between a running container and files in a GitHub repository, with supported formats and conditions described in the [reference](remediation-reference.md)
 - Language package sources are limited to public npm, public PyPI, the public Go module proxy with `sum.golang.org`, Maven Central, crates.io, RubyGems, and Packagist
@@ -124,7 +124,7 @@ KestreLynx creates update pull requests only when enabled in settings; this is d
 Checked on 2026-10-31
 
 - KestreLynx
-    - [Overview](remediation.md), [Setup](remediation-setup.md), [Update checks and update pull request handling](remediation-logic.md)
+    - [Overview](remediation.md), [Setup instructions by environment](getting-started.md#environments), [Update checks and update pull request handling](remediation-logic.md)
     - [Reading results](remediation-results.md), [Supported inputs](remediation-reference.md), [Scan scope](scan-logic.md), [History and resolution](diff-logic.md)
     - [Demo update pull request #1](https://github.com/kitsunetrail/kestrelynx-demo/pull/1), [Demo results after container replacement](../index.md)
     - [Supported targets](remediation-reference.md#supported-targets), [Scope and requirements](remediation-reference.md#scope-and-requirements), [Supported file formats](remediation-reference.md#supported-inputs)

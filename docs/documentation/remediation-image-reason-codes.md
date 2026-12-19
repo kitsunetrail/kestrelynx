@@ -242,11 +242,11 @@ These codes describe whether an `images` entry in a kustomization can be edited.
 | `kustomize_variable` | A value in the `images` entry contains a variable | [Kustomize formats](remediation-source-formats.md#kustomize-formats) |
 | `kustomize_template` | The kustomization contains a template expression | [Kustomize formats](remediation-source-formats.md#kustomize-formats) |
 | `kustomize_image_automation` | The `newTag` line has a Flux image automation `$imagepolicy` comment | [Kustomize formats](remediation-source-formats.md#kustomize-formats) |
-| `init_container_unverified` | An ordinary init container listed in a Kustomize or Helm values mapping cannot be confirmed to have used the same image as a listed running container in the same Pod | [Kustomize PRs](remediation-kubernetes-logic.md#kustomize-prs) · [Helm values PRs](remediation-kubernetes-logic.md#helm-values-prs) |
+| `init_container_unverified` | The image used by an ordinary init container cannot be verified using scan results from a running container in the same Pod | [Kustomize PRs](remediation-kubernetes-logic.md#kustomize-prs) · [Helm values PRs](remediation-kubernetes-logic.md#helm-values-prs) |
 
 ### Helm values {#source-helm-reasons}
 
-These codes describe whether a values image setting can be edited and whether affected containers have been declared.
+These codes indicate whether the image setting in the values file can be edited and whether the mapping includes the containers whose tags are set by the selected values key.
 
 | Code | Meaning | Details |
 | --- | --- | --- |
@@ -262,9 +262,9 @@ These codes describe whether a values image setting can be edited and whether af
 | `helm_anchor_or_alias` | A node on the path to the key has an anchor or alias | [Helm values formats](remediation-source-formats.md#helm-values-formats) |
 | `helm_merge_key` | A mapping on the path to the key has a merge key | [Helm values formats](remediation-source-formats.md#helm-values-formats) |
 | `helm_image_automation` | An image line has a Flux image automation `$imagepolicy` comment | [Helm values formats](remediation-source-formats.md#helm-values-formats) |
-| `undeclared_affected_workload` | A container absent from the mapping's `workload` and `kustomize.affects` or `helm_values.affects` declares the same image reference and could be affected by the edit | [Kustomize PRs](remediation-kubernetes-logic.md#kustomize-prs) · [Helm values PRs](remediation-kubernetes-logic.md#helm-values-prs) |
+| `undeclared_affected_workload` | A container missing from the mapping's `workload` and `affects` declares the same image reference, so its tag may also change | [Kustomize PRs](remediation-kubernetes-logic.md#kustomize-prs) · [Helm values PRs](remediation-kubernetes-logic.md#helm-values-prs) |
 
-`affects` lists containers other than `workload` that are affected by the tag change, including ordinary init containers.
+`affects` lists containers other than `workload` whose tags are set by the `images` entry or values key being edited, including ordinary init containers.
 
 ### Dependency files {#source-dependency-reasons}
 

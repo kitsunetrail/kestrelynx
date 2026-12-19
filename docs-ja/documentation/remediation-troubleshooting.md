@@ -78,7 +78,7 @@ kubectl -n kestrelynx logs deployment/kestrelynx -c kestrelynx > kestrelynx.log 
 | 表示または症状 | 対処 | 参照先 |
 | --- | --- | --- |
 | `container/<名前>`の項目がない | 対応付けの`workload`を、`container/`に`docker ps`の`NAMES`の値を続けた値に直す | [docker runのコンテナ](remediation-reference.md#docker-run-containers) |
-| ログに`use the Compose key instead`を含む警告が出る（警告の原因となる状態が続く間は1回だけ表示） | 対応付けの`workload`を警告の`use`に示された`compose/<project>/<service>`に変える | [ワークロードキーの確認](remediation-setup-docker.md#identify-workload) |
+| ログに`use the Compose key instead`を含む警告が出る（警告の原因となる状態が続く間は1回だけ表示） | 対応付けの`workload`を警告の`use`に示された`compose/<project>/<service>`に変える | [Docker Composeで修正計画を有効にする](getting-started-compose.md#compose-fix-plans) |
 | 同じタグでビルドし直した後、古いコンテナの項目がない | コンテナを新しいイメージで作り直す | [docker runのコンテナ](remediation-reference.md#docker-run-containers) |
 | `plan.json`に計画があるが通知がない | KestreLynxのログの配信失敗と、通知の送信条件を確認する | [スキャン通知の送信条件](notification-conditions.md#notification-conditions)・[修正計画の再送](notification-conditions.md#remediation-redelivery) |
 | `source_not_found`：「取得元のリポジトリまたはブランチが見つからない」 | 対応付けの`repository`・`base_branch`・`dependencies.directory`を実在する値に直す | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
@@ -178,7 +178,7 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 | 修正計画のイメージの「更新候補」にPRも理由もなく、Composeのサービスの対応付けに`compose`がない | 対応付けに`compose`を設定する | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | 修正計画のイメージの「更新候補」にPRも理由もなく、Kubernetesのワークロードの対応付けに`manifest`・`kustomize`・`helm_values`のいずれもない | 対応付けに`manifest`・`kustomize`・`helm_values`のいずれかを設定する | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | 修正計画のイメージの「更新候補」にPRも理由もなく、対象が`docker run`で起動したコンテナ（`container/<名前>`） | KestreLynxは`docker run`で起動したコンテナにはイメージタグを変更するPRを作らない | [docker runのコンテナ](remediation-reference.md#docker-run-containers) |
-| `undeclared_affected_workload`：「列挙されていないコンテナが images の項目の値を宣言しており、編集の影響を受けうる」（詳細に示されたコンテナもタグの変更の対象にする場合） | 対応付けの`affects`に詳細に示されたコンテナを足す | [KustomizeのPR設定](remediation-setup-kubernetes.md#kustomize-pull-requests)・[HelmのvaluesのPR設定](remediation-setup-kubernetes.md#helm-values-pull-requests) |
+| `undeclared_affected_workload`：「列挙されていないコンテナが images の項目の値を宣言しており、編集の影響を受けうる」（詳細に示されたコンテナもタグの変更の対象にする場合） | 対応付けの`affects`に詳細に示されたコンテナを足す | [KustomizeのPR設定](remediation-setup-kubernetes-tags.md#kustomize-pull-requests)・[HelmのvaluesのPR設定](remediation-setup-kubernetes-tags.md#helm-values-pull-requests) |
 | `undeclared_affected_workload`で、詳細に示されたコンテナをタグの変更の対象にしない場合 | 詳細に示されたコンテナが、対応付けた項目の値と同じイメージ参照を宣言しないようにマニフェストを変えて配置する | [KustomizeとHelmのvaluesのPR](remediation-kubernetes-logic.md#kustomize-and-helm-prs) |
 | `init_container_unverified`：「列挙した init container が、稼働コンテナと同じイメージを動かしたことを確認できない」（詳細に`no running container of the set runs in the same Pod`がある） | init containerと同じPodで対象イメージを使う稼働コンテナを、対応付けの`affects`に追加する | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | `init_container_unverified`で、詳細に`it ran the same image entity as`がある | init containerのマニフェストのイメージ参照を、詳細に示された稼働コンテナの参照に合わせてPodを作り直す | [KustomizeとHelmのvaluesのPR](remediation-kubernetes-logic.md#kustomize-and-helm-prs) |
@@ -220,7 +220,7 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 
 次の順に確認してください。
 
-1. [再ビルドの起動の有効化](remediation-setup-rebuild.md)を参照し、`remediation.enabled`が`true`で、対象の対応付けに`dockerfile`と`rebuild_workflow`があることを確認する
+1. [Dockerfileの対応付けにworkflowを指定する](remediation-setup-rebuild.md#map-rebuild-workflow)の設定例を参照し、`remediation.enabled`が`true`で、対象の対応付けに`dockerfile`と`rebuild_workflow`があることを確認する
 2. [workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照し、修正計画の通知の`再ビルド: CI の`で始まる行と「CI の起動」に、起動できなかった理由や見送った理由が出ていないかを確認する
 3. 起動の結果がどこにも出ていない場合は、[起動する項目](remediation-rebuild-logic.md#rebuild-eligibility)と[起動しないイメージ](remediation-rebuild-logic.md#rebuild-excluded-images)を参照し、所見が起動の対象かを確認する
 4. 以前の起動の結果が表示されていて新しい実行がない場合は、[同じ内容で繰り返し起動しない決まり](remediation-rebuild-logic.md#rebuild-deduplication)を参照し、同じ内容で既に起動していないかを確認する

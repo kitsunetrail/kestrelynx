@@ -122,9 +122,9 @@ KustomizeとHelmのvaluesのPR本文のコンテナ一覧は、設定の`workloa
 
 PRで変更するコンテナは、KestreLynxの設定で変えられます。
 
-- マニフェストのPRで変更しないと記載された通常のコンテナ・ネイティブsidecarもKestreLynxに更新させるには、そのコンテナの[対応付け](remediation-setup-kubernetes.md#kubernetes-pull-requests)を足す
+- マニフェストのPRで変更しないと記載された通常のコンテナ・ネイティブsidecarもKestreLynxに更新させるには、そのコンテナの[対応付け](remediation-setup-kubernetes-tags.md#kubernetes-pull-requests)を足す
 - マニフェストのPRでは、通常のinit containerは、対応付けを足してもKestreLynxは編集しない（[マニフェストの形式](remediation-source-formats.md#manifest-formats)）
-- [Kustomize](remediation-setup-kubernetes.md#kustomize-pull-requests)・[Helmのvalues](remediation-setup-kubernetes.md#helm-values-pull-requests)で一覧にないコンテナにも変更が効く場合は、`affects`に足す
+- [Kustomize](remediation-setup-kubernetes-tags.md#kustomize-pull-requests)・[Helmのvalues](remediation-setup-kubernetes-tags.md#helm-values-pull-requests)で一覧にないコンテナにも変更が効く場合は、`affects`に足す
 
 確認範囲の仕組みは[KustomizeのPR](remediation-kubernetes-logic.md#kustomize-prs)と[HelmのvaluesのPR](remediation-kubernetes-logic.md#helm-values-prs)を参照してください。
 

@@ -73,17 +73,17 @@ Sensorは[パッケージの削除PR](remediation-removal.md#removal-requirement
 
 この章のページを、調べたい内容別に案内します。
 
-導入時に読む概要と有効化の手順は、次のページにあります。
+有効化の方法は、セットアップの[環境ごとの手順](getting-started.md#environments)を参照してください。
+機能の概要と有効化に必要な準備の詳細は、次のページにあります。
 
 | 知りたいこと | ページ |
 | --- | --- |
 | 機能の全体像と利用者が行う作業 | [修正計画と修正PR（概要）](#overview) |
-| 有効化に必要な共通の設定 | [共通の準備](remediation-setup.md) |
-| Compose・docker runの有効化手順 | [Docker](remediation-setup-docker.md) |
-| Kubernetesの有効化手順 | [Kubernetes](remediation-setup-kubernetes.md) |
+| GitHubアクセス、ソースの対応付け、非公開イメージの認証、PR作成の前提 | [修正計画と修正PRの準備](remediation-setup.md) |
+| Kubernetesのイメージタグを書き換えるファイルとベースイメージを書き換えるDockerfileの指定方法 | [Kubernetesのイメージタグ更新の準備](remediation-setup-kubernetes-tags.md) |
 | Kubernetesでパッケージマネージャーを実行する使い捨てPodの設定 | [Kubernetesの作業用Pod](remediation-setup-work-pods.md) |
-| GitHub ActionsのworkflowとDockerfileの対応付けの設定 | [再ビルドの起動](remediation-setup-rebuild.md) |
-| apkパッケージの削除PRの有効化とマージ前の確認 | [パッケージの削除PR](remediation-removal.md#removal-overview) |
+| GitHub Actionsのworkflowの準備とDockerfileの対応付け | [再ビルド用のworkflowの準備とDockerfileの対応付け](remediation-setup-rebuild.md) |
+| apkパッケージの削除PRの対象と前提、設定、マージ前の確認 | [パッケージの削除PR](remediation-removal.md#removal-requirements) |
 
 通知の読み方は、導入時に結果を確認するために読みます。
 更新結果やPRの確認、問題の切り分けに必要なページも合わせて示します。

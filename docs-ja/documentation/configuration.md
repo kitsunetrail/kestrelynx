@@ -132,8 +132,8 @@ KestreLynxは、新しいリリースが出たことを知らせるため、各�
 
 ## 稼働時の使用状況 {#runtime}
 
-[稼働時の使用状況](runtime-usage.md)は実験的な機能です。Sensorの導入手順、観測の判定方法、通知オフの条件と通知の再開、権限はリンク先を参照してください。
-Kubernetesの導入手順は[KubernetesでのSensorの導入](runtime-usage-kubernetes.md)に記載しています。
+[稼働時の使用状況](runtime-usage.md)は実験的な機能です。観測の判定方法、通知オフの条件と通知の再開、権限はリンク先を参照してください。
+Sensorの導入手順は、[Docker](getting-started-docker.md#docker-runtime)・[Docker Compose](getting-started-compose.md#compose-runtime)・[Kubernetes](getting-started-kubernetes.md#kubernetes-runtime)のセットアップを参照してください。
 
 `io.kestrelynx.runtime.exclude=true`のラベルを持つコンテナは使用状況の判定から外します。値は小文字の`true`だけが該当します。
 

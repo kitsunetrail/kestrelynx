@@ -391,7 +391,7 @@ GitHubは、`base_branch`に指定したブランチのworkflowの宣言で入�
 KestreLynxも、修正計画に使った`base_branch`のコミットのworkflowで`no_cache`の宣言を確かめます。
 
 `workflow_dispatch`で起動するには、workflowのファイルが既定のブランチにも必要です。
-設定例は[再ビルドの起動の有効化](remediation-setup-rebuild.md)を参照してください。
+`no_cache`の設定例は[キャッシュを使わずにビルドできるようにする](remediation-setup-rebuild.md#configure-rebuild-no-cache)を参照してください。
 
 ### tokenと起動先を確かめる {#rebuild-access-reasons}
 
@@ -405,7 +405,7 @@ GitHubがtokenを受け付けなかった場合や、指定したworkflowやブ�
 | `rebuild_ref_not_found` | `` `base_branch` のブランチが見つからない `` | 対応付けの`base_branch`に、起動先のリポジトリにあるブランチ名を指定する |
 
 tokenには、起動先のリポジトリのContentsを読み取る権限も必要です。
-tokenと対応付けの設定は[再ビルドの起動の有効化](remediation-setup-rebuild.md)を参照してください。
+tokenの権限は[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)、対応付けの例は[Dockerfileの対応付けにworkflowを指定する](remediation-setup-rebuild.md#map-rebuild-workflow)を参照してください。
 
 ### GitHubが起動を受け付けなかった場合 {#rebuild-refusal-reasons}
 

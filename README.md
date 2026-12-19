@@ -65,7 +65,7 @@ The following features are available for findings detected in running images.
 Pull requests to update image tags and dependency files can change the following parts of your files.
 
 - Published image tags in Compose files
-- Image tags in plain Kubernetes manifests, [Kustomize `images[].newTag`](docs/documentation/remediation-setup-kubernetes.md#kustomize-pull-requests), and [image tags in Helm values](docs/documentation/remediation-setup-kubernetes.md#helm-values-pull-requests)
+- Image tags in plain Kubernetes manifests, [Kustomize `images[].newTag`](docs/documentation/remediation-setup-kubernetes-tags.md#kustomize-pull-requests), and [image tags in Helm values](docs/documentation/remediation-setup-kubernetes-tags.md#helm-values-pull-requests)
 - Base image tags in Dockerfiles
 - Dependency files for npm, pnpm, pip, uv, Go, Maven (`pom.xml`), Gradle (`gradle.lockfile`), Rust (`Cargo.lock`), Ruby (`Gemfile.lock`), and PHP (`composer.lock`)
 

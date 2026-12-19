@@ -12,14 +12,17 @@ KestreLynx runs npm, pnpm, pip, uv, Go, Gradle, Rust, Ruby, and PHP updates in d
 Maven updates use KestreLynx to edit `pom.xml` and Trivy to scan it, so they do not require work Pod setup.
 
 First, follow [Preparing GitHub access](remediation-setup.md#prepare-github-access) to configure a GitHub token with the permissions required for remediation PRs.
-Follow [Mapping the source](remediation-setup.md#map-source) to set `dependencies.directory` in the target entry in `remediation.mappings`.
+Only if you are updating language packages, follow [Mapping the source](remediation-setup.md#map-source) to set `dependencies.directory` in the target entry in `remediation.mappings`.
 
 Prepare work Pods in this order.
 
 1. Check the [requirements](#work-pod-requirements)
 2. Edit the files following [Preparing the manifests](#work-pod-manifests)
 3. Run the commands in [Applying the manifests](#work-pod-apply)
-4. Follow [Configuration](#work-pod-config) to configure the work namespace and mappings, then return to the Kubernetes page
+4. Follow [Configuration](#work-pod-config) to configure the work namespace, then return to the appropriate section of the Kubernetes setup guide
+
+    - For language package updates, return to [Enabling remediation pull requests](getting-started-kubernetes.md#kubernetes-pull-requests)
+    - For package removal pull requests, return to [Enabling package removal pull requests](getting-started-kubernetes.md#kubernetes-removal)
 
 See [Terms](index.md#terms) for the terminology used on this page.
 
@@ -179,33 +182,26 @@ See [work Pod execution](remediation-worker-logic.md#kubernetes-work-pods) for P
 
 ### Configuration {#work-pod-config}
 
-In the KestreLynx configuration, set `remediation.worker.kubernetes.namespace` to the work namespace and map the update targets.
+Add the work Pod settings, then return to the Kubernetes setup guide.
 
-1. Merge the following YAML into the existing `config.yml` in the working directory you created in [Run inside the cluster](getting-started-kubernetes.md#kubernetes-steps)
+1. Set `remediation.worker.kubernetes.namespace` to the name of the work namespace you applied in `config.yml` in the working directory you created in [Run inside the cluster](getting-started-kubernetes.md#kubernetes-steps)
 
     Preserve the existing GitHub token and `remediation.mappings`.
+    A target in `remediation.mappings` requires `dependencies.directory` only for language package updates.
 
-    In the example, set `namespace` to the work namespace you applied, and adjust `workload` and `repository` to the update target.
+    If your work namespace is `kestrelynx-work`, merge the following configuration.
 
     ```yaml
-    kubernetes:
-      enabled: true
     remediation:
-      enabled: true
-      pull_requests:
-        enabled: true
       worker:
         kubernetes:
           namespace: kestrelynx-work
-      mappings:
-        - workload: deployment/example/api/app
-          repository: example/application
-          base_branch: main
-          dependencies:
-            directory: .
     ```
 
     If you changed the work ServiceAccount or PriorityClass name, align `remediation.worker.kubernetes.service_account` and `remediation.worker.kubernetes.priority_class` in the same `config.yml`.
     See [Kubernetes work container settings](configuration-remediation.md#remediation-worker-kubernetes) for configuration defaults and constraints.
 
-2. Return to [Enable and apply PR creation](remediation-setup-kubernetes.md#kubernetes-enable-pr-creation) on the Kubernetes page to enable PR creation, apply the configuration, and verify startup and processing results
+2. Return to the appropriate section of the Kubernetes setup guide
+
+    - For language package updates, return to [Enabling remediation pull requests](getting-started-kubernetes.md#kubernetes-pull-requests) to enable PR creation, apply the configuration, and verify startup and processing results
+    - For package removal pull requests, return to [Enabling package removal pull requests](getting-started-kubernetes.md#kubernetes-removal)

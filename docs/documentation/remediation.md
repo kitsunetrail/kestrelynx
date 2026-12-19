@@ -73,17 +73,17 @@ Only package removal PRs require the Sensor. See [Scope and requirements](remedi
 
 This guide lists the pages to consult by topic.
 
-The following pages cover the overview and setup steps to read when getting started.
+To enable these features, follow the [setup instructions by environment](getting-started.md#environments).
+The following pages provide an overview and details on preparing for setup.
 
 | What you want to know | Page |
 | --- | --- |
 | Feature overview and your responsibilities | [Remediation plans and pull requests (overview)](#overview) |
-| Shared settings needed to enable remediation | [Common preparation](remediation-setup.md) |
-| Setup for Compose and docker run | [Docker](remediation-setup-docker.md) |
-| Setup for Kubernetes | [Kubernetes](remediation-setup-kubernetes.md) |
+| GitHub access, source mappings, private image authentication, and PR creation prerequisites | [Preparing for remediation plans and pull requests](remediation-setup.md) |
+| Specifying which files to edit for Kubernetes image tag updates and which Dockerfiles to edit for base image updates | [Preparing Kubernetes image-tag updates](remediation-setup-kubernetes-tags.md) |
 | Configuring disposable Pods that run package managers on Kubernetes | [Kubernetes work Pods](remediation-setup-work-pods.md) |
-| Configuring a GitHub Actions workflow and a Dockerfile mapping | [Enabling CI rebuilds](remediation-setup-rebuild.md) |
-| Enabling apk package removal PRs and checking them before merging | [Package removal pull requests](remediation-removal.md#removal-overview) |
+| Preparing a GitHub Actions workflow and mapping the Dockerfile | [Preparing a rebuild workflow and mapping the Dockerfile](remediation-setup-rebuild.md) |
+| Eligible apk packages, removal PR prerequisites, settings, and checks before merging | [Package removal pull requests](remediation-removal.md#removal-requirements) |
 
 Read the notification guide to check results when getting started.
 The following pages also cover update results, PR checks, and troubleshooting.

@@ -122,9 +122,9 @@ For Kustomize and Helm values, the body lists the containers named in the config
 
 The containers updated by pull requests can be selected through KestreLynx’s configuration.
 
-- To have KestreLynx also update regular containers and native sidecars listed as unchanged in a manifest pull request, add their [mappings](remediation-setup-kubernetes.md#kubernetes-pull-requests)
+- To have KestreLynx also update regular containers and native sidecars listed as unchanged in a manifest pull request, add their [mappings](remediation-setup-kubernetes-tags.md#kubernetes-pull-requests)
 - In manifest pull requests, KestreLynx does not edit ordinary init containers, even when mappings are added ([Manifest formats](remediation-source-formats.md#manifest-formats))
-- For [Kustomize](remediation-setup-kubernetes.md#kustomize-pull-requests) and [Helm values](remediation-setup-kubernetes.md#helm-values-pull-requests), add containers to `affects` if the change also affects containers outside the list
+- For [Kustomize](remediation-setup-kubernetes-tags.md#kustomize-pull-requests) and [Helm values](remediation-setup-kubernetes-tags.md#helm-values-pull-requests), add containers to `affects` if the change also affects containers outside the list
 
 For the scope of checks, see [Kustomize PRs](remediation-kubernetes-logic.md#kustomize-prs) and [Helm values PRs](remediation-kubernetes-logic.md#helm-values-prs).
 

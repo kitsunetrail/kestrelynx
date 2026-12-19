@@ -391,7 +391,7 @@ GitHub validates inputs against the workflow declarations on the branch specifie
 KestreLynx also checks the `no_cache` declaration in the workflow at the `base_branch` commit used for the remediation plan.
 
 To start the workflow with `workflow_dispatch`, the workflow file must also be present on the default branch.
-See [Enabling CI rebuilds](remediation-setup-rebuild.md) for a configuration example.
+See [Allowing builds without the cache](remediation-setup-rebuild.md#configure-rebuild-no-cache) for an example of configuring `no_cache`.
 
 ### Checking the token and target {#rebuild-access-reasons}
 
@@ -405,7 +405,7 @@ The following reasons apply when GitHub does not accept the token or the specifi
 | `rebuild_ref_not_found` | ``the branch named by `base_branch` was not found`` | Set `base_branch` in the mapping to the name of a branch in the target repository |
 
 The token also needs read access to Contents in the target repository.
-See [Enabling CI rebuilds](remediation-setup-rebuild.md) for token and mapping settings.
+See [Preparing GitHub access](remediation-setup.md#prepare-github-access) for token permissions and [Specifying the workflow in the Dockerfile mapping](remediation-setup-rebuild.md#map-rebuild-workflow) for a mapping example.
 
 ### Requests GitHub did not accept {#rebuild-refusal-reasons}
 

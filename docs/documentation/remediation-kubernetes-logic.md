@@ -99,8 +99,8 @@ See [Source mappings](configuration-remediation.md#remediation-mappings) for con
 
 ## Kustomize and Helm values PRs {#kustomize-and-helm-prs}
 
-Kustomize and Helm values PRs are created after checking the containers affected by a tag change together and confirming that all can adopt the same candidate.
-The checks cover the container in the mapping's `workload` and the other affected containers listed in `affects`.
+KestreLynx checks the containers listed in `workload` and `affects` for the selected `images` entry or values key.
+It creates a PR only if all of them can adopt the same candidate.
 
 The following Kustomize mapping shows the relationship between `workload` and `affects`.
 For Helm, the same two additional containers are listed in `helm_values.affects`.
@@ -128,7 +128,7 @@ KestreLynx checks the following conditions across all listed containers.
 - All listed containers share one current image reference
 - Every target can adopt a candidate with the same tag and digest
 
-For an ordinary init container, KestreLynx reads the image it used from the Pod status and compares it with a listed running container in the same Pod.
+KestreLynx uses the Pod status to identify the image used by an ordinary init container and compares it with the image of a container that runs in the same Pod and is listed in `workload` or `affects` of the same mapping.
 The following references and content must match.
 
 | Check | Values that must match |
@@ -141,7 +141,7 @@ Once the references and content match, KestreLynx uses the compared running cont
 No PR is created if the status, image content, image reference, or an available scan result cannot be verified.
 The reason is `init_container_unverified` or another applicable reason.
 
-The user must confirm that `workload` and `affects` list every container affected by the tag change.
+The user must confirm that `workload` and `affects` list every container whose tag is set by the `images` entry or values key being edited.
 KestreLynx relies on that confirmation and also checks the observed information for omissions.
 
 KestreLynx looks for unlisted containers that declare the same image reference as the listed containers.
@@ -156,7 +156,7 @@ If `web/prepare` is omitted, it is detected from the Pod definition for `web`.
 If a running-state check fails for a mapping of a file, every PR targeting that file is skipped.
 If the containers being updated fail candidate or omission checks, every PR for the same file is also skipped.
 
-See [Kubernetes mappings](configuration-remediation.md#remediation-mappings-kubernetes) for configuration details, and [Configure Kustomize PRs](remediation-setup-kubernetes.md#kustomize-pull-requests) and [Configure Helm values PRs](remediation-setup-kubernetes.md#helm-values-pull-requests) for examples.
+See [Kubernetes mappings](configuration-remediation.md#remediation-mappings-kubernetes) for configuration details, and [Configure Kustomize PRs](remediation-setup-kubernetes-tags.md#kustomize-pull-requests) and [Configure Helm values PRs](remediation-setup-kubernetes-tags.md#helm-values-pull-requests) for examples.
 
 ### Kustomize PRs {#kustomize-prs}
 
@@ -172,7 +172,7 @@ For restrictions on editable files, see [Kustomize formats](remediation-source-f
 ### Helm values PRs {#helm-values-prs}
 
 For Helm values, KestreLynx checks the image reference obtained from the selected key to determine whether its tag can be updated.
-In the example in [Configure Helm values PRs](remediation-setup-kubernetes.md#helm-values-pull-requests), `image.tag` is updated when `web/app`, `worker/app`, and `web/prepare` meet the shared conditions.
+In the example in [Configure Helm values PRs](remediation-setup-kubernetes-tags.md#helm-values-pull-requests), `image.tag` is updated when `web/app`, `worker/app`, and `web/prepare` meet the shared conditions.
 
 Depending on how the values are written, KestreLynx compares the following reference with both the Pod spec image reference and the running image reference.
 
@@ -185,12 +185,12 @@ The user must confirm that other settings do not override the selected key and t
 For example, if another values file or CI's `--set` overrides the tag, changing the selected key does not change the image reference actually used.
 KestreLynx does not check the following overrides.
 
-- Flux HelmRelease `spec.values`
-- Argo CD `parameters`, `valuesObject`, and `valuesFrom`
+- Flux HelmRelease `spec.values` and `spec.valuesFrom`
+- Argo CD `parameters`, `valuesObject`, `values`, and `valueFiles`
 - CI's `--set`
 - Other values files
 
-The PR body states the assumptions that the value is not overridden and that all affected containers are listed, along with the scope KestreLynx checked.
+The PR body states the assumptions that the value is not overridden and that all containers whose tags are set by that key are listed, along with the scope KestreLynx checked.
 It also states that KestreLynx has not verified the absence of tag management by other tools.
 
 Detectable Flux `$imagepolicy` comments and Argo CD Image Updater write-back files are checked as described in [Helm values formats](remediation-source-formats.md#helm-values-formats).

@@ -225,6 +225,8 @@ remediation:
 
 1. 起動ログの`running workload`の行で、対象コンテナの`workload=`の値（`<kind>/<namespace>/<name>/<container>`）を確認する
 
+    たとえば`deployment/example/web/app`は、種類が`deployment`、名前空間が`example`、ワークロード名が`web`、コンテナ名が`app`であることを表します。
+
     クラスタ内で実行している場合は、次のコマンドで確認します。
 
     ```bash
@@ -258,7 +260,7 @@ remediation:
 
     非公開リポジトリの場合は、`github`と`token`の行頭の`# `を外し、`example-token`を[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で用意したtokenに置き換えてください。
 
-    イメージタグの管理方法に合わせて、`manifest`・[`kustomize`](remediation-setup-kubernetes.md#kustomize-pull-requests)・[`helm_values`](remediation-setup-kubernetes.md#helm-values-pull-requests)のうち1つを使います。
+    イメージタグの管理方法に合わせて、`manifest`・[`kustomize`](remediation-setup-kubernetes-tags.md#kustomize-pull-requests)・[`helm_values`](remediation-setup-kubernetes-tags.md#helm-values-pull-requests)のうち1つを使います。
     更新しない対象のキーは省いてください。
 
 3. 非公開イメージを使う場合は、`config.yml`のトップレベルに[レジストリの認証情報](remediation-setup.md#configure-registry-auth)を追加する（[クラスタ内での非公開レジストリの認証](#kubernetes-private-registry)で対象ホストをすべて設定済みなら手順4へ）
@@ -291,9 +293,10 @@ remediation:
     docker restart kestrelynx
     ```
 
-5. ログの`fix plan enabled`に`pull_requests=false`が出ることと、スキャン後に`fix plan built`が出ることを確認する
+5. ログの`fix plan enabled`に`pull_requests=false`が出て`mappings`が設定した対応付けの件数と一致することと、スキャン後に`fix plan built`が出ることを確認する
 
     クラスタ内では`kubectl logs -n kestrelynx deployment/kestrelynx -f`、クラスタの外では`docker logs -f kestrelynx`を実行してください。
+    `fix plan built`の候補数（`update_candidate`・`dependency_update_candidates`・`dockerfile_update_candidates`）がすべて0でも、修正計画が無効という意味ではありません。
 
     対象のイメージと更新候補は[通知](remediation-results.md#slack-fields)で、通知先を設定していない場合は[`plan.json`](remediation-pr-logic.md#stored-records)で確認してください。
     対応付けを設定した場合は、`config.yml`でワークロードと更新先のファイルも確認してください。
@@ -356,7 +359,10 @@ npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPを更新する場合は�
 
     クラスタ内では`kubectl logs -n kestrelynx deployment/kestrelynx -f`、クラスタの外では`docker logs -f kestrelynx`を実行してください。
 
-    次の通知の[「Pull Request」の行](remediation-results.md#slack-fields)でPRの状態を確認してください。
+    ログの`pull request stage finished`では、`created`でPRの作成数、`problems`で書き込みの停止や記録の保存の失敗など、PR処理全体で書き込みを止めた問題の件数を確認できます。
+    個々のPRの作成の失敗は`problems`に含まれません。
+
+    個々のPRの状態は、次の通知の[「Pull Request」の行](remediation-results.md#slack-fields)で確認してください。
 
 ## 再ビルドを設定する {#kubernetes-rebuilds}
 
@@ -380,7 +386,11 @@ npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPを更新する場合は�
 
     `docker build`を使う場合は`--pull`を追加してください。
 
-3. `config.yml`で修正計画の対応付けに再ビルド用のworkflowを追加する
+3. 編集したworkflowのファイルを対応付けの`base_branch`にコミットする
+
+    `base_branch`がリポジトリの既定のブランチと異なる場合は、既定のブランチにも同じworkflowのファイルを置いてください。
+
+4. `config.yml`で修正計画の対応付けに再ビルド用のworkflowを追加する
 
     ```yaml
     remediation:
@@ -406,7 +416,7 @@ npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPを更新する場合は�
     `example-token`を[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で用意したtokenに置き換えてください。
     修正PRも使う場合は、[修正PRの設定](#kubernetes-pull-requests)の`pull_requests`と両方の機能に必要なtokenの権限を残してください。
 
-4. 起動方法に合わせて次のコマンドで変更を反映する
+5. 起動方法に合わせて次のコマンドで変更を反映する
 
     クラスタ内では、作業用のディレクトリで次のコマンドを実行します。
 
@@ -425,11 +435,13 @@ npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPを更新する場合は�
     docker restart kestrelynx
     ```
 
-5. 対象の所見があるスキャンの後に、通知の`再ビルド: CI の`で始まる行を確認する
+6. 対象の所見があるスキャンの後に、Slackの通知の`再ビルド: CI の`で始まる行を確認する
 
-    通知先を設定していない場合は、クラスタ内では`kubectl logs -n kestrelynx deployment/kestrelynx -f`、クラスタの外では`docker logs -f kestrelynx`を実行し、`rebuild request`の行を確認してください。
+    汎用Webhookでは[再ビルドのフィールド](webhook-remediation-rebuild-reference.md)を確認してください。
+    [通知先を設定しない場合](configuration-notifications.md#no-notify-destination)は、クラスタ内では`kubectl logs -n kestrelynx deployment/kestrelynx -f`、クラスタの外では`docker logs -f kestrelynx`を実行し、`rebuild request`と`rebuild problem`の行を確認してください。
 
     結果の読み方は[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照してください。
+    workflowが起動しない場合は[workflowが起動しない場合の確認](remediation-troubleshooting.md#check-missing-rebuild)を参照してください。
 
 ## 稼働時の使用状況を有効にする {#kubernetes-runtime}
 
@@ -500,7 +512,7 @@ apkで削除を試算する作業用Podのnamespaceを準備してから、設�
 
 2. `deploy/kubernetes/work-offline/`のマニフェストを次の順で適用する
 
-    `deploy/kubernetes/work/`の値を変えた場合は、適用前に[パッケージの削除PRの有効化](remediation-removal.md#enable-removal)に従って`work-offline/`のマニフェストを編集してください。
+    `deploy/kubernetes/work/`の値を変えた場合は、適用前に[`work-offline/`のマニフェストに書く値](remediation-removal.md#work-offline-values)を確認し、マニフェストを編集してください。
 
     ```bash
     kubectl apply -f deploy/kubernetes/work-offline/00-namespace.yaml

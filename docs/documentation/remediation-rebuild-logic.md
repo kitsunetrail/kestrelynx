@@ -7,7 +7,7 @@ description: "See when KestreLynx starts rebuilds in GitHub Actions, how it avoi
 
 KestreLynx starts the GitHub Actions workflow you specify for images whose findings are expected to disappear when rebuilt without changing the source.
 
-See [Enabling CI rebuilds](remediation-setup-rebuild.md) for setup instructions and [Reading update results and re-pull and rebuild guidance](remediation-update-results.md) for interpreting notifications.
+See the setup guide for [Docker](getting-started-docker.md#docker-rebuilds), [Docker Compose](getting-started-compose.md#compose-rebuilds), or [Kubernetes](getting-started-kubernetes.md#kubernetes-rebuilds) for instructions on enabling CI rebuilds and [Reading update results and re-pull and rebuild guidance](remediation-update-results.md) for interpreting notifications.
 
 ## From the rebuild request to the follow-up check {#rebuild-flow}
 

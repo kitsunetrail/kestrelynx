@@ -7,7 +7,7 @@ description: "KestreLynxがGitHub Actionsで再ビルドを起動する対象と
 
 KestreLynxは、ソースを変更せずに再ビルドすると所見が消える見込みのイメージについて、利用者が指定したGitHub Actionsのworkflowを起動します。
 
-設定の手順は[再ビルドの起動の有効化](remediation-setup-rebuild.md)、通知の読み方は[更新結果と再取得・再ビルドの案内の読み方](remediation-update-results.md)を参照してください。
+再ビルドの設定手順は[Docker](getting-started-docker.md#docker-rebuilds)・[Docker Compose](getting-started-compose.md#compose-rebuilds)・[Kubernetes](getting-started-kubernetes.md#kubernetes-rebuilds)のセットアップ、通知の読み方は[更新結果と再取得・再ビルドの案内の読み方](remediation-update-results.md)を参照してください。
 
 ## 起動から確認までの流れ {#rebuild-flow}
 

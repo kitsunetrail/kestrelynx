@@ -242,11 +242,11 @@ kustomizationの`images`の項目を編集できるかを示します。
 | `kustomize_variable` | `images`の項目の値に変数がある | [Kustomizeの書き方](remediation-source-formats.md#kustomize-formats) |
 | `kustomize_template` | kustomizationにテンプレートの式がある | [Kustomizeの書き方](remediation-source-formats.md#kustomize-formats) |
 | `kustomize_image_automation` | `newTag`の行にFlux image automationの`$imagepolicy`コメントがある | [Kustomizeの書き方](remediation-source-formats.md#kustomize-formats) |
-| `init_container_unverified` | KustomizeまたはHelmのvaluesの対応付けに列挙した通常のinit containerが、同じPodの列挙済みの稼働コンテナと同じイメージを使ったことを確認できない | [KustomizeのPR](remediation-kubernetes-logic.md#kustomize-prs)・[HelmのvaluesのPR](remediation-kubernetes-logic.md#helm-values-prs) |
+| `init_container_unverified` | 通常のinit containerが使ったイメージを、同じPodの稼働コンテナのスキャン結果で確認できない | [KustomizeのPR](remediation-kubernetes-logic.md#kustomize-prs)・[HelmのvaluesのPR](remediation-kubernetes-logic.md#helm-values-prs) |
 
 ### Helmのvalues {#source-helm-reasons}
 
-valuesのイメージ指定を編集できるかと、変更の影響を受けるコンテナの宣言を確認した結果を示します。
+valuesファイルのイメージ指定を編集できるかと、指定したvaluesのキーでタグが決まるコンテナが対応付けに含まれているかを確認した結果を示します。
 
 | コード | 意味 | 詳しい説明 |
 | --- | --- | --- |
@@ -262,9 +262,9 @@ valuesのイメージ指定を編集できるかと、変更の影響を受け�
 | `helm_anchor_or_alias` | キーまでの経路のノードにアンカーまたはエイリアスがある | [Helmのvaluesの書き方](remediation-source-formats.md#helm-values-formats) |
 | `helm_merge_key` | キーまでの経路のマッピングにマージキーがある | [Helmのvaluesの書き方](remediation-source-formats.md#helm-values-formats) |
 | `helm_image_automation` | イメージの行にFlux image automationの`$imagepolicy`コメントがある | [Helmのvaluesの書き方](remediation-source-formats.md#helm-values-formats) |
-| `undeclared_affected_workload` | 対応付けの`workload`と`kustomize.affects`または`helm_values.affects`にないコンテナが、同じイメージ名を宣言していて編集の影響を受けうる | [KustomizeのPR](remediation-kubernetes-logic.md#kustomize-prs)・[HelmのvaluesのPR](remediation-kubernetes-logic.md#helm-values-prs) |
+| `undeclared_affected_workload` | 対応付けの`workload`と`affects`にないコンテナが同じイメージ名を宣言しており、そのコンテナのタグも変わる可能性がある | [KustomizeのPR](remediation-kubernetes-logic.md#kustomize-prs)・[HelmのvaluesのPR](remediation-kubernetes-logic.md#helm-values-prs) |
 
-`affects`には、タグ変更の影響を受ける`workload`以外のコンテナを、通常のinit containerも含めて列挙します。
+`affects`には、書き換える`images`の項目やvaluesのキーでタグが決まるコンテナのうち、`workload`以外のコンテナを、通常のinit containerも含めて列挙します。
 
 ### 依存ファイル {#source-dependency-reasons}
 

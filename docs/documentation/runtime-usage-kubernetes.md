@@ -1,5 +1,5 @@
 ---
-description: "Deploy KestreLynx Sensor and relay per Kubernetes node. See usage in alerts, Sensor status, Pod permissions, cert and token auto-renewal and observation limits."
+description: "Review the KestreLynx Sensor and relay on Kubernetes, including requirements, status, Pod permissions, and steps for older manifests or pinned image tags."
 ---
 
 # Sensor setup on Kubernetes
@@ -52,7 +52,9 @@ The following table lists the environments checked.
 | arm64 | Unverified. |
 | IPv6 clusters | Unverified. |
 
-## Installation
+## Older manifests and pinned main image tags
+
+For instructions from installing the Sensor and relay through checking notifications, see [Enabling runtime usage](getting-started-kubernetes.md#kubernetes-runtime) in the Kubernetes setup guide.
 
 If you installed the main Deployment with a v0.10.0 or earlier manifest, first reapply the main manifest so the Deployment mounts the `kestrelynx-relay-client` Secret.
 
@@ -62,58 +64,27 @@ kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/
 
 If you edited `kubernetes.yaml` during installation, specify a file with the same edits in place of the URL.
 
-Follow these steps to add the Sensor and relay to a cluster where KestreLynx is already running.
+If you pin the main image tag, replace step 1 in the setup guide with the following steps to apply the Sensor and relay manifest.
 
-1. Run the following command to install the Sensor and relay.
-
-    ```sh
-    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-sensor.yaml
-    ```
-
-    If you pin the main image tag, use the following command to download the manifest instead of running the command above.
+1. Download the manifest with the following command.
 
     ```sh
     curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-sensor.yaml
     ```
 
-    Set every `image` tag in `kubernetes-sensor.yaml` to match the main image tag and apply the edited file.
+2. Set every `image` tag in `kubernetes-sensor.yaml` to match the main image tag and apply the edited file with the following command.
 
     ```sh
     kubectl apply -f kubernetes-sensor.yaml
     ```
 
-2. Compare the node list with the `NODE` column and check that each node has one `Running` Sensor Pod and one `Running` relay Pod.
-
-    ```sh
-    kubectl get nodes
-    kubectl get pods -n kestrelynx-runtime -o wide
-    ```
-
-3. Add the following setting to `config.yml` in the working directory.
-
-    ```yaml
-    runtime:
-      enabled: true
-    ```
-
-    Run the following commands in the same directory to update the Secret and restart the Pod.
-
-    ```bash
-    kubectl create secret generic kestrelynx-config \
-      --namespace kestrelynx \
-      --from-file=config.yml=config.yml \
-      --dry-run=client -o yaml | kubectl apply -f -
-    kubectl rollout restart -n kestrelynx deployment/kestrelynx
-    kubectl rollout status -n kestrelynx deployment/kestrelynx
-    ```
-
-At the destination configured in `config.yml`, check the next scan notification for [Slack usage labels](slack-runtime-display.md#usage-labels) or [webhook runtime usage](webhook-runtime-reference.md#finding-runtime).
+After applying the manifest, continue from step 2 of [Enabling runtime usage](getting-started-kubernetes.md#kubernetes-runtime).
 
 ## Migrating an existing Sensor installation
 
 If you installed the Sensor using the v0.11.0 procedure, you can migrate with your existing certificates and token.
 
-Run the command from step 1 of the installation procedure.
+Apply the Sensor and relay manifest with the following command.
 
 ```sh
 kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-sensor.yaml

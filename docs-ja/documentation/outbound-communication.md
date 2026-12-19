@@ -204,7 +204,7 @@ PRの内容には次の情報が含まれる場合があります。
 
 依存元と古い版に留められているパッケージの間にあるパッケージが古い版を指定している場合は、その名前も含めます。
 
-管理の条件は[PRの管理](remediation-pr-logic.md#pr-management)、PRによるワークフローの起動は[PR作成の有効化](remediation-setup.md#enable-pr-creation)を参照してください。
+管理の条件は[PRの管理](remediation-pr-logic.md#pr-management)、PRによるワークフローの起動は[PR作成の前提と注意](remediation-setup.md#enable-pr-creation)を参照してください。
 
 ### イメージ候補の取得 {#candidate-registry-communication}
 

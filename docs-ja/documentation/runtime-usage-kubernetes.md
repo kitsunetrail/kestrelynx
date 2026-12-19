@@ -1,5 +1,5 @@
 ---
-description: "KubernetesでKestreLynxのSensorと中継をノードごとに導入し、通知で使用状況を確認する手順を説明します。Sensorの状態、Podの権限、証明書とトークンの自動更新、観測の限界を示します。"
+description: "KubernetesでのKestreLynxのSensorと中継の構成、動作要件、Sensorの状態、Podの権限を説明します。以前のマニフェストを使った場合や本体のイメージのタグを固定している場合の対応も示します。"
 ---
 
 # KubernetesでのSensorの導入
@@ -52,7 +52,9 @@ Sensorを導入するクラスタとノードには、次の条件が必要で�
 | arm64 | 未確認です。 |
 | IPv6クラスタ | 未確認です。 |
 
-## 導入手順
+## 以前のマニフェストを使った場合や本体のイメージのタグを固定している場合
+
+Sensorと中継の導入から通知の確認までの手順は、Kubernetesのセットアップの[稼働時の使用状況を有効にする](getting-started-kubernetes.md#kubernetes-runtime)を参照してください。
 
 v0.10.0以前のマニフェストで本体を導入した場合は、先に本体のマニフェストを適用し直し、`kestrelynx-relay-client`のSecretを本体にマウントします。
 
@@ -62,58 +64,27 @@ kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/
 
 導入時に`kubernetes.yaml`を編集した場合は、URLの代わりに、同じ編集を加えたファイルを指定します。
 
-本体が稼働中のクラスタに、次の順でSensorと中継を追加します。
+本体のイメージのタグを固定している場合は、セットアップの手順1の代わりに、次の手順でSensorと中継のマニフェストを適用します。
 
-1. 次のコマンドでSensorと中継を導入する
-
-    ```sh
-    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-sensor.yaml
-    ```
-
-    本体のイメージのタグを固定している場合は、上のコマンドの代わりに、次のコマンドでマニフェストを取得します。
+1. 次のコマンドでマニフェストを取得する
 
     ```sh
     curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-sensor.yaml
     ```
 
-    `kubernetes-sensor.yaml`のすべての`image`のタグを本体に合わせ、編集したファイルを適用します。
+2. `kubernetes-sensor.yaml`のすべての`image`のタグを本体に合わせ、次のコマンドで編集したファイルを適用する
 
     ```sh
     kubectl apply -f kubernetes-sensor.yaml
     ```
 
-2. ノードの一覧とPodの`NODE`列を照合し、各ノードでSensorと中継のPodが1つずつ`Running`になったことを確認する
-
-    ```sh
-    kubectl get nodes
-    kubectl get pods -n kestrelynx-runtime -o wide
-    ```
-
-3. 作業用のディレクトリの`config.yml`に次の設定を追加する
-
-    ```yaml
-    runtime:
-      enabled: true
-    ```
-
-    同じディレクトリで次のコマンドを実行してSecretを更新し、Podを再起動します。
-
-    ```bash
-    kubectl create secret generic kestrelynx-config \
-      --namespace kestrelynx \
-      --from-file=config.yml=config.yml \
-      --dry-run=client -o yaml | kubectl apply -f -
-    kubectl rollout restart -n kestrelynx deployment/kestrelynx
-    kubectl rollout status -n kestrelynx deployment/kestrelynx
-    ```
-
-`config.yml`で指定した通知先で、次のスキャンの通知に[Slackの使用状況のラベル](slack-runtime-display.md#usage-labels)または[Webhookの使用状況](webhook-runtime-reference.md#finding-runtime)が出ることを確認します。
+適用後は、[稼働時の使用状況を有効にする](getting-started-kubernetes.md#kubernetes-runtime)の手順2から進めてください。
 
 ## 以前の手順で導入した環境
 
 v0.11.0の手順でSensorを導入済みの場合は、既存の証明書とトークンを引き継いで移行できます。
 
-導入手順の手順1のコマンドを実行します。
+次のコマンドでSensorと中継のマニフェストを適用します。
 
 ```sh
 kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-sensor.yaml

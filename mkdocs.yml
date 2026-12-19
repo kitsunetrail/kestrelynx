@@ -80,10 +80,9 @@ nav:
           - Outbound communication: documentation/outbound-communication.md
       - Remediation plans and pull requests (experimental):
           - Overview: documentation/remediation.md
-          - Enabling remediation:
-              - Common preparation: documentation/remediation-setup.md
-              - Docker: documentation/remediation-setup-docker.md
-              - Kubernetes: documentation/remediation-setup-kubernetes.md
+          - Additional setup details:
+              - Preparation: documentation/remediation-setup.md
+              - Kubernetes image tags: documentation/remediation-setup-kubernetes-tags.md
               - Kubernetes work Pods: documentation/remediation-setup-work-pods.md
               - CI rebuilds: documentation/remediation-setup-rebuild.md
               - Package removal pull requests: documentation/remediation-removal.md
@@ -179,6 +178,10 @@ nav:
 
 plugins:
   - search
+  - redirects:
+      redirect_maps:
+        documentation/remediation-setup-docker.md: documentation/getting-started-docker.md
+        documentation/remediation-setup-kubernetes.md: documentation/remediation-setup-kubernetes-tags.md
   - social:
       cards_layout_dir: overrides/social
       cards_layout: kestrelynx

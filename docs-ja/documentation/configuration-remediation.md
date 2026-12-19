@@ -4,7 +4,7 @@ description: "KestreLynxの修正計画と修正PRに使うGitHubアクセス、
 
 # 修正計画と修正PRの設定
 
-機能の入口は[修正計画の案内](remediation.md#contents)、有効化は[有効化の手順](remediation-setup.md)を参照してください。
+機能の入口は[修正計画の案内](remediation.md#contents)、有効化の方法はセットアップの[環境ごとの手順](getting-started.md#environments)を参照してください。
 
 ## 基本設定 {#remediation-basics}
 
@@ -183,16 +183,16 @@ Kubernetesのコンテナの対応付けに使う設定項目を示します。
 | `remediation.mappings[].manifest.object.name` | いいえ | `workload`の`name` | ファイル内の対象オブジェクトの名前を指定します。稼働中のワークロード名とファイル内の名前が異なる場合に設定します。 |
 | `remediation.mappings[].kustomize.path` | `kustomize`を設定する場合 | なし | 対象のKustomizeファイルを、リポジトリのルートからのパスで指定します。ファイル名は`kustomization.yaml`・`kustomization.yml`・`Kustomization`のいずれかです。 |
 | `remediation.mappings[].kustomize.image` | `kustomize`を設定する場合 | なし | `newTag`を更新する`images`の項目を、その項目の`name`の値で指定します。タグやdigestを含めずに書いてください。 |
-| `remediation.mappings[].kustomize.affects` | いいえ | `[]` | 指定した`images`のタグ変更で影響を受ける、`workload`以外のコンテナを`<kind>/<namespace>/<name>/<container>`形式ですべて列挙します。通常のinit containerも含めます。省略する前に、影響を受けるのが`workload`のコンテナだけであることを確認してください。 |
+| `remediation.mappings[].kustomize.affects` | いいえ | `[]` | 指定した`images`の項目でタグが決まるコンテナのうち、`workload`以外を`<kind>/<namespace>/<name>/<container>`形式ですべて列挙します。通常のinit containerも含めます。省略する前に、その項目を使うのが`workload`のコンテナだけであることを確認してください。 |
 | `remediation.mappings[].helm_values.path` | `helm_values`を設定する場合 | なし | 対象のvaluesファイルを、リポジトリのルートからのパスで指定します。拡張子は`.yaml`または`.yml`です。 |
 | `remediation.mappings[].helm_values.key` | `helm_values`を設定する場合 | なし | イメージを指定しているキーを`image`や`app.image`のように書きます。`repository`と`tag`を持つ項目、または`nginx:1.27.2`のような文字列の項目を指し、`tag`自体は指しません。ドットは階層の区切りに使い、各キー名には英数字・`_`・`-`を使います。 |
-| `remediation.mappings[].helm_values.affects` | いいえ | `[]` | 指定したvaluesのキーのタグ変更で影響を受ける、`workload`以外のコンテナを`<kind>/<namespace>/<name>/<container>`形式ですべて列挙します。通常のinit containerも含めます。省略する前に、影響を受けるのが`workload`のコンテナだけであることを確認してください。 |
+| `remediation.mappings[].helm_values.affects` | いいえ | `[]` | 指定したvaluesのキーでタグが決まるコンテナのうち、`workload`以外を`<kind>/<namespace>/<name>/<container>`形式ですべて列挙します。通常のinit containerも含めます。省略する前に、そのキーを使うのが`workload`のコンテナだけであることを確認してください。 |
 | `remediation.mappings[].dockerfile.path` | `dockerfile`を設定する場合 | なし | 対象イメージのビルドに使うDockerfileを、リポジトリのルートからのパスで指定します。 |
 | `remediation.mappings[].dockerfile.target` | いいえ | Dockerfileの最後のステージ | 対象イメージのビルドに使うステージ名を指定します。そのステージが継承するベースイメージが更新対象になります。 |
 | `remediation.mappings[].rebuild_workflow` | いいえ | なし | `dockerfile`と同じ項目に、[再ビルドを起動するworkflow](#remediation-rebuild-workflow)のファイル名を指定します。 |
 | `remediation.mappings[].dependencies.directory` | `dependencies`を設定する場合 | なし | 更新対象の言語パッケージを管理する依存ファイルのあるディレクトリを、リポジトリのルートからのパスで指定します。ルートにある場合は`.`を指定します。 |
 
-設定例と影響を受けるコンテナの指定方法は、[KustomizeのPR設定](remediation-setup-kubernetes.md#kustomize-pull-requests)と[HelmのvaluesのPR設定](remediation-setup-kubernetes.md#helm-values-pull-requests)を参照してください。
+設定例と、コンテナを`workload`と`affects`に分けて指定する方法は、[KustomizeのPR設定](remediation-setup-kubernetes-tags.md#kustomize-pull-requests)と[HelmのvaluesのPR設定](remediation-setup-kubernetes-tags.md#helm-values-pull-requests)を参照してください。
 
 ## 再ビルドを起動するworkflow {#remediation-rebuild-workflow}
 
@@ -214,7 +214,7 @@ Kubernetesのコンテナの対応付けに使う設定項目を示します。
 同じ対応付けの`repository`にあるworkflow全体を、`base_branch`で起動します。
 個別のjobは選べません。
 
-workflowの`workflow_dispatch`と入力の設定は[再ビルドの起動の有効化](remediation-setup-rebuild.md)、起動対象は[再ビルドの起動と稼働中のイメージの確認](remediation-rebuild-logic.md)を参照してください。
+`workflow_dispatch`の必須の入力と既定のブランチの要件は[workflowの必須の入力と既定のブランチ](remediation-setup-rebuild.md#configure-workflow-dispatch)、起動対象は[再ビルドの起動と稼働中のイメージの確認](remediation-rebuild-logic.md)を参照してください。
 
 ## 処理の上限 {#remediation-limits}
 
@@ -249,7 +249,7 @@ Sensorの観測を使うパッケージの削除PRは、次の項目で設定し
 | `remediation.package_removal.observation_days` | `7` | 各コンテナの起動時から必要な観測日数を1〜90日の整数で指定します。 |
 | `remediation.package_removal.keep` | `[]` | 削除から除くapkパッケージの名前を、重複なしで256個まで指定します。 |
 
-環境ごとの手順は[パッケージの削除PRの有効化](remediation-removal.md#enable-removal)を参照してください。
+パッケージの削除PRを有効にする手順は、[Docker](getting-started-docker.md#docker-removal)・[Docker Compose](getting-started-compose.md#compose-removal)・[Kubernetes](getting-started-kubernetes.md#kubernetes-removal)のセットアップを参照してください。
 
 ## 作業用コンテナ {#remediation-worker}
 

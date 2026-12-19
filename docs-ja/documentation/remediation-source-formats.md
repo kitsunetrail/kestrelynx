@@ -138,7 +138,7 @@ PRの作成条件は[KubernetesのマニフェストPR](remediation-kubernetes-l
 ## Kustomizeの形式 {#kustomize-formats}
 
 Kustomizeでは、`kustomize.image`で名前を指定した`images`の項目の`newTag`だけを編集します。
-`affects`はKestreLynxの`remediation.mappings[].kustomize.affects`で、タグの変更で影響を受けるコンテナのうち、`workload`に指定したコンテナ以外を列挙する設定です。
+`affects`はKestreLynxの`remediation.mappings[].kustomize.affects`で、その`images`の項目でタグが決まるコンテナのうち、`workload`に指定したコンテナ以外を列挙する設定です。
 
 編集できる書き方と、ファイルから読み取るイメージ名の照合条件を示します。
 
@@ -212,7 +212,7 @@ images:
 1番目を編集対象にすると、変更後の`nginx:1.27.3`が2番目の`name: nginx`にも一致するため拒否されます。
 2番目を編集対象にしても、1番目が書き込むイメージ名が2番目の`name: nginx`に一致するため、`kustomize_image_chained`になります。
 
-`workload`と`affects`に書いたコンテナの確認条件、通常のinit containerの扱いは[KustomizeとHelmのvaluesのPR](remediation-kubernetes-logic.md#kustomize-and-helm-prs)、対応付けは[KustomizeのPR設定](remediation-setup-kubernetes.md#kustomize-pull-requests)を参照してください。
+`workload`と`affects`に書いたコンテナの確認条件、通常のinit containerの扱いは[KustomizeとHelmのvaluesのPR](remediation-kubernetes-logic.md#kustomize-and-helm-prs)、対応付けは[KustomizeのPR設定](remediation-setup-kubernetes-tags.md#kustomize-pull-requests)を参照してください。
 
 ## Helmのvaluesの形式 {#helm-values-formats}
 
@@ -290,8 +290,8 @@ image:
 | 編集できる種類のファイルではない状態 | `manifest_file_unusable` |
 | ファイルのイメージ名とPodのspecまたは稼働イメージ名の不一致 | `source_mismatch` |
 
-タグの変更で影響を受けるコンテナの確認条件と通常のinit containerの扱いは[KustomizeとHelmのvaluesのPR](remediation-kubernetes-logic.md#kustomize-and-helm-prs)、値の上書きに関する前提は[HelmのvaluesのPR](remediation-kubernetes-logic.md#helm-values-prs)を参照してください。
-`affects`を含む対応付けは[HelmのvaluesのPR設定](remediation-setup-kubernetes.md#helm-values-pull-requests)を参照してください。
+`helm_values.key`で指定したキーでタグが決まるコンテナの確認条件と通常のinit containerの扱いは[KustomizeとHelmのvaluesのPR](remediation-kubernetes-logic.md#kustomize-and-helm-prs)、値の上書きに関する前提は[HelmのvaluesのPR](remediation-kubernetes-logic.md#helm-values-prs)を参照してください。
+`affects`を含む対応付けは[HelmのvaluesのPR設定](remediation-setup-kubernetes-tags.md#helm-values-pull-requests)を参照してください。
 
 ## Dockerfileの形式 {#dockerfile-formats}
 

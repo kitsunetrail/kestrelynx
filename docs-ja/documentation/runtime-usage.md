@@ -1,5 +1,5 @@
 ---
-description: "DockerホストでのKestreLynxのSensorの導入手順と、通知に出るin_use、not_observed、unavailableの判定の意味を説明します。Kubernetesの導入手順は別のページに記載しています。"
+description: "DockerホストでKestreLynxのSensorが観測する使用状況と、通知に出る判定の意味を説明します。Sensorの動作要件、状態の見方、権限、手動で起動する場合の設定と観測の限界を示します。"
 ---
 
 # 稼働時の使用状況
@@ -11,7 +11,8 @@ description: "DockerホストでのKestreLynxのSensorの導入手順と、通�
 
 Dockerホストに任意のSensorコンテナを追加すると、稼働中のプログラムが使っているパッケージを観測できます。
 KestreLynxは観測結果をSlackとWebhookの通知に反映します。
-Kubernetesの導入手順は別のページ「[KubernetesでのSensorの導入](runtime-usage-kubernetes.md)」に記載しています。
+
+Kubernetesでの導入手順は[稼働時の使用状況を有効にする](getting-started-kubernetes.md#kubernetes-runtime)を参照してください。
 
 使用状況は脆弱性の優先度を変えません。
 
@@ -102,20 +103,7 @@ AppArmor有効のホストでは、unconfined・privilegedのコンテナのフ�
 
 ### 使用状況の有効化
 
-本体の設定を変更して再起動するだけで、使用状況を有効にできます。
-
-1. 本体の`config.yml`に次の設定を追加します
-
-    ```yaml
-    runtime:
-      enabled: true
-    ```
-
-2. 本体のComposeディレクトリで次のコマンドを実行します
-
-    ```bash
-    docker compose restart
-    ```
+Dockerホストで使用状況を有効にするには、[Docker](getting-started-docker.md#docker-runtime)または[Docker Compose](getting-started-compose.md#compose-runtime)のセットアップの「稼働時の使用状況を有効にする」に従ってください。
 
 本体はDocker APIで自身と同じイメージから`kestrelynx-sensor`コンテナを作って起動し、使用状況の判定から外すために`io.kestrelynx.runtime.exclude: "true"`のラベルを付けます。
 Sensorは名前付きボリューム`kestrelynx-runtime`に証拠を保存します。

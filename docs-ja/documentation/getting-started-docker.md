@@ -103,7 +103,9 @@ Dockerfileのベースイメージや言語パッケージも調べる場合は�
     docker restart kestrelynx
     ```
 
-5. `docker logs -f kestrelynx`を実行し、`fix plan enabled`に`pull_requests=false`が出ることと、スキャン後に`fix plan built`が出ることを確認する
+5. `docker logs -f kestrelynx`を実行し、`fix plan enabled`に`pull_requests=false`が出て`mappings`が設定した対応付けの件数と一致することと、スキャン後に`fix plan built`が出ることを確認する
+
+    `fix plan built`の候補数（`update_candidate`・`dependency_update_candidates`・`dockerfile_update_candidates`）がすべて0でも、修正計画が無効という意味ではありません。
 
     対象のイメージと更新候補は[通知](remediation-results.md#slack-fields)で、通知先を設定していない場合は[`plan.json`](remediation-pr-logic.md#stored-records)で確認してください。
     対応付けを設定した場合は、`config.yml`でワークロードと更新先のファイルも確認してください。
@@ -171,7 +173,11 @@ Dockerfileのベースイメージや言語パッケージも調べる場合は�
 
     `docker build`を使う場合は`--pull`を追加してください。
 
-3. `config.yml`で修正計画の対応付けに再ビルド用のworkflowを追加する
+3. 編集したworkflowのファイルを対応付けの`base_branch`にコミットする
+
+    `base_branch`がリポジトリの既定のブランチと異なる場合は、既定のブランチにも同じworkflowのファイルを置いてください。
+
+4. `config.yml`で修正計画の対応付けに再ビルド用のworkflowを追加する
 
     ```yaml
     remediation:
@@ -192,16 +198,19 @@ Dockerfileのベースイメージや言語パッケージも調べる場合は�
     `example-token`を[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で用意したtokenに置き換えてください。
     修正PRも使う場合は、[修正PRの設定](#docker-pull-requests)の`pull_requests`と両方の機能に必要なtokenの権限を残してください。
 
-4. 次のコマンドで変更を反映する
+5. 次のコマンドで変更を反映する
 
     ```bash
     docker restart kestrelynx
     ```
 
-5. 対象の所見があるスキャンの後に、通知の`再ビルド: CI の`で始まる行を確認する
+6. 対象の所見があるスキャンの後に、Slackの通知の`再ビルド: CI の`で始まる行を確認する
 
-    通知先を設定していない場合は、`docker logs -f kestrelynx`で`rebuild request`の行を確認してください。
+    汎用Webhookでは[再ビルドのフィールド](webhook-remediation-rebuild-reference.md)を確認してください。
+    [通知先を設定しない場合](configuration-notifications.md#no-notify-destination)は、`docker logs -f kestrelynx`で`rebuild request`と`rebuild problem`の行を確認してください。
+
     結果の読み方は[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照してください。
+    workflowが起動しない場合は[workflowが起動しない場合の確認](remediation-troubleshooting.md#check-missing-rebuild)を参照してください。
 
 ## 稼働時の使用状況を有効にする {#docker-runtime}
 

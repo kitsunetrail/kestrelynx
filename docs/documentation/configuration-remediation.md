@@ -4,7 +4,7 @@ description: "Configure GitHub access, source mappings, CI rebuilds, processing 
 
 # Settings for remediation plans and pull requests
 
-See the [remediation overview](remediation.md#contents) for an entry point and [Enabling remediation](remediation-setup.md) for setup instructions.
+See the [remediation overview](remediation.md#contents) for an entry point and [Setup instructions by environment](getting-started.md#environments) for how to enable remediation.
 
 ## Basic settings {#remediation-basics}
 
@@ -183,16 +183,16 @@ The following options configure mappings for Kubernetes containers.
 | `remediation.mappings[].manifest.object.name` | no | `name` from `workload` | Specifies the target object's name in the file. Set this when the name in the file differs from the running workload's name. |
 | `remediation.mappings[].kustomize.path` | When `kustomize` is set | none | Specifies the path to the target Kustomize file, relative to the repository root. The filename must be `kustomization.yaml`, `kustomization.yml`, or `Kustomization`. |
 | `remediation.mappings[].kustomize.image` | When `kustomize` is set | none | Identifies the `images` entry whose `newTag` will be updated, using that entry's `name` value. Do not include a tag or digest. |
-| `remediation.mappings[].kustomize.affects` | no | `[]` | Lists every container other than `workload` affected by changing the selected `images` entry's tag, using `<kind>/<namespace>/<name>/<container>` form. Include ordinary init containers. Before omitting this setting, confirm that only the container identified by `workload` is affected. |
+| `remediation.mappings[].kustomize.affects` | no | `[]` | Lists every container other than `workload` whose tag is set by the selected `images` entry, using `<kind>/<namespace>/<name>/<container>` form. Include ordinary init containers. Before omitting this setting, confirm that only the container identified by `workload` uses that entry. |
 | `remediation.mappings[].helm_values.path` | When `helm_values` is set | none | Specifies the path to the target values file, relative to the repository root. The extension must be `.yaml` or `.yml`. |
 | `remediation.mappings[].helm_values.key` | When `helm_values` is set | none | Identifies the key that specifies the image, such as `image` or `app.image`. Select the entry containing `repository` and `tag`, or a string entry such as `nginx:1.27.2`, rather than the `tag` field itself. Dots separate levels; each key name uses letters, digits, `_`, or `-`. |
-| `remediation.mappings[].helm_values.affects` | no | `[]` | Lists every container other than `workload` affected by changing the tag at the selected values key, using `<kind>/<namespace>/<name>/<container>` form. Include ordinary init containers. Before omitting this setting, confirm that only the container identified by `workload` is affected. |
+| `remediation.mappings[].helm_values.affects` | no | `[]` | Lists every container other than `workload` whose tag is set by the selected values key, using `<kind>/<namespace>/<name>/<container>` form. Include ordinary init containers. Before omitting this setting, confirm that only the container identified by `workload` uses that key. |
 | `remediation.mappings[].dockerfile.path` | When `dockerfile` is set | none | Specifies the path to the Dockerfile used to build the target image, relative to the repository root. |
 | `remediation.mappings[].dockerfile.target` | no | Last stage in the Dockerfile | Names the stage used to build the target image. The base image inherited by this stage is the update target. |
 | `remediation.mappings[].rebuild_workflow` | no | none | In the same entry as `dockerfile`, specify the filename of the [workflow for CI rebuilds](#remediation-rebuild-workflow). |
 | `remediation.mappings[].dependencies.directory` | When `dependencies` is set | none | Specifies the directory containing the dependency files that manage the language packages to update, relative to the repository root. Use `.` for the repository root. |
 
-See [Kustomize PR configuration](remediation-setup-kubernetes.md#kustomize-pull-requests) and [Helm values PR configuration](remediation-setup-kubernetes.md#helm-values-pull-requests) for examples and instructions for listing affected containers.
+See [Kustomize PR configuration](remediation-setup-kubernetes-tags.md#kustomize-pull-requests) and [Helm values PR configuration](remediation-setup-kubernetes-tags.md#helm-values-pull-requests) for examples and guidance on which container to specify in `workload` and which containers to list in `affects`.
 
 ## Workflow for CI rebuilds {#remediation-rebuild-workflow}
 
@@ -214,7 +214,7 @@ You can use CI rebuilds even when `remediation.pull_requests.enabled` is `false`
 KestreLynx starts the entire workflow on `base_branch` in the `repository` specified in the same mapping.
 You cannot select individual jobs.
 
-See [Enabling CI rebuilds](remediation-setup-rebuild.md) for configuring `workflow_dispatch` and workflow inputs, and [CI rebuilds and checks of running images](remediation-rebuild-logic.md) for eligible targets.
+See [Required workflow inputs and the default branch](remediation-setup-rebuild.md#configure-workflow-dispatch) for requirements for `workflow_dispatch` inputs and the default branch, and [CI rebuilds and checks of running images](remediation-rebuild-logic.md) for eligible targets.
 
 ## Processing limits {#remediation-limits}
 
@@ -249,7 +249,7 @@ These options configure package removal PRs that use Sensor observations.
 | `remediation.package_removal.observation_days` | `7` | Set the minimum observation period from each container's startup to an integer from 1 to 90 days. |
 | `remediation.package_removal.keep` | `[]` | List up to 256 distinct apk package names to exclude from removal. |
 
-For environment-specific instructions, see [Enable package removal](remediation-removal.md#enable-removal).
+For instructions on enabling package removal pull requests, see the setup guide for [Docker](getting-started-docker.md#docker-removal), [Docker Compose](getting-started-compose.md#compose-removal), or [Kubernetes](getting-started-kubernetes.md#kubernetes-removal).
 
 ## Work containers {#remediation-worker}
 

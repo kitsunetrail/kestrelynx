@@ -1,5 +1,5 @@
 ---
-description: "Enable package removal pull requests in KestreLynx on Docker or Kubernetes, set the Sensor observation period, and check the proposed removal before merging."
+description: "Review apk removal PR targets, prerequisites, and settings in KestreLynx, what to check before merging, and how later scans affect notifications."
 ---
 
 # Package removal pull requests
@@ -36,87 +36,27 @@ Before enabling package removal PRs, check the image and environment requirement
 | Condition | Requirement |
 | --- | --- |
 | Image OS | The image must use apk and have a Trivy OS family of `alpine`, `wolfi`, or `chainguard` (Debian, Ubuntu, and RHEL-family images are outside this scope). |
-| Sensor | Install the Sensor on [Docker](runtime-usage.md) or [Kubernetes](runtime-usage-kubernetes.md) and set `runtime.enabled: true`. |
+| Sensor | Install the Sensor following the instructions for [Docker](getting-started-docker.md#docker-runtime), [Docker Compose](getting-started-compose.md#compose-runtime), or [Kubernetes](getting-started-kubernetes.md#kubernetes-runtime) and set `runtime.enabled: true`. |
 | Remediation PRs | Enable `remediation.enabled` and `remediation.pull_requests.enabled` and [map the workload to its Dockerfile](remediation-setup.md#map-source). |
 | Kubernetes | Complete the same [work Pod setup](remediation-setup-work-pods.md#kubernetes-language-updates) used for language package updates. |
 
 ## Enable package removal {#enable-removal}
 
-For Docker, follow these steps on the host running KestreLynx.
+Follow the “Enabling package removal pull requests” section of the setup guide for [Docker](getting-started-docker.md#docker-removal), [Docker Compose](getting-started-compose.md#compose-removal), or [Kubernetes](getting-started-kubernetes.md#kubernetes-removal).
 
-1. Add `package_removal` to the existing `remediation` settings in the working directory's `config.yml`.
+### Values for the `work-offline/` manifests {#work-offline-values}
 
-    ```yaml
-    remediation:
-      package_removal:
-        enabled: true
-    ```
+If you changed values in `deploy/kubernetes/work/` when [preparing the work Pod manifests](remediation-setup-work-pods.md#work-pod-manifests), use the following values for the same keys in the files of the same name in `work-offline/`.
 
-2. Restart KestreLynx using the command for your setup.
+| Value changed in `work/` | Value to use in `work-offline/` |
+| --- | --- |
+| Work namespace name | New name with `-offline` appended (63 characters maximum in total) |
+| Work ServiceAccount name and PriorityClass name | Same names as in `work/` |
+| Main KestreLynx Pod's ServiceAccount name and namespace, `data.receiverRepository`, `data.arch` | Same values as in `work/` |
+| `data.workRepositories` (when using a mirror via `remediation.worker.registry`) | Value of `remediation.worker.registry` followed by `/library/alpine` |
 
-    If you started KestreLynx with `docker run`, run the following command.
-
-    ```sh
-    docker restart kestrelynx
-    ```
-
-    If you started KestreLynx with Compose, run the following command from the directory containing `docker-compose.yml`.
-
-    ```sh
-    docker compose restart
-    ```
-
-For Kubernetes, prepare the namespace for the work Pods that run the apk simulation, then apply the configuration.
-
-1. Clone the KestreLynx repository and enter its root directory.
-
-    ```sh
-    git clone https://github.com/kitsunetrail/kestrelynx.git
-    cd kestrelynx
-    ```
-
-2. Apply the manifests in `deploy/kubernetes/work-offline/`.
-
-    If you kept the supplied values in `deploy/kubernetes/work/` when [preparing the work Pod manifests](remediation-setup-work-pods.md#work-pod-manifests), apply the `work-offline/` manifests without editing them.
-
-    If you changed values in `work/`, update the same keys in the files of the same name in `work-offline/` using the values in this table.
-
-    | Value changed in `work/` | Value to use in `work-offline/` |
-    | --- | --- |
-    | Work namespace name | New name with `-offline` appended (63 characters maximum in total) |
-    | Work ServiceAccount name and PriorityClass name | Same names as in `work/` |
-    | Main KestreLynx Pod's ServiceAccount name and namespace, `data.receiverRepository`, `data.arch` | Same values as in `work/` |
-    | `data.workRepositories` (when using a mirror via `remediation.worker.registry`) | Value of `remediation.worker.registry` followed by `/library/alpine` |
-
-    Keep `metadata.name` in `51-validatingadmissionpolicybinding.yaml` set to `kestrelynx-work-offline`.
-    The simulation Pods reuse the resources created by `20-priorityclass.yaml` and `50-validatingadmissionpolicy.yaml` in `work/`, and `spec.egress` in `work-offline/40-networkpolicy.yaml` stays an empty list (`[]`).
-
-    From the repository root, apply the namespace, limits, policy parameters, policy binding, and access permissions in that order.
-
-    ```sh
-    kubectl apply -f deploy/kubernetes/work-offline/00-namespace.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/30-resourcequota.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/40-networkpolicy.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/52-policy-params.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/51-validatingadmissionpolicybinding.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/10-rbac.yaml
-    ```
-
-3. Return to the working directory containing your KestreLynx configuration and set `remediation.package_removal.enabled` to `true` in `config.yml` as shown in the Docker procedure.
-
-4. Update the Secret from `config.yml`, restart the main KestreLynx deployment, and check that the rollout completes.
-
-    ```sh
-    kubectl create secret generic kestrelynx-config \
-      --namespace kestrelynx \
-      --from-file=config.yml=config.yml \
-      --dry-run=client -o yaml | kubectl apply -f -
-    kubectl rollout restart -n kestrelynx deployment/kestrelynx
-    kubectl rollout status -n kestrelynx deployment/kestrelynx
-    ```
-
-The Sensor must observe each container from startup, so recreate any containers that were already running when you installed the Sensor.
-The first candidates can appear at a scan after every relevant container has been observed continuously from startup for at least `observation_days` days (7 by default).
+Keep `metadata.name` in `51-validatingadmissionpolicybinding.yaml` set to `kestrelynx-work-offline`.
+The simulation Pods reuse the resources created by `20-priorityclass.yaml` and `50-validatingadmissionpolicy.yaml` in `work/`, and `spec.egress` in `work-offline/40-networkpolicy.yaml` stays an empty list (`[]`).
 
 ## Settings {#removal-settings}
 

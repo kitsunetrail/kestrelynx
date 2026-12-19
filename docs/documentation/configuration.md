@@ -132,8 +132,8 @@ See [Setup instructions](getting-started.md) for persisting the directory contai
 
 ## Runtime usage {#runtime}
 
-[Runtime usage](runtime-usage.md) is an experimental feature. See that page for Sensor setup, observation rules, muting conditions, notification resumption, and permissions.
-For the Kubernetes installation procedure, see [Sensor setup on Kubernetes](runtime-usage-kubernetes.md).
+[Runtime usage](runtime-usage.md) is an experimental feature. See that page for observation rules, muting conditions, notification resumption, and permissions.
+For Sensor installation instructions, see the setup guide for [Docker](getting-started-docker.md#docker-runtime), [Docker Compose](getting-started-compose.md#compose-runtime), or [Kubernetes](getting-started-kubernetes.md#kubernetes-runtime).
 
 Containers with the label `io.kestrelynx.runtime.exclude=true` are excluded from runtime usage assessment; only the lowercase value `true` matches.
 

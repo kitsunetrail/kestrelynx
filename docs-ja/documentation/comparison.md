@@ -87,7 +87,7 @@ KestreLynxの更新PR作成は設定で有効にした場合だけで、既定�
 
 - Docker・Kubernetesで見つけた時点に稼働しているコンテナだけを監視し、詳しい対象は[スキャン範囲](scan-logic.md#scan-targets)に記載
 - この監視は、CIでのスキャンの代わりにはならない
-- 修正計画と更新PRは実験的な機能で既定では無効とし、有効化の方法は[設定手順](remediation-setup.md)に記載
+- 修正計画と更新PRは実験的な機能で既定では無効とし、有効化の方法はセットアップの[環境ごとの手順](getting-started.md#environments)に記載
 - [再ビルドの起動](remediation-setup-rebuild.md)は既定で無効で、ビルド・レジストリへの配布・デプロイのどこまでをworkflowで行うかは利用者が決める
 - ファイルを書き換えるには稼働中のコンテナとGitHubリポジトリのファイルの対応付けを設定する必要があり、対応形式と条件は[リファレンス](remediation-reference.md)に記載
 - 言語パッケージの取得元は公開npm・公開PyPI・公開Go module proxyと`sum.golang.org`・Maven Central・crates.io・RubyGems・Packagistのみ
@@ -124,7 +124,7 @@ KestreLynxの更新PR作成は設定で有効にした場合だけで、既定�
 確認日：2026-10-31
 
 - KestreLynx
-    - [概要](remediation.md)、[設定手順](remediation-setup.md)、[更新先の確認と更新PRの管理](remediation-logic.md)
+    - [概要](remediation.md)、[環境ごとのセットアップ手順](getting-started.md#environments)、[更新先の確認と更新PRの管理](remediation-logic.md)
     - [結果の読み方](remediation-results.md)、[対応する入力形式](remediation-reference.md)、[スキャン範囲](scan-logic.md)、[履歴と解消の判定](diff-logic.md)
     - [デモの更新PR #1](https://github.com/kitsunetrail/kestrelynx-demo/pull/1)、[コンテナ入れ替え後のデモ結果](../index.md)
     - [修正対象](remediation-reference.md#supported-targets)、[範囲と要件](remediation-reference.md#scope-and-requirements)、[対応するファイル形式](remediation-reference.md#supported-inputs)

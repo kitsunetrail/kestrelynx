@@ -55,10 +55,9 @@ nav:
           - 外向きの通信: documentation/outbound-communication.md
       - 修正計画と修正PR（実験的）:
           - 概要: documentation/remediation.md
-          - 有効化の手順:
-              - 共通の準備: documentation/remediation-setup.md
-              - Docker: documentation/remediation-setup-docker.md
-              - Kubernetes: documentation/remediation-setup-kubernetes.md
+          - 有効化の補足:
+              - 準備: documentation/remediation-setup.md
+              - Kubernetesのイメージタグ: documentation/remediation-setup-kubernetes-tags.md
               - Kubernetesの作業用Pod: documentation/remediation-setup-work-pods.md
               - 再ビルドの起動: documentation/remediation-setup-rebuild.md
               - パッケージの削除PR: documentation/remediation-removal.md

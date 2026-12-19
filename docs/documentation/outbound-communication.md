@@ -204,7 +204,7 @@ To explain why those dependents need updates, re-resolution PRs also send their 
 
 If a package between the dependent and the package held at an old version requires an older version, its name is also included.
 
-See [PR management](remediation-pr-logic.md#pr-management) for management conditions and [Enabling PR creation](remediation-setup.md#enable-pr-creation) for workflows triggered by PRs.
+See [PR management](remediation-pr-logic.md#pr-management) for management conditions and [PR creation prerequisites and cautions](remediation-setup.md#enable-pr-creation) for workflows triggered by PRs.
 
 ### Image candidate downloads {#candidate-registry-communication}
 

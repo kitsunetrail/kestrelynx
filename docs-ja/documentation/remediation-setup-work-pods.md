@@ -12,14 +12,17 @@ npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPの更新は、利用者�
 Mavenの更新はKestreLynxによる`pom.xml`の編集とTrivyの検査で行うため、作業用Podの準備は不要です。
 
 先に[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で、修正PRに必要な権限を持つGitHub tokenを設定してください。
-[ソースの対応付け](remediation-setup.md#map-source)に従い、更新対象の`remediation.mappings`に`dependencies.directory`を設定してください。
+言語パッケージを更新する場合だけ、[ソースの対応付け](remediation-setup.md#map-source)に従い、更新対象の`remediation.mappings`に`dependencies.directory`を設定してください。
 
 作業用Podの準備は、次の順に進めます。
 
 1. [導入条件](#work-pod-requirements)を確認する
 2. [マニフェストの準備](#work-pod-manifests)に従ってファイルを編集する
 3. [マニフェストの適用](#work-pod-apply)のコマンドを実行する
-4. [設定](#work-pod-config)に従って作業用namespaceと対応付けを設定し、Kubernetesのページへ戻る
+4. [設定](#work-pod-config)に従って作業用namespaceを設定し、目的に応じてKubernetesのセットアップの次の手順に戻る
+
+    - 言語パッケージの更新を準備する場合は、[修正PRを有効にする](getting-started-kubernetes.md#kubernetes-pull-requests)に戻る
+    - パッケージの削除PRを準備する場合は、[パッケージの削除PRを有効にする](getting-started-kubernetes.md#kubernetes-removal)に戻る
 
 このページで使う用語は[用語](index.md#terms)を参照してください。
 
@@ -179,33 +182,26 @@ Podの安全策と実行条件は[作業用Podの実行](remediation-worker-logi
 
 ### 設定 {#work-pod-config}
 
-KestreLynxの設定で、`remediation.worker.kubernetes.namespace`に作業用namespaceを指定し、更新対象を対応付けます。
+作業用Podの設定を追加してから、Kubernetesのセットアップに戻ります。
 
-1. [クラスタ内で実行](getting-started-kubernetes.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml`の既存の設定に、次のYAMLを統合する
+1. [クラスタ内で実行](getting-started-kubernetes.md#kubernetes-steps)で作成した作業用のディレクトリにある`config.yml`の`remediation.worker.kubernetes.namespace`に、適用した作業用namespace名を指定する
 
-    既存のGitHub tokenと`remediation.mappings`を保持します。
+    既存のGitHub tokenと`remediation.mappings`は残してください。
+    `remediation.mappings`の更新対象に`dependencies.directory`が必要なのは、言語パッケージを更新する場合だけです。
 
-    例の`namespace`を適用した作業用namespace名に、`workload`と`repository`を更新対象に合わせます。
+    作業用namespace名が`kestrelynx-work`の場合は、次の設定を統合してください。
 
     ```yaml
-    kubernetes:
-      enabled: true
     remediation:
-      enabled: true
-      pull_requests:
-        enabled: true
       worker:
         kubernetes:
           namespace: kestrelynx-work
-      mappings:
-        - workload: deployment/example/api/app
-          repository: example/application
-          base_branch: main
-          dependencies:
-            directory: .
     ```
 
     作業用ServiceAccount名やPriorityClass名を変えた場合は、同じ`config.yml`の`remediation.worker.kubernetes.service_account`と`remediation.worker.kubernetes.priority_class`もそろえます。
     設定キーの既定値と制約は[作業用コンテナのKubernetes設定](configuration-remediation.md#remediation-worker-kubernetes)を参照してください。
 
-2. Kubernetesのページの[PR作成の有効化と反映](remediation-setup-kubernetes.md#kubernetes-enable-pr-creation)へ戻り、PR作成の有効化、設定の反映、起動と処理結果の確認を行う
+2. 目的に応じてKubernetesのセットアップの次の手順に戻る
+
+    - 言語パッケージの更新を準備する場合は、[修正PRを有効にする](getting-started-kubernetes.md#kubernetes-pull-requests)に戻り、PR作成を有効にして設定を反映し、起動と処理結果を確認する
+    - パッケージの削除PRを準備する場合は、[パッケージの削除PRを有効にする](getting-started-kubernetes.md#kubernetes-removal)に戻る

@@ -13,6 +13,14 @@ import "golang.org/x/sys/unix"
 // instead).
 const currentAuditArch uint32 = 0xC000003E
 
+// goThreadCloneFlags is the exact first argument the Go runtime passes to
+// clone(2) when it starts an OS thread on amd64: the flags of a thread in
+// the same process (runtime/os_linux.go cloneFlags), plus CLONE_SETTLS,
+// which the runtime's clone in sys_linux_amd64.s adds to set the new
+// thread's TLS. ParserFilter allows clone only with exactly this value.
+const goThreadCloneFlags uint32 = unix.CLONE_VM | unix.CLONE_FS | unix.CLONE_FILES |
+	unix.CLONE_SIGHAND | unix.CLONE_SYSVSEM | unix.CLONE_THREAD | unix.CLONE_SETTLS
+
 // legacySyscallsToDeny lists the numbered syscalls ObserverFilter denies
 // unconditionally in addition to openat2/execve/execveat/etc.: open(2) and
 // creat(2). Both exist as their own syscall numbers on amd64's syscall

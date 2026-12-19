@@ -2,6 +2,17 @@
 
 package sandbox
 
+import "golang.org/x/sys/unix"
+
+// goThreadCloneFlags is the exact first argument the Go runtime passes to
+// clone(2) when it starts an OS thread on arm64: the flags of a thread in
+// the same process (runtime/os_linux.go cloneFlags). Unlike amd64, the
+// runtime's clone in sys_linux_arm64.s does not add CLONE_SETTLS; it sets
+// the new thread's g register itself. ParserFilter allows clone only with
+// exactly this value.
+const goThreadCloneFlags uint32 = unix.CLONE_VM | unix.CLONE_FS | unix.CLONE_FILES |
+	unix.CLONE_SIGHAND | unix.CLONE_SYSVSEM | unix.CLONE_THREAD
+
 // currentAuditArch is AUDIT_ARCH_AARCH64 (linux/audit.h: EM_AARCH64 |
 // __AUDIT_ARCH_64BIT | __AUDIT_ARCH_LE = 183 | 0x80000000 | 0x40000000).
 // See arch_amd64.go for why this check exists.

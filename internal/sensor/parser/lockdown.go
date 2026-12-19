@@ -54,10 +54,10 @@ type Report struct {
 // first, then a self-check that the process already has no capability and
 // is now non-dumpable, then Landlock (best-effort), then
 // the seccomp allow-list (mandatory), then a self-check that filesystem
-// access is actually denied. It also pins GOMAXPROCS to 1 — see
-// sandbox.ParserFilter's doc comment for why a parser process must never
-// let the Go scheduler need a second OS thread once the seccomp filter
-// (which has no clone/clone3) is active.
+// access is actually denied. It also pins GOMAXPROCS to 1, so the parser
+// runs Go code on one thread at a time. The runtime can still start a new
+// OS thread after the filter is installed; sandbox.ParserFilter allows
+// exactly the calls that takes (see its doc comment).
 //
 // Callers must treat ErrPreCheckFailed and ErrPostCheckFailed as "exit
 // immediately, do not send a Report, do not enter the request loop": the

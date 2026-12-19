@@ -68,12 +68,12 @@ import "golang.org/x/sys/unix"
 //     and the GC/scavenger paths need beyond what is already listed here:
 //     checked directly against the Go 1.26.4 runtime source (the raw
 //     syscalls reachable from sys_linux_{amd64,arm64}.s, os_linux.go,
-//     netpoll_epoll.go, signal_unix.go, mgc*.go). The others that source
-//     reveals — clone (thread creation, deliberately excluded, see above),
-//     rt_sigaction/rt_sigprocmask/sigaltstack/sched_getaffinity/arch_prctl
-//     (signal handler and TLS setup, and the initial CPU-count probe, all
-//     one-time calls the runtime makes during process bootstrap, before
-//     this filter is ever installed), setitimer/timer_create/timer_settime/
+//     netpoll_epoll.go, signal_unix.go, mgc*.go), apart from the four that
+//     start a new OS thread (next item). The others that source
+//     reveals — rt_sigaction/sched_getaffinity/arch_prctl
+//     (signal handler and TLS setup of the first thread, and the initial
+//     CPU-count probe, all one-time calls the runtime makes during process
+//     bootstrap, before this filter is ever installed), setitimer/timer_create/timer_settime/
 //     timer_delete (the OS-itimer profiling signal path, only reachable if
 //     something calls runtime/pprof.StartCPUProfile, which nothing in this
 //     package does), and the low-level connect/socket/access/mincore
@@ -83,6 +83,22 @@ import "golang.org/x/sys/unix"
 //     during a parser's actual run, so they are not in this allow-list.
 //     clock_nanosleep does not appear anywhere in that source at all, on
 //     either architecture; only nanosleep is used.
+//
+//   - starting a new OS thread for the Go runtime: clone, only when its
+//     first argument is exactly goThreadCloneFlags (a thread of this same
+//     process; see arch_amd64.go and arch_arm64.go), and gettid,
+//     sigaltstack and rt_sigprocmask, which the creating thread and the new
+//     thread call before the new thread runs any goroutine (runtime/os_linux.go
+//     newosproc and minit, signal_unix.go minitSignalStack and
+//     minitSignalMask, and the clone in sys_linux_{amd64,arm64}.s). GOMAXPROCS(1)
+//     does not stop the runtime from needing a new thread: once a request
+//     wait in ppoll lasts long enough, sysmon takes the only P from the
+//     blocked thread and hands it to another thread (proc.go retake and
+//     handoffp), starting one if none is idle. Without these four, a parser
+//     that happened to have no idle thread crashed in rt_sigprocmask the
+//     first time this happened, which on a host with one CPU was a few
+//     percent of all parser starts. clone3 stays denied: its flags are in a
+//     struct seccomp cannot read.
 //
 //   - close, to release fds after handling a request
 //
@@ -124,23 +140,15 @@ import "golang.org/x/sys/unix"
 //     across — carries the actual guarantee here, not this filter.
 //
 // Nothing here grants any way to open a new file or a new communication
-// channel, execute anything, or signal another process — condition 4 is
-// what keeps the write(2) allowance above from being exploitable, not this
-// filter alone. clone/clone3 are deliberately absent too. This was
-// confirmed empirically, and the reasoning is narrower than it might look:
-// GOMAXPROCS(1) only limits how many OS threads may run Go code
-// *concurrently* (the number of Ps) — it does not, by itself, stop the
-// runtime from creating additional OS threads (Ms) for other reasons, and
-// does not change what clone(2) itself is called with. What actually
-// avoids needing a new thread here is that the real parser keeps at most
-// one goroutine runnable at a time (blocked in poll or recvmsg the rest of
-// the time) and never makes a syscall the runtime treats as long-blocking
-// in a way that hands its P to a different M; testing confirmed that
-// spawning several concurrently-runnable CPU-bound goroutines *does* still
-// try to start a new M even with GOMAXPROCS(1), and crashes outright once
-// clone() comes back EPERM. A Handler implementation that itself starts
-// additional runnable goroutines expecting real parallelism would hit the
-// same crash.
+// channel, execute anything, start a new process, or signal another process
+// — condition 4 is what keeps the write(2) allowance above from being
+// exploitable, not this filter alone. A thread clone may start is part of
+// this same process: it inherits this filter, Landlock's domain and
+// NO_NEW_PRIVS from the thread that creates it, so it can do nothing the
+// parser cannot already do. What the clone allowance does give a
+// compromised parser is the ability to start more threads than the
+// runtime needs, which is a matter of resource limits, not of what the
+// parser can reach.
 func ParserFilter(selfPID int32) ([]unix.SockFilter, error) {
 	prog := []insn{
 		loadArch(),
@@ -170,12 +178,21 @@ func ParserFilter(selfPID int32) ([]unix.SockFilter, error) {
 		labeled("l20", jeq(uint32(unix.SYS_PPOLL), "allow", "l21")),
 		labeled("l21", jeq(uint32(unix.SYS_GETPID), "allow", "l22")),
 		labeled("l22", jeq(uint32(unix.SYS_NANOSLEEP), "allow", "l23")),
-		labeled("l23", jeq(uint32(unix.SYS_TGKILL), "check_tgkill", "deny")),
+		labeled("l23", jeq(uint32(unix.SYS_GETTID), "allow", "l24")),
+		labeled("l24", jeq(uint32(unix.SYS_SIGALTSTACK), "allow", "l25")),
+		labeled("l25", jeq(uint32(unix.SYS_RT_SIGPROCMASK), "allow", "l26")),
+		labeled("l26", jeq(uint32(unix.SYS_CLONE), "check_clone", "l27")),
+		labeled("l27", jeq(uint32(unix.SYS_TGKILL), "check_tgkill", "deny")),
 
 		labeled("check_tgkill", loadArgHigh(0)),
 		jeq(0, "check_tgkill_low", "deny"),
 		labeled("check_tgkill_low", loadArgLow(0)),
 		jeq(uint32(selfPID), "allow", "deny"),
+
+		labeled("check_clone", loadArgHigh(0)),
+		jeq(0, "check_clone_low", "deny"),
+		labeled("check_clone_low", loadArgLow(0)),
+		jeq(goThreadCloneFlags, "allow", "deny"),
 
 		labeled("allow", ret(unix.SECCOMP_RET_ALLOW)),
 		labeled("deny", ret(unix.SECCOMP_RET_ERRNO|uint32(unix.EPERM))),

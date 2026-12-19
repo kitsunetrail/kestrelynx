@@ -69,6 +69,8 @@ func main() {
 		selfCheckProbes()
 	case "parser-longlived":
 		parserLonglived()
+	case "parser-new-threads":
+		parserNewThreads()
 	case "self-check-full":
 		selfCheckFull()
 	case "base-filter":
@@ -105,11 +107,8 @@ func die(step string, err error) {
 	os.Exit(1)
 }
 
-// pinParserProcs mirrors parser.LockDown's GOMAXPROCS(1). ParserFilter
-// denies clone and rt_sigprocmask. If TSYNC applies the filter while another
-// M is starting a thread, the runtime can crash in rt_sigprocmask. With one
-// P, wakep cannot acquire a second P to start a new M for, which avoids this
-// race during filter installation.
+// pinParserProcs mirrors parser.LockDown's GOMAXPROCS(1), so a role that
+// stands in for the parser runs the way the real parser does.
 func pinParserProcs() {
 	runtime.GOMAXPROCS(1)
 }
@@ -360,16 +359,8 @@ func resultOutcome(err error) string {
 // works once the filter for role is installed: it runs more call-free busy
 // loops than GOMAXPROCS and confirms runtime.GC() still completes.
 //
-// For the parser role, GOMAXPROCS is pinned to 1 first. clone/clone3 are
-// deliberately not in ParserFilter's allow-list (a compromised parser
-// should not be able to create new execution contexts), and this was
-// confirmed the hard way: with the default GOMAXPROCS, spawning several
-// CPU-bound goroutines makes the scheduler hand a P to a new M, which
-// needs clone() and crashes the runtime outright once it is denied. With
-// GOMAXPROCS(1) there is only ever one P, so the scheduler has no second P
-// to hand off in the first place — matching the real parser, which is a
-// single mostly-blocked-on-recvmsg goroutine with nothing else runnable
-// for sysmon to hand its P to even when that syscall blocks.
+// For the parser role, GOMAXPROCS is pinned to 1 first, matching how the
+// real parser runs.
 func asyncPreempt(role string) {
 	pid := int32(os.Getpid())
 
@@ -416,10 +407,7 @@ func asyncPreempt(role string) {
 	var filter []unix.SockFilter
 	var err error
 	if role == "async-preempt-parser" {
-		// clone/clone3 are deliberately absent from ParserFilter (see its
-		// doc comment); GOMAXPROCS(1) here matches how the real parser
-		// runs, so the runtime never needs a thread beyond the n it
-		// already has parked above.
+		// GOMAXPROCS(1) here matches how the real parser runs.
 		runtime.GOMAXPROCS(1)
 		if err := sandbox.SetNonDumpable(); err != nil {
 			die("SetNonDumpable", err)
@@ -791,4 +779,88 @@ func errnoOrNil(errno unix.Errno) error {
 		return nil
 	}
 	return errno
+}
+
+// parserNewThreads checks that the Go runtime can start new OS threads once
+// the parser's restrictions are in place, and that each new thread is under
+// them too. Right after installing the filter it counts the threads the
+// runtime has, then locks more goroutines than that onto threads at once,
+// each blocked in ppoll, so the runtime has to start threads after the
+// filter is installed. Each locked goroutine tries to open a file and
+// reports whether the open failed with EPERM, which is the parser filter's
+// answer; Landlock alone would answer EACCES.
+func parserNewThreads() {
+	pinParserProcs()
+	pid := int32(os.Getpid())
+
+	if err := sandbox.SetNonDumpable(); err != nil {
+		die("SetNonDumpable", err)
+	}
+	if err := sandbox.SetNoNewPrivsAll(); err != nil {
+		die("SetNoNewPrivsAll", err)
+	}
+	if _, err := sandbox.RestrictAllFiles(); err != nil {
+		die("RestrictAllFiles", err)
+	}
+	filter, err := sandbox.ParserFilter(pid)
+	if err != nil {
+		die("ParserFilter", err)
+	}
+	if err := sandbox.InstallFilter(filter); err != nil {
+		die("InstallFilter", err)
+	}
+	// Every thread the runtime has started so far (runtime/mprof.go counts
+	// allm). A locked goroutine needs a thread of its own, and one of these
+	// is sysmon, which never runs goroutines, so n locked goroutines cannot
+	// all fit on them.
+	before, _ := runtime.ThreadCreateProfile(nil)
+
+	n := before + 2
+	type threadResult struct {
+		tid  int
+		open error
+	}
+	results := make(chan threadResult, n)
+	release := make(chan struct{})
+	for i := 0; i < n; i++ {
+		go func() {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			_, errOpen := unix.Openat(unix.AT_FDCWD, "/etc/hostname", unix.O_RDONLY, 0)
+			results <- threadResult{tid: unix.Gettid(), open: errOpen}
+			// Stay locked and blocked in a syscall until every goroutine
+			// has reported, so each one holds its own thread.
+			pfd := []unix.PollFd{{Fd: int32(parserResultFD), Events: 0}}
+			for {
+				select {
+				case <-release:
+					return
+				default:
+				}
+				unix.Poll(pfd, 20)
+			}
+		}()
+	}
+	tids := map[int]bool{}
+	for i := 0; i < n; i++ {
+		select {
+		case r := <-results:
+			tids[r.tid] = true
+			line := fmt.Sprintf("openat_on_thread_%d=EPERM", i)
+			if r.open != unix.EPERM {
+				line = fmt.Sprintf("openat_on_thread_%d=NOT_EPERM:%v", i, r.open)
+			}
+			if err := unix.Sendmsg(parserResultFD, []byte(line), nil, nil, 0); err != nil {
+				fmt.Fprintf(os.Stderr, "sendmsg: %v\n", err)
+			}
+		case <-time.After(20 * time.Second):
+			resultFD(parserResultFD, "threads", fmt.Errorf("only %d of %d goroutines reported", i, n))
+			os.Exit(1)
+		}
+	}
+	close(release)
+	if err := unix.Sendmsg(parserResultFD, []byte(fmt.Sprintf("threads_before=%d distinct_tids=%d", before, len(tids))), nil, nil, 0); err != nil {
+		fmt.Fprintf(os.Stderr, "sendmsg: %v\n", err)
+	}
+	os.Exit(0)
 }

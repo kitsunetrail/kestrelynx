@@ -50,7 +50,7 @@ KestreLynxがSensorの観測と稼働イメージの記録から、どのパッ�
 
 | 条件 | 満たさないときの扱いと理由コード |
 | --- | --- |
-| ラベルで観測から除外したコンテナがない | 手動対応（`removal_container_excluded`） |
+| ラベルで観測から除外したコンテナがない | 候補なし（`removal_container_excluded`） |
 | 全コンテナの観測記録で使用を判定できる | 候補なし（`removal_usage_unavailable`） |
 | 全コンテナを起動時から観測している | 手動対応となり、Sensorが動いている状態で該当コンテナを作り直す必要がある（`removal_startup_not_observed`） |
 | 全コンテナの観測期間が`remediation.package_removal.observation_days`以上である | 保留となり、観測を続けて必要な日数に達すれば解消する（`removal_observation_short`） |

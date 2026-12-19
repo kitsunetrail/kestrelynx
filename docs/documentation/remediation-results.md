@@ -164,7 +164,7 @@ Pull request: #7 (open)
 Removal: 6 unobserved package(s), apk del apk-tools (2 finding(s) expected to go)
 ```
 
-A note beginning `Build stages with no package removal proposed:` counts the build stages for each reason a removal was not proposed.
+When a build stage has no removal candidate (`no_candidate`), Slack and email omit the reason, but you can check the `reason` field for that stage in the webhook's [`removal_items`](webhook-remediation-removal-reference.md#removal-items).
 See [Package removal reason codes](remediation-removal-reason-codes.md#removal-reason-codes) for the meanings and [How package removals are selected](remediation-removal-logic.md#removal-candidate-conditions) for the candidate conditions.
 
 #### Rebuild start and run results {#rebuild-ci-results}

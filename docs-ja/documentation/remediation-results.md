@@ -164,7 +164,7 @@ Pull Request: #7 (オープン中)
 削除: 使用を観測していないパッケージ6個、apk del apk-tools (所見2件が消える見込み)
 ```
 
-`パッケージの削除を提案しなかったビルドステージ:`で始まる注記には、候補にしなかった理由ごとにビルドステージの件数が出ます。
+削除の判定が候補なし（`no_candidate`）の場合、その理由はSlackとメールには表示されませんが、Webhookの[`removal_items`](webhook-remediation-removal-reference.md#removal-items)にある該当ビルドステージの`reason`で確認できます。
 理由の意味は[パッケージの削除の理由コード](remediation-removal-reason-codes.md#removal-reason-codes)、候補の条件は[パッケージの削除の候補とPRの決め方](remediation-removal-logic.md#removal-candidate-conditions)を参照してください。
 
 #### 再ビルドの起動と実行結果 {#rebuild-ci-results}

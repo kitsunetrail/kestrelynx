@@ -791,9 +791,11 @@ func observationOutcome(cs []RemovalContainer, days int, now time.Time) *planOut
 	if len(cs) == 0 {
 		return &planOutcome{CategoryNoCandidate, ReasonRemovalUsageUnavailable, "no container of the image was found"}
 	}
+	// A container left out of observation is somebody's own choice, and the
+	// Sensor's own container is always left out: nobody is asked to act.
 	for _, c := range cs {
 		if c.Excluded {
-			return &planOutcome{CategoryManual, ReasonRemovalContainerExcluded, fmt.Sprintf("container %s is left out of runtime observation", c.Name)}
+			return &planOutcome{CategoryNoCandidate, ReasonRemovalContainerExcluded, fmt.Sprintf("container %s is left out of runtime observation", c.Name)}
 		}
 	}
 	for _, c := range cs {

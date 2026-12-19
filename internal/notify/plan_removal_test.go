@@ -152,32 +152,44 @@ func TestRemovalPlan_DeferredAndDecision(t *testing.T) {
 	)
 }
 
-// A build stage with no candidate has no entry; the reasons are counted in
-// one note.
-func TestRemovalPlan_NoCandidateIsOnlyCounted(t *testing.T) {
+// A build stage with no candidate has no entry, and nothing else in the
+// message speaks of it either: a plan of such stages alone has nothing to
+// show.
+func TestRemovalPlan_NoCandidateSaysNothing(t *testing.T) {
 	a := rmItemAs(remediation.CategoryNoCandidate, remediation.ReasonRemovalNotApplicable)
-	b, c := a, rmItemAs(remediation.CategoryNoCandidate, remediation.ReasonRemovalImageShared)
+	b, c := a, rmItemAs(remediation.CategoryNoCandidate, remediation.ReasonRemovalContainerExcluded)
 	b.Key, c.Key = "k2", "k3"
-	for lang, want := range map[Language]string{
-		LanguageEN: "Build stages with no package removal proposed: an image is run by workloads of more than one build stage ×1 · the image is not one whose packages apk manages, or it was not scanned ×2",
-		LanguageJA: "パッケージの削除を提案しなかったビルドステージ: 複数のビルド対象のワークロードが、同じイメージを使っている（1件） · apk で管理されたイメージでない、またはスキャンできなかった（2件）",
-	} {
-		got := rmText(t, rmPlan([]remediation.RemovalItem{a, b, c}), lang)
-		rmWant(t, got, lang, want)
-		rmNot(t, got, lang, "Dockerfile", "Service:", "サービス:")
-	}
-	// One item alone gives no entry; with a candidate beside it the entry of the
-	// candidate is the only one.
+	silent := []string{"Dockerfile", "Service:", "サービス:", "package removal", "パッケージの削除",
+		"apk manages", "apk で管理", "left out of runtime observation", "観測の対象から外した"}
 	for _, lang := range []Language{LanguageEN, LanguageJA} {
-		got := rmText(t, rmPlan([]remediation.RemovalItem{a}), lang)
-		rmNot(t, got, lang, "Dockerfile", "Service:", "サービス:")
+		rmNot(t, rmText(t, rmPlan([]remediation.RemovalItem{a, b, c}), lang), lang, silent...)
+		rmNot(t, rmText(t, rmPlan([]remediation.RemovalItem{a}), lang), lang, silent...)
 	}
+	// Nothing to show: the fingerprint is the one of an empty plan, and the
+	// weekly day sends neither message.
+	info := rmPlan([]remediation.RemovalItem{a, b, c})
+	if fp := info.SlackFingerprint(); fp != "" {
+		t.Errorf("fingerprint = %q, want the empty one", fp)
+	}
+	info.Changed, info.Weekly = false, true
+	if info.SlackDue() || info.EmailDue() {
+		t.Errorf("the weekly day sends a plan of stages with no candidate: slack %v email %v", info.SlackDue(), info.EmailDue())
+	}
+	// What checking a pull request of such a stage again found is still said:
+	// a person has to look at the pull request.
+	checked := a
+	checked.Checks = []remediation.RemovalCheck{rmCheck(remediation.RemovalCheckInUse)}
+	checked.Checks[0].InUse = []string{"zlib"}
+	got := rmText(t, rmPlan([]remediation.RemovalItem{checked}), LanguageEN)
+	rmWant(t, got, LanguageEN, rmFileEN, "Needs another look: PR "+rmPR+": a container was seen to use zlib")
+	rmNot(t, got, LanguageEN, "apk manages")
+	// With a candidate beside them the entry of the candidate is the only one.
 	other := rmItem()
 	other.Key = "k4"
 	other.Source.Path = "other/Dockerfile"
-	got := rmText(t, rmPlan([]remediation.RemovalItem{a, other}), LanguageEN)
-	rmWant(t, got, LanguageEN, "File to change: other/Dockerfile in ex/app", "Build stages with no package removal proposed: ")
-	rmNot(t, got, LanguageEN, "File to change: Dockerfile in ex/app")
+	got = rmText(t, rmPlan([]remediation.RemovalItem{a, c, other}), LanguageEN)
+	rmWant(t, got, LanguageEN, "File to change: other/Dockerfile in ex/app")
+	rmNot(t, got, LanguageEN, "File to change: Dockerfile in ex/app", "apk manages", "left out of runtime observation")
 }
 
 func TestRemovalPlan_PullRequestUnit(t *testing.T) {
@@ -371,7 +383,7 @@ func TestRemovalWebhook(t *testing.T) {
 	deferred.Key = "k2"
 	noCand := rmItemAs(remediation.CategoryNoCandidate, remediation.ReasonRemovalNotApplicable)
 	noCand.Key = "k3"
-	noCand2 := noCand
+	noCand2 := rmItemAs(remediation.CategoryNoCandidate, remediation.ReasonRemovalContainerExcluded)
 	noCand2.Key = "k4"
 	rem := webhookJSON(t, BuildWebhookPayloadWithPlan(r, &changed, rmPlan([]remediation.RemovalItem{item, deferred, noCand, noCand2})))["remediation"].(map[string]any)
 
@@ -403,6 +415,10 @@ func TestRemovalWebhook(t *testing.T) {
 	}
 	if items[1].(map[string]any)["reason"] != "removal_observation_short" {
 		t.Errorf("deferred item = %v", items[1])
+	}
+	// A stage the messages say nothing of keeps its category and reason here.
+	if last := items[3].(map[string]any); last["category"] != "no_candidate" || last["reason"] != "removal_container_excluded" {
+		t.Errorf("item of an excluded container = %v", last)
 	}
 
 	// A removal pull request carries what it removes and whether it needs

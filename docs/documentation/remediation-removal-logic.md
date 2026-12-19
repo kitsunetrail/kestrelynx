@@ -50,7 +50,7 @@ KestreLynx considers all findings within `scan.severity` that identify an OS pac
 
 | Condition | Handling and reason code when unmet |
 | --- | --- |
-| No container is excluded from observation by a label. | Manual handling (`removal_container_excluded`). |
+| No container is excluded from observation by a label. | No candidate (`removal_container_excluded`). |
 | Every container has a usable observation record. | No candidate (`removal_usage_unavailable`). |
 | Every container has been observed since startup. | Manual handling requires recreating the affected container while the Sensor is running (`removal_startup_not_observed`). |
 | Every container has been observed for at least `remediation.package_removal.observation_days`. | The decision is deferred until continued observation reaches the required duration (`removal_observation_short`). |

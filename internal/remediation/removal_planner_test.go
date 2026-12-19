@@ -230,7 +230,7 @@ func TestRemovalWaitsAndRefuses(t *testing.T) {
 		{"a container observed from the future", func(in *ImageInput) { in.Removal.Containers[0].ObservedSince = rmNow.Add(time.Hour) }, CategoryNoCandidate, ReasonRemovalUsageUnavailable},
 		{"an excluded container", func(in *ImageInput) {
 			in.Removal.Containers = append(in.Removal.Containers, RemovalContainer{Name: "batch", Excluded: true})
-		}, CategoryManual, ReasonRemovalContainerExcluded},
+		}, CategoryNoCandidate, ReasonRemovalContainerExcluded},
 		{"a second container observed for too short", func(in *ImageInput) {
 			in.Removal.Containers = append(in.Removal.Containers, nodeContainer("p-web-2", rmNow.Add(-time.Hour)))
 		}, CategoryDeferred, ReasonRemovalObservationShort},

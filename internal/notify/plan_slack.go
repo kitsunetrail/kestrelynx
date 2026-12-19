@@ -176,9 +176,6 @@ func buildPlanView(p *PlanInfo, msg messages, o planOpts) planView {
 	if line := pullRequestProblemLine(b.plan, msg); line != "" {
 		v.notes = append(v.notes, line)
 	}
-	if line := b.removalNotProposed(); line != "" {
-		v.notes = append(v.notes, line)
-	}
 	if p.NotSaved {
 		v.notes = append(v.notes, trimNL(msg.PlanNotSaved))
 	}

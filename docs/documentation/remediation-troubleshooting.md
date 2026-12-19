@@ -203,7 +203,7 @@ Check the following in order.
 
 1. Check that `remediation.package_removal.enabled`, `remediation.pull_requests.enabled`, and `runtime.enabled` are all `true`.
 2. Check that the scan identifies the running image's OS as Alpine, Wolfi, or Chainguard.
-3. See [Package removal lines](remediation-results.md#removal-lines) to interpret the removal lines and the note that counts build stages by reason in the remediation plan.
+3. Check the [package removal lines](remediation-results.md#removal-lines) in the remediation plan and, for any build stage without a removal line, read the `reason` field in the corresponding entry in the webhook's [`removal_items`](webhook-remediation-removal-reference.md#removal-items).
 4. Check the status of the Sensor observing the affected containers using [Sensor status on Docker](runtime-usage.md#sensor-status) or [Sensor setup on Kubernetes](runtime-usage-kubernetes.md).
 
 For reasons related to observation, use the following table to choose the next action.

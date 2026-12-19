@@ -203,7 +203,7 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 
 1. `remediation.package_removal.enabled`、`remediation.pull_requests.enabled`、`runtime.enabled`がすべて`true`であることを確認する
 2. 稼働イメージのスキャン結果で、OSがAlpine、Wolfi、またはChainguardと判定されていることを確認する
-3. [パッケージの削除の行](remediation-results.md#removal-lines)を参照し、修正計画の削除に関する行とビルドステージ別の理由をまとめた注記を読む
+3. 修正計画の[パッケージの削除の行](remediation-results.md#removal-lines)を確認し、削除の行がないビルドステージについてはWebhookの[`removal_items`](webhook-remediation-removal-reference.md#removal-items)で該当する項目の`reason`を読む
 4. [DockerのSensorの状態](runtime-usage.md#sensor-status)または[KubernetesでのSensorの導入](runtime-usage-kubernetes.md)を参照し、対象のコンテナを観測するSensorの状態を確認する
 
 観測に関する理由が出たときは、次の表で対処を確認してください。

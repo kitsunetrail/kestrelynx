@@ -2,7 +2,6 @@ package notify
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/kitsunetrail/kestrelynx/internal/remediation"
@@ -203,8 +202,8 @@ func removalFindings(it remediation.RemovalItem) int {
 // removalItem is the entry of a removal item that has no pull request unit: a
 // candidate while pull requests are off, what a person has to do or wait for,
 // and the checks of the pull requests of its build stage. An item that is no
-// candidate for a reason nobody acts on adds no line of its own; such reasons
-// are counted in a note.
+// candidate for a reason nobody acts on adds no line of its own: the message
+// says nothing of it beyond what the checks of its pull requests found.
 func (b *planBuilder) removalItem(it remediation.RemovalItem) planEntry {
 	e := planEntry{}
 	b.imagesOf(&e, it.Workloads)
@@ -230,31 +229,4 @@ func (b *planBuilder) removalItem(it remediation.RemovalItem) planEntry {
 	e.lines = append(e.lines, lines.lines...)
 	e.tags = lines.tags
 	return e
-}
-
-// removalNotProposed is the note that counts, by reason, the build stages a
-// removal was looked at for and not proposed, when nobody has anything to do
-// about it.
-func (b *planBuilder) removalNotProposed() string {
-	counts := map[remediation.Reason]int{}
-	for _, it := range b.plan.RemovalItems {
-		if it.Category == remediation.CategoryNoCandidate && it.Reason != "" {
-			counts[it.Reason]++
-		}
-	}
-	if len(counts) == 0 {
-		return ""
-	}
-	reasons := make([]string, 0, len(counts))
-	for r := range counts {
-		reasons = append(reasons, string(r))
-	}
-	sort.Strings(reasons)
-	parts := make([]string, len(reasons))
-	for i, r := range reasons {
-		parts[i] = fmt.Sprintf(b.msg.PlanRemovalReasonCount, b.reason(remediation.Reason(r)), counts[remediation.Reason(r)])
-	}
-	// A reason's own text holds commas; the reasons are set apart by another
-	// sign.
-	return fmt.Sprintf(b.msg.PlanRemovalNotProposed, strings.Join(parts, " · "))
 }

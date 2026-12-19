@@ -700,8 +700,6 @@ type messages struct {
 	PlanRemovalMergedUnknown string // "PR %s (package removal) is merged; whether ..." (pull request link)
 	PlanRemovalLeft          string // "still present: %s"
 	PlanRemovalMissing       string // "missing: %s"
-	PlanRemovalNotProposed   string // "Build stages with no package removal proposed: %s" (reasons with counts)
-	PlanRemovalReasonCount   string // "%[1]s ×%[2]d" (reason, count)
 	PlanBaseLayersMismatch   string // "the running image was not built from %s, which the FROM names (...)" (base image reference)
 	PlanRebuildRuntime       string // "  • expected to be resolved: %[1]s (%[2]d of %[3]d findings)" (runtime change from the installed to the base version, disappearing, total)
 	PlanRuntimeEOL           string // "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating" (runtime name, date)
@@ -1290,8 +1288,6 @@ var enMessages = messages{
 	PlanRemovalMergedUnknown:     "PR %s (package removal) is merged; whether the running images were rebuilt with it could not be checked",
 	PlanRemovalLeft:              "still present: %s",
 	PlanRemovalMissing:           "missing: %s",
-	PlanRemovalNotProposed:       "Build stages with no package removal proposed: %s",
-	PlanRemovalReasonCount:       "%[1]s ×%[2]d",
 	PlanBaseLayersMismatch:       "the running image was not built from %s, which the FROM names (the image was not rebuilt after the Dockerfile changed, or the tag was moved after the build)",
 	PlanRebuildRuntime:           "  • expected to be resolved: %[1]s (%[2]d of %[3]d findings)",
 	PlanRuntimeEOL:               "%[1]s reached the end of its support on %[2]s; upgrade the runtime before updating",
@@ -1876,8 +1872,6 @@ var jaMessages = messages{
 	PlanRemovalMergedUnknown:     "PR %s（パッケージの削除）はマージ済みだが、稼働中のイメージへの反映を確認できない",
 	PlanRemovalLeft:              "残っている: %s",
 	PlanRemovalMissing:           "ない: %s",
-	PlanRemovalNotProposed:       "パッケージの削除を提案しなかったビルドステージ: %s",
-	PlanRemovalReasonCount:       "%[1]s（%[2]d件）",
 	PlanBaseLayersMismatch:       "稼働中のイメージが FROM の %s から作られていない（Dockerfile を変えた後にイメージを作り直していないか、タグの中身が作成後に差し替わった）",
 	PlanRebuildRuntime:           "  • 解消する見込み: %[1]s（%[3]d 件中 %[2]d 件）",
 	PlanRuntimeEOL:               "%[1]s は %[2]s にサポート終了。実行環境を上げてから更新してください",

@@ -163,6 +163,13 @@ func (c *Client) BytesRead() int64 {
 }
 
 func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	return dialChecked(ctx, network, addr, c.opts.Resolver, c.opts.AllowAddr)
+}
+
+// dialChecked resolves addr, refuses any address that is not public (unless
+// allow permits it) and dials the first address that answers. resolver nil
+// means the system resolver.
+func dialChecked(ctx context.Context, network, addr string, resolver func(ctx context.Context, host string) ([]net.IP, error), allow func(ip net.IP, port string) bool) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrBadResponse, err)
@@ -170,8 +177,8 @@ func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Con
 	var ips []net.IP
 	if ip := net.ParseIP(host); ip != nil {
 		ips = []net.IP{ip}
-	} else if c.opts.Resolver != nil {
-		if ips, err = c.opts.Resolver(ctx, host); err != nil {
+	} else if resolver != nil {
+		if ips, err = resolver(ctx, host); err != nil {
 			return nil, fmt.Errorf("github: resolve %s: %w", host, err)
 		}
 	} else if ips, err = net.DefaultResolver.LookupIP(ctx, "ip", host); err != nil {
@@ -181,7 +188,7 @@ func (c *Client) dialContext(ctx context.Context, network, addr string) (net.Con
 		return nil, fmt.Errorf("github: %s resolved to no address", host)
 	}
 	for _, ip := range ips {
-		if registry.ForbiddenAddr(ip) && (c.opts.AllowAddr == nil || !c.opts.AllowAddr(ip, port)) {
+		if registry.ForbiddenAddr(ip) && (allow == nil || !allow(ip, port)) {
 			return nil, fmt.Errorf("%w: %s is or resolves to %s", ErrForbiddenAddress, host, ip)
 		}
 	}

@@ -437,8 +437,9 @@ type RemediationPullRequestsConfig struct {
 type RemediationGitHubConfig struct {
 	// Token is an optional token for reading the mapped repositories of every
 	// owner that has no entry in Tokens; empty means anonymous access (public
-	// repositories only). Pull requests need a token, with write access, for
-	// every mapped repository.
+	// repositories only). An owner may be sent with a registered GitHub App
+	// instead; pull requests are turned off at start when a mapped owner has
+	// neither a registered app nor a token of the configuration.
 	Token Secret
 	// Tokens are the tokens of particular owners (users or organizations),
 	// used instead of Token for their repositories. A fine-grained token
@@ -1564,9 +1565,10 @@ func validateRemediation(c *Config) error {
 	return validateMappings(r.Mappings, c.Kubernetes.Enabled)
 }
 
-// validateGitHubTokens checks the GitHub tokens. With pull requests on, every
-// mapped repository needs a token: the default one or its owner's. No message
-// contains a token.
+// validateGitHubTokens checks the form of the GitHub tokens. A repository
+// without a token is not an error: an owner may be sent with a registered
+// GitHub App instead, and what has no credential at run time is turned off
+// when the process starts.
 func validateGitHubTokens(r *RemediationConfig) error {
 	bad := func(tok string) bool {
 		return strings.IndexFunc(tok, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0
@@ -1592,29 +1594,10 @@ func validateGitHubTokens(r *RemediationConfig) error {
 		}
 	}
 	// Starting a workflow is a write of its own, whether pull requests are on
-	// or not: it needs remediation on and a token for its repository.
+	// or not: it needs remediation on.
 	for i, m := range r.Mappings {
-		if m.RebuildWorkflow == "" {
-			continue
-		}
-		if !r.Enabled {
+		if m.RebuildWorkflow != "" && !r.Enabled {
 			return fmt.Errorf("config: remediation.mappings[%d].rebuild_workflow requires remediation.enabled", i)
-		}
-		if r.GitHub.TokenFor(m.Repository) == "" {
-			owner, _, _ := strings.Cut(m.Repository, "/")
-			return fmt.Errorf("config: remediation.mappings[%d].repository %q has no token to start rebuild_workflow with: add remediation.github.tokens with owner %q, or remediation.github.token", i, m.Repository, owner)
-		}
-	}
-	if !r.PullRequests.Enabled {
-		return nil
-	}
-	if r.GitHub.Token == "" && len(r.GitHub.Tokens) == 0 {
-		return fmt.Errorf("config: remediation.pull_requests.enabled requires remediation.github.token or remediation.github.tokens")
-	}
-	for i, m := range r.Mappings {
-		if r.GitHub.TokenFor(m.Repository) == "" {
-			owner, _, _ := strings.Cut(m.Repository, "/")
-			return fmt.Errorf("config: remediation.mappings[%d].repository %q has no token for pull requests: add remediation.github.tokens with owner %q, or remediation.github.token", i, m.Repository, owner)
 		}
 	}
 	return nil

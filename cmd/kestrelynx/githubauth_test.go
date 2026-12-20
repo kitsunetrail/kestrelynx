@@ -44,12 +44,26 @@ func authTestConfig(t *testing.T) config.RemediationConfig {
 	}
 }
 
+var (
+	authKeyOnce sync.Once
+	authKey     *rsa.PrivateKey
+	authKeyErr  error
+)
+
+// authTestKey is the one RSA key the tests of this package register apps
+// with: which key an app has does not matter to them, and making one is slow.
+func authTestKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
+	authKeyOnce.Do(func() { authKey, authKeyErr = rsa.GenerateKey(rand.Reader, 2048) })
+	if authKeyErr != nil {
+		t.Fatal(authKeyErr)
+	}
+	return authKey
+}
+
 func authTestRegister(t *testing.T, dir, owner, slug string) {
 	t.Helper()
-	k, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
+	k := authTestKey(t)
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})
 	s := githubapp.Store{Dir: filepath.Join(dir, githubAuthDirName)}
 	reg := githubapp.Registration{AppID: 7, Slug: slug, Owner: owner, OwnerType: githubapp.OwnerTypeOrganization}
@@ -90,10 +104,10 @@ func TestTokenKindFollowsWhatTheCredentialsChoose(t *testing.T) {
 
 func TestGitHubAuthLogsWhatEachOwnerIsSentWithAndWhenItChanges(t *testing.T) {
 	rc := authTestConfig(t)
-	a := newGitHubAuth(rc)
+	a := newGitHubAuthWith(rc, &notInstalledIssuer{})
 	log, buf := authLogger()
 
-	a.beginCycle(log)
+	a.beginCycle(context.Background(), log)
 	first := buf.String()
 	for _, want := range []string{
 		`owner=acme auth="owner token"`,
@@ -113,7 +127,7 @@ func TestGitHubAuthLogsWhatEachOwnerIsSentWithAndWhenItChanges(t *testing.T) {
 
 	// Nothing changed: no warning.
 	buf.Reset()
-	a.beginCycle(log)
+	a.beginCycle(context.Background(), log)
 	if strings.Contains(buf.String(), "level=WARN") {
 		t.Errorf("unchanged cycle warned:\n%s", buf.String())
 	}
@@ -121,18 +135,21 @@ func TestGitHubAuthLogsWhatEachOwnerIsSentWithAndWhenItChanges(t *testing.T) {
 	// An app is registered for acme: it is picked up at the next cycle.
 	authTestRegister(t, rc.StorageDir, "acme", "first-app")
 	buf.Reset()
-	a.beginCycle(log)
+	a.beginCycle(context.Background(), log)
 	out := buf.String()
 	if !strings.Contains(out, `owner=acme auth=app app=first-app`) {
 		t.Errorf("no app line:\n%s", out)
 	}
-	warn := lineWith(out, "level=WARN")
+	warn := lineWith(out, `msg="github credentials changed"`)
+	if !strings.Contains(warn, "level=WARN") {
+		t.Errorf("the change is not a warning: %s", warn)
+	}
 	for _, want := range []string{"owner=acme", `from="owner token"`, "to=app", "to_app=first-app"} {
 		if !strings.Contains(warn, want) {
 			t.Errorf("warning lacks %q: %s", want, warn)
 		}
 	}
-	if n := strings.Count(out, "level=WARN"); n != 1 {
+	if n := strings.Count(out, `msg="github credentials changed"`); n != 1 {
 		t.Errorf("%d warnings, want 1 (only acme changed):\n%s", n, out)
 	}
 
@@ -142,8 +159,8 @@ func TestGitHubAuthLogsWhatEachOwnerIsSentWithAndWhenItChanges(t *testing.T) {
 	}
 	authTestRegister(t, rc.StorageDir, "acme", "second-app")
 	buf.Reset()
-	a.beginCycle(log)
-	warn = lineWith(buf.String(), "level=WARN")
+	a.beginCycle(context.Background(), log)
+	warn = lineWith(buf.String(), `msg="github credentials changed"`)
 	for _, want := range []string{"owner=acme", "from=app", "from_app=first-app", "to=app", "to_app=second-app"} {
 		if !strings.Contains(warn, want) {
 			t.Errorf("slug change: warning lacks %q: %s", want, warn)
@@ -155,9 +172,9 @@ func TestGitHubAuthLogsWhatEachOwnerIsSentWithAndWhenItChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	buf.Reset()
-	a.beginCycle(log)
+	a.beginCycle(context.Background(), log)
 	out = buf.String()
-	if !strings.Contains(out, "owner=acme auth=error") || !strings.Contains(lineWith(out, "level=WARN"), "to=error") {
+	if !strings.Contains(out, "owner=acme auth=error") || !strings.Contains(lineWith(out, `msg="github credentials changed"`), "to=error") {
 		t.Errorf("unreadable registration:\n%s", out)
 	}
 
@@ -173,7 +190,7 @@ func TestGitHubAuthWithoutTokensIsAnonymous(t *testing.T) {
 	rc.GitHub = config.RemediationGitHubConfig{}
 	a := newGitHubAuth(rc)
 	log, buf := authLogger()
-	a.beginCycle(log)
+	a.beginCycle(context.Background(), log)
 	if !strings.Contains(buf.String(), "owner=acme auth=anonymous") {
 		t.Errorf("log:\n%s", buf.String())
 	}
@@ -205,6 +222,10 @@ func (i *notInstalledIssuer) InstallationToken(context.Context, string, int64) (
 	return github.InstallationToken{}, github.ErrInstallationNotFound
 }
 
+func (i *notInstalledIssuer) App(context.Context, string) (github.AppInfo, error) {
+	return github.AppInfo{}, github.ErrAppUnauthorized
+}
+
 func (i *notInstalledIssuer) count() int {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -234,14 +255,14 @@ func TestPlanClientsUseTheAppFromTheCycleAfterItIsRegistered(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	auth.beginCycle(log)
+	auth.beginCycle(context.Background(), log)
 	_, err := pc.NewGitHub().ResolveBranch(ctx, "ex/deploy", "main")
 	if !errors.Is(err, context.Canceled) || iss.count() != 0 {
 		t.Fatalf("before the registration: err = %v, installation lookups = %d, want the default token to be chosen", err, iss.count())
 	}
 
 	authTestRegister(t, rc.StorageDir, "ex", "ex-app")
-	auth.beginCycle(log)
+	auth.beginCycle(context.Background(), log)
 	_, err = pc.NewGitHub().ResolveBranch(ctx, "ex/deploy", "main")
 	var ce *github.CredentialError
 	if !errors.As(err, &ce) || iss.count() == 0 || !strings.Contains(ce.Reason, "not installed") {

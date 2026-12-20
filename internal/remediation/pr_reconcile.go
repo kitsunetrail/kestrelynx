@@ -24,7 +24,11 @@ func (r *prRun) loadRepos() {
 				rs.blocked, rs.blockedDetail = r.halt.reason, r.halt.detail
 				continue
 			}
-			r.blockRepo(rs, PRProblemWriteBlocked, ReasonReconcileFailed, "the repository could not be read: "+err.Error())
+			detail := "the repository could not be read: " + err.Error()
+			if errors.Is(err, github.ErrNotFound) && r.usesApp(rs.name) {
+				detail += "; check that the app's installation includes this repository"
+			}
+			r.blockRepo(rs, PRProblemWriteBlocked, ReasonReconcileFailed, detail)
 			continue
 		}
 		rs.info = info

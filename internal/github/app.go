@@ -16,6 +16,7 @@ import (
 
 const (
 	maxInstallationListBytes  = 1 << 20
+	maxAppInfoBytes           = 1 << 20
 	maxInstallationTokenBytes = 64 << 10
 )
 
@@ -235,4 +236,29 @@ func (a *AppAPI) InstallationToken(ctx context.Context, jwt string, installation
 		return InstallationToken{}, fmt.Errorf("%w: access token: no usable token or expiry", ErrBadResponse)
 	}
 	return InstallationToken{Token: Token(v.Token), ExpiresAt: exp, Permissions: v.Permissions}, nil
+}
+
+// AppInfo is what GitHub says about the app that a JWT signs for.
+type AppInfo struct {
+	Slug string
+	// Permissions maps a permission name ("contents") to the level the app
+	// is given ("read", "write" or "admin").
+	Permissions map[string]string
+}
+
+// App reads the app that jwt signs for: its slug and the permissions the app
+// itself is given, which an installation may not have been granted yet.
+func (a *AppAPI) App(ctx context.Context, jwt string) (AppInfo, error) {
+	r, err := a.do(ctx, http.MethodGet, "/app", jwt, maxAppInfoBytes)
+	if err != nil {
+		return AppInfo{}, err
+	}
+	var v struct {
+		Slug        string            `json:"slug"`
+		Permissions map[string]string `json:"permissions"`
+	}
+	if json.Unmarshal(r.body, &v) != nil || v.Slug == "" {
+		return AppInfo{}, fmt.Errorf("%w: app: no slug", ErrBadResponse)
+	}
+	return AppInfo{Slug: v.Slug, Permissions: v.Permissions}, nil
 }

@@ -77,6 +77,11 @@ type PRStageConfig struct {
 	Language BodyLanguage
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// UsesApp reports whether the requests to the repositories of owner are
+	// made with a registered GitHub App. Nil means none are. It only decides
+	// whether a repository that GitHub answers 404 for is explained as one
+	// the app's installation may not include.
+	UsesApp func(owner string) bool
 }
 
 // PRStageInput is one cycle's input. The caller runs the stage only when
@@ -358,6 +363,16 @@ func (r *prRun) write(op OperationEvent, fn func() (string, error)) (string, str
 	r.event(res)
 	r.save()
 	return ref, ev.ID, err
+}
+
+// usesApp reports whether the requests to the repository named owner/name are
+// made with a registered GitHub App.
+func (r *prRun) usesApp(repo string) bool {
+	if r.s.cfg.UsesApp == nil {
+		return false
+	}
+	owner, _, _ := strings.Cut(repo, "/")
+	return r.s.cfg.UsesApp(owner)
 }
 
 // haltFor ends all GitHub work in the run when err is a rate limit, an

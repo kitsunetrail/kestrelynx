@@ -300,3 +300,62 @@ func TestInstallationTokenIsNeverPrinted(t *testing.T) {
 		t.Errorf("slog output holds the token: %s", sb.String())
 	}
 }
+
+func TestAppInfo(t *testing.T) {
+	var gotAuth, gotPath, gotMethod string
+	a, _ := newAppTest(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth, gotPath, gotMethod = r.Header.Get("Authorization"), r.URL.RequestURI(), r.Method
+		jsonResp(w, 200, `{"id": 7, "slug": "example-app", "permissions": {"contents": "write", "metadata": "read"}}`)
+	}))
+	info, err := a.App(context.Background(), testJWT)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Slug != "example-app" || info.Permissions["contents"] != "write" || info.Permissions["metadata"] != "read" || len(info.Permissions) != 2 {
+		t.Errorf("info = %+v", info)
+	}
+	if gotAuth != "Bearer "+testJWT || gotPath != "/app" || gotMethod != http.MethodGet {
+		t.Errorf("request = %s %s with %q", gotMethod, gotPath, gotAuth)
+	}
+}
+
+func TestAppInfoErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		body   string
+		want   error
+	}{
+		"unauthorized": {401, `{"message":"echo ` + testJWT + `"}`, ErrAppUnauthorized},
+		"not found":    {404, `{}`, ErrNotFound},
+		"not json":     {200, `<html>`, ErrBadResponse},
+		"no slug":      {200, `{"permissions": {}}`, ErrBadResponse},
+	} {
+		a, _ := newAppTest(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { jsonResp(w, tc.status, tc.body) }))
+		_, err := a.App(context.Background(), testJWT)
+		if !errors.Is(err, tc.want) {
+			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+			continue
+		}
+		if strings.Contains(err.Error(), testJWT) {
+			t.Errorf("%s: error holds the JWT: %v", name, err)
+		}
+	}
+}
+
+func TestAppInfoIsBoundedAndMasksTheJWT(t *testing.T) {
+	a, _ := newAppTest(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jsonResp(w, 200, `{"slug":"`+strings.Repeat("x", maxAppInfoBytes)+`"}`)
+	}))
+	if _, err := a.App(context.Background(), testJWT); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("err = %v, want ErrTooLarge", err)
+	}
+	if _, err := a.App(context.Background(), ""); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("no JWT: err = %v", err)
+	}
+	b := NewAppAPI(AppOptions{Resolver: func(ctx context.Context, host string) ([]net.IP, error) {
+		return nil, fmt.Errorf("lookup failed for %s", testJWT)
+	}})
+	if _, err := b.App(context.Background(), testJWT); err == nil || strings.Contains(err.Error(), testJWT) {
+		t.Errorf("transport error = %v", err)
+	}
+}

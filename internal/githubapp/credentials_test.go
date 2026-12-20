@@ -99,6 +99,12 @@ type fakeIssuer struct {
 	release  chan struct{} // closed to let blocked calls go on
 	entered  chan struct{} // receives once per call that blocks
 	lifetime time.Duration
+
+	perms   map[string]string // what each installation access token is granted
+	app     github.AppInfo    // what App answers
+	appErr  error
+	appN    int
+	appJWTs []string
 }
 
 func newFakeIssuer(clock *fakeClock) *fakeIssuer {
@@ -129,6 +135,7 @@ func (f *fakeIssuer) InstallationToken(ctx context.Context, jwt string, id int64
 	n := f.tokN
 	f.jwts = append(f.jwts, jwt)
 	f.tokIDs = append(f.tokIDs, id)
+	perms := f.perms
 	err, block, release := f.tokErr, f.blockID == id && f.release != nil, f.release
 	f.mu.Unlock()
 	if block {
@@ -146,9 +153,27 @@ func (f *fakeIssuer) InstallationToken(ctx context.Context, jwt string, id int64
 		return github.InstallationToken{}, err
 	}
 	return github.InstallationToken{
-		Token:     github.Token(fmt.Sprintf("tok-%d-%d", id, n)),
-		ExpiresAt: f.clock.Now().Add(f.lifetime),
+		Token:       github.Token(fmt.Sprintf("tok-%d-%d", id, n)),
+		ExpiresAt:   f.clock.Now().Add(f.lifetime),
+		Permissions: perms,
 	}, nil
+}
+
+func (f *fakeIssuer) App(ctx context.Context, jwt string) (github.AppInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.appN++
+	f.appJWTs = append(f.appJWTs, jwt)
+	if f.appErr != nil {
+		return github.AppInfo{}, f.appErr
+	}
+	return f.app, nil
+}
+
+func (f *fakeIssuer) setPerms(p map[string]string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.perms = p
 }
 
 func (f *fakeIssuer) counts() (inst, tok int) {

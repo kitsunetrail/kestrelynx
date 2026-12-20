@@ -37,6 +37,8 @@ const (
 	// refExistsSameContent: CreateRef answers "already exists" with the
 	// branch at another commit of the same tree and parents.
 	refExistsSameContent
+	// failNotFound: a read answers 404.
+	failNotFound
 )
 
 type fakeEntry struct {
@@ -209,6 +211,8 @@ func readErr(m failMode) error {
 		return &github.RateLimitedError{}
 	case failError, failRefused:
 		return &github.StatusError{Status: http.StatusInternalServerError}
+	case failNotFound:
+		return &github.StatusError{Status: http.StatusNotFound}
 	}
 	return nil
 }

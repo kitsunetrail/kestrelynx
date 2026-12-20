@@ -84,11 +84,6 @@ func TestParse_RebuildWorkflowInvalid(t *testing.T) {
 		"a workflow ID":            {rebuildSection(rebuildOn, mapping("compose/p/web", "ex/app", "main", wf("12345"))), "rebuild_workflow"},
 		"remediation off": {rebuildSection("  github:\n    token: ghp_default\n",
 			mapping("compose/p/web", "ex/app", "main", wf("build.yml"))), "rebuild_workflow requires remediation.enabled"},
-		"no token": {rebuildSection("  enabled: true\n",
-			mapping("compose/p/web", "ex/app", "main", wf("build.yml"))), `has no token to start rebuild_workflow with`},
-		"a token of another owner only": {rebuildSection("  enabled: true\n  github:\n    tokens:\n      - owner: other\n        token: "+ownerTok+"\n",
-			mapping("compose/p/api", "other/app", "main", "      dockerfile:\n        path: api/Dockerfile\n      rebuild_workflow: build.yml\n"),
-			mapping("compose/p/web", "ex/app", "main", wf("build.yml"))), `remediation.mappings[1].repository "ex/app" has no token`},
 	} {
 		_, err := Parse(tc.doc)
 		if err == nil {

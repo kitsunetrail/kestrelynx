@@ -100,6 +100,10 @@ func main() {
 		log.Warn("no config file was found: its path holds an empty directory, which Docker makes when the file does not exist on the host. Every setting takes its default. To set anything, remove that directory, write the file and create the container again", "path", *configPath)
 	}
 
+	// What has nothing to write to GitHub with is turned off before anything
+	// is built from the configuration.
+	turnOffWithoutGitHubCredentials(&cfg, log)
+
 	// Without a notify target the scans, and the pull requests when they are
 	// on, run as they do with one, and the runner writes the results to the
 	// log in place of sending them.
@@ -219,7 +223,7 @@ func main() {
 		// The credentials of GitHub start every cycle before anything of the
 		// cycle reads or writes there.
 		ghAuth := newGitHubAuth(cfg.Remediation)
-		r.BeforeCycle = append([]func(context.Context){func(context.Context) { ghAuth.beginCycle(log) }}, r.BeforeCycle...)
+		r.BeforeCycle = append([]func(context.Context){func(ctx context.Context) { ghAuth.beginCycle(ctx, log) }}, r.BeforeCycle...)
 		r.Plan = buildPlanConfig(cfg, ghAuth)
 		r.Plan.Scanner = withImageFiles(withUnscored(withRuntimes(r.Plan.Scanner.(scanner.Trivy), runtimeAdvisors), unscored), imageReader)
 		r.Plan.RunningScanner = withImageFiles(withUnscored(withRuntimes(r.Plan.RunningScanner.(scanner.Trivy), runtimeAdvisors), unscored), imageReader)
@@ -538,7 +542,7 @@ func ownerTokens(g config.RemediationGitHubConfig) []github.OwnerToken {
 // write to GitHub. Each cycle gets its own write and read clients, each with
 // its own request budget; all clients share the one credential choice passed
 // in.
-func buildPullRequestConfig(rc config.RemediationConfig, creds github.Credentials, logins *github.Logins, language string) *runner.PullRequestConfig {
+func buildPullRequestConfig(rc config.RemediationConfig, creds github.Credentials, logins *github.Logins, language string, usesApp func(owner string) bool) *runner.PullRequestConfig {
 	store := remediation.PRStore{Dir: rc.StorageDir}
 	limits := remediation.PRLimits{NewPRsPerCycle: rc.Limits.NewPRsPerCycle, OpenPRs: rc.Limits.OpenPRs}
 	return &runner.PullRequestConfig{
@@ -550,6 +554,7 @@ func buildPullRequestConfig(rc config.RemediationConfig, creds github.Credential
 				Store:    store,
 				Limits:   limits,
 				Language: remediation.BodyLanguage(language),
+				UsesApp:  usesApp,
 			})
 			if err != nil {
 				return nil, err
@@ -719,7 +724,7 @@ func buildPlanConfig(cfg config.Config, ghAuth *githubAuth) *runner.PlanConfig {
 	// One credential choice serves every GitHub client of the process.
 	creds := github.Credentials(ghAuth.creds)
 	if rc.PullRequests.Enabled {
-		pc.PullRequests = buildPullRequestConfig(rc, creds, ghAuth.logins, cfg.Notify.Language)
+		pc.PullRequests = buildPullRequestConfig(rc, creds, ghAuth.logins, cfg.Notify.Language, ghAuth.usesApp)
 	}
 	pc.Rebuilds = buildRebuildConfig(rc, creds)
 	pc.Dependencies = dependencyMappings(rc.Mappings)

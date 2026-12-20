@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -37,20 +38,6 @@ func TestParse_GitHubOwnerTokens(t *testing.T) {
 	}
 }
 
-func TestParse_GitHubOwnerTokensWithoutDefault(t *testing.T) {
-	if _, err := Parse(githubSection("    tokens:\n      - owner: example\n        token: "+ownerTok+"\n", "example/app", "Example/api")); err != nil {
-		t.Errorf("every mapped owner has a token: %v", err)
-	}
-	_, err := Parse(githubSection("    tokens:\n      - owner: example\n        token: "+ownerTok+"\n", "example/app", "kitsunetrail/kestrelynx"))
-	if err == nil || !strings.Contains(err.Error(), "remediation.mappings[1]") || !strings.Contains(err.Error(), `owner "kitsunetrail"`) {
-		t.Errorf("a mapped owner without a token: err = %v, want it to name the mapping and the owner", err)
-	}
-	if _, err := Parse([]byte(minimal + "\nremediation:\n  enabled: true\n  github:\n    tokens:\n      - owner: example\n        token: " + ownerTok + "\n" +
-		"  mappings:\n" + mapping("compose/p/web", "kitsunetrail/kestrelynx", "main", depsRoute))); err != nil {
-		t.Errorf("without pull requests a mapped owner may be read anonymously: %v", err)
-	}
-}
-
 func TestParse_GitHubOwnerTokensRejected(t *testing.T) {
 	for name, tc := range map[string]struct{ github, want string }{
 		"invalid owner":    {"    tokens:\n      - owner: -bad\n        token: " + ownerTok + "\n", "tokens[0].owner"},
@@ -58,12 +45,11 @@ func TestParse_GitHubOwnerTokensRejected(t *testing.T) {
 		"no owner":         {"    tokens:\n      - token: " + ownerTok + "\n", "tokens[0].owner"},
 		"repeated owner": {"    tokens:\n      - owner: example\n        token: " + ownerTok + "\n      - owner: EXAMPLE\n        token: " + ownerTok + "x\n",
 			"repeats remediation.github.tokens[0]"},
-		"no token":        {"    tokens:\n      - owner: example\n", "tokens[0].token is required"},
-		"blank token":     {"    tokens:\n      - owner: example\n        token: \"\"\n", "tokens[0].token is required"},
-		"spaced token":    {"    tokens:\n      - owner: example\n        token: \"a " + ownerTok + "\"\n", "tokens[0].token must not contain"},
-		"numeric token":   {"    tokens:\n      - owner: example\n        token: 12345678\n", "tokens[0].token"},
-		"unknown key":     {"    tokens:\n      - owner: example\n        token: " + ownerTok + "\n        repository: x\n", "repository"},
-		"no token at all": {"    {}\n", "requires remediation.github.token or remediation.github.tokens"},
+		"no token":      {"    tokens:\n      - owner: example\n", "tokens[0].token is required"},
+		"blank token":   {"    tokens:\n      - owner: example\n        token: \"\"\n", "tokens[0].token is required"},
+		"spaced token":  {"    tokens:\n      - owner: example\n        token: \"a " + ownerTok + "\"\n", "tokens[0].token must not contain"},
+		"numeric token": {"    tokens:\n      - owner: example\n        token: 12345678\n", "tokens[0].token"},
+		"unknown key":   {"    tokens:\n      - owner: example\n        token: " + ownerTok + "\n        repository: x\n", "repository"},
 	} {
 		_, err := Parse(githubSection(tc.github, "example/app"))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -89,5 +75,18 @@ func TestParse_GitHubOwnerTokenIsRedacted(t *testing.T) {
 		if strings.Contains(out, ownerTok) {
 			t.Errorf("token leaked in %.200s", out)
 		}
+	}
+}
+
+func TestParse_GitHubOwnerTokensWithoutDefault(t *testing.T) {
+	// Every mapped owner has a token of its own: no default is needed.
+	if _, err := Parse(githubSection("    tokens:\n      - owner: example\n        token: "+ownerTok+"\n", "example/app")); err != nil {
+		t.Errorf("every mapped owner has a token: %v", err)
+	}
+	// Without pull requests a mapped owner may be read anonymously.
+	doc := bytes.Replace(githubSection("    tokens:\n      - owner: example\n        token: "+ownerTok+"\n", "example/app", "other/app"),
+		[]byte("pull_requests:\n    enabled: true"), []byte("pull_requests:\n    enabled: false"), 1)
+	if _, err := Parse(doc); err != nil {
+		t.Errorf("without pull requests a mapped owner may be read anonymously: %v", err)
 	}
 }

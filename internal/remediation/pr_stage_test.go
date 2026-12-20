@@ -93,6 +93,8 @@ type prHarness struct {
 	// source, when set, is what the stage reads the base branch with in place
 	// of the fake GitHub itself.
 	source PRSource
+	// usesApp is the stage's UsesApp.
+	usesApp func(owner string) bool
 }
 
 func newPRHarness(t *testing.T) *prHarness {
@@ -114,7 +116,7 @@ func (h *prHarness) run(plan Plan) PRStageResult {
 	if h.source != nil {
 		src = h.source
 	}
-	stage, err := NewPRStage(PRStageConfig{GitHub: h.gh, Source: src, Resolver: h.gh, Store: h.store, Limits: h.limits, Now: func() time.Time { return now }})
+	stage, err := NewPRStage(PRStageConfig{GitHub: h.gh, Source: src, Resolver: h.gh, Store: h.store, Limits: h.limits, Now: func() time.Time { return now }, UsesApp: h.usesApp})
 	if err != nil {
 		h.t.Fatal(err)
 	}

@@ -270,3 +270,11 @@ func TestRegistrationFoundInTheCycleKeepsTheDefaultTokenFromUnownedDestinations(
 		t.Errorf("the destination of example was reached %d times, want only the first", len(got))
 	}
 }
+
+func (pxIssuer) App(context.Context, string) (github.AppInfo, error) {
+	return github.AppInfo{}, github.ErrAppUnauthorized
+}
+
+func (pxOKIssuer) App(context.Context, string) (github.AppInfo, error) {
+	return github.AppInfo{Slug: "px-app"}, nil
+}

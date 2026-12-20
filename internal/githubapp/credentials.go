@@ -25,6 +25,7 @@ const tokenRefreshMargin = 5 * time.Minute
 type Issuer interface {
 	Installation(ctx context.Context, jwt, owner, ownerType string) (int64, error)
 	InstallationToken(ctx context.Context, jwt string, id int64) (github.InstallationToken, error)
+	App(ctx context.Context, jwt string) (github.AppInfo, error)
 }
 
 // CredentialsOptions configures NewCredentials.
@@ -61,6 +62,9 @@ type Credentials struct {
 	actor         func(owner string) (string, bool, error)
 	perOwner      func() bool
 	ownerCount    func() int // for tests: how many owners have state
+	permissions   func(ctx context.Context, owner string) (map[string]string, error)
+	appPerms      func(ctx context.Context, owner string) (map[string]string, error)
+	renew         func(owner string)
 }
 
 // NewCredentials returns Credentials over o.
@@ -84,6 +88,9 @@ func NewCredentials(o CredentialsOptions) *Credentials {
 		actor:         s.actor,
 		perOwner:      s.perOwnerNow,
 		ownerCount:    s.countOwners,
+		permissions:   s.tokenPermissions,
+		appPerms:      s.appPermissions,
+		renew:         s.renewToken,
 	}
 }
 
@@ -107,6 +114,29 @@ func (c *Credentials) PerOwner() bool { return c.perOwner() }
 // request, whether any exists is looked at again, and issued values that
 // have expired are no longer reported by Secrets.
 func (c *Credentials) BeginCycle() { c.beginCycle() }
+
+// Permissions returns the permissions the installation access token of owner
+// was granted, as a copy, obtaining a token first when there is none in use
+// (as Authorization does). It returns nil, nil for an owner with no
+// registered app. A failure to obtain the token is a *github.CredentialError.
+// The request it may make is not counted against any budget.
+func (c *Credentials) Permissions(ctx context.Context, owner string) (map[string]string, error) {
+	return c.permissions(ctx, owner)
+}
+
+// AppPermissions returns the permissions the registered app of owner is
+// given, as GitHub's description of the app says, which an installation may
+// not have been granted yet. It returns nil, nil for an owner with no
+// registered app. The answer is not remembered. A failure is a
+// *github.CredentialError.
+func (c *Credentials) AppPermissions(ctx context.Context, owner string) (map[string]string, error) {
+	return c.appPerms(ctx, owner)
+}
+
+// Renew throws away the installation access token held for owner, so that
+// the next request obtains a new one with the permissions the installation
+// has by then. The installation's ID is kept.
+func (c *Credentials) Renew(owner string) { c.renew(owner) }
 
 // Registration returns the registration of owner as read in this cycle,
 // reading it first when it has not been read yet. The bool is false when the
@@ -152,6 +182,7 @@ type ownerState struct {
 	instID  int64
 	token   string
 	expires time.Time
+	perms   map[string]string // what the token was granted
 
 	failCycle uint64
 	failErr   *github.CredentialError
@@ -162,7 +193,7 @@ type ownerState struct {
 func (st *ownerState) forget() {
 	st.haveIdent, st.identApp, st.identType, st.identPub = false, 0, "", nil
 	st.identGen++
-	st.instID, st.token, st.expires = 0, "", time.Time{}
+	st.instID, st.token, st.expires, st.perms = 0, "", time.Time{}, nil
 	st.failCycle, st.failErr = 0, nil
 }
 
@@ -223,7 +254,7 @@ func (s *credState) startCycle() {
 	// redirect target, say) from being held for good.
 	for name, st := range s.owners {
 		if st.token != "" && !now.Before(st.expires) {
-			st.token, st.expires = "", time.Time{}
+			st.token, st.expires, st.perms = "", time.Time{}, nil
 		}
 		if st.token != "" || st.instID != 0 || len(st.gate) != 0 {
 			continue
@@ -372,6 +403,72 @@ func (s *credState) actor(owner string) (string, bool, error) {
 	return "", false, nil
 }
 
+func copyPerms(p map[string]string) map[string]string {
+	out := make(map[string]string, len(p))
+	for k, v := range p {
+		out[k] = v
+	}
+	return out
+}
+
+func (s *credState) tokenPermissions(ctx context.Context, owner string) (map[string]string, error) {
+	_, registered, err := s.lookupRegistration(owner)
+	if err != nil {
+		return nil, err
+	}
+	if !registered {
+		return nil, nil
+	}
+	if _, err := s.authorization(ctx, owner); err != nil {
+		return nil, err
+	}
+	st := s.ownerState(strings.ToLower(owner))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st.token == "" {
+		// The token was dropped between the two steps.
+		return nil, &github.CredentialError{Owner: owner, Reason: "the installation access token is no longer held"}
+	}
+	return copyPerms(st.perms), nil
+}
+
+func (s *credState) appPermissions(ctx context.Context, owner string) (map[string]string, error) {
+	reg, registered, err := s.lookupRegistration(owner)
+	if err != nil {
+		return nil, err
+	}
+	if !registered {
+		return nil, nil
+	}
+	st := s.ownerState(strings.ToLower(owner))
+	s.mu.Lock()
+	key := st.key
+	s.mu.Unlock()
+	fail := func(err error) (map[string]string, error) {
+		return nil, &github.CredentialError{Owner: owner, Reason: appInfoReason(err)}
+	}
+	jwt, jwtExp, err := signJWT(reg.AppID, key, s.now())
+	if err != nil {
+		return fail(errSign)
+	}
+	s.mu.Lock()
+	s.addSecret(jwt, jwtExp)
+	s.mu.Unlock()
+	info, err := s.issuer.App(ctx, jwt)
+	if err != nil {
+		return fail(err)
+	}
+	return copyPerms(info.Permissions), nil
+}
+
+func (s *credState) renewToken(owner string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if st := s.owners[strings.ToLower(owner)]; st != nil {
+		st.token, st.expires, st.perms = "", time.Time{}, nil
+	}
+}
+
 func (s *credState) fallbackAuthorization(ctx context.Context, owner string) (string, error) {
 	if s.fallback == nil {
 		return "", nil
@@ -485,7 +582,7 @@ func (s *credState) issue(ctx context.Context, st *ownerState, owner string) (st
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if st.identGen == gen {
-			st.instID, st.token, st.expires = 0, "", time.Time{}
+			st.instID, st.token, st.expires, st.perms = 0, "", time.Time{}, nil
 			st.failCycle, st.failErr = cyc, ce
 		}
 		e := *ce
@@ -522,7 +619,7 @@ func (s *credState) issue(ctx context.Context, st *ownerState, owner string) (st
 	}
 	s.mu.Lock()
 	if st.identGen == gen {
-		st.instID, st.token, st.expires = instID, value, tok.ExpiresAt
+		st.instID, st.token, st.expires, st.perms = instID, value, tok.ExpiresAt, copyPerms(tok.Permissions)
 	}
 	s.mu.Unlock()
 	return "Bearer " + value, nil
@@ -560,4 +657,27 @@ func issueReason(err error) string {
 		return "the connection to GitHub was refused because its address is not a public one"
 	}
 	return "the installation access token could not be requested from GitHub"
+}
+
+// appInfoReason is the text of a CredentialError for a failed read of the
+// app's own description. It is chosen by the kind of err and never quotes it.
+func appInfoReason(err error) string {
+	var se *github.StatusError
+	switch {
+	case errors.Is(err, errSign):
+		return "the app's JWT could not be signed with its private key; run \"kestrelynx github unregister <owner>\" and register again"
+	case errors.Is(err, github.ErrAppUnauthorized):
+		return "GitHub refused the app's signature; check that the clock of this host is right and that the app's private key has not been revoked"
+	case errors.Is(err, github.ErrRateLimited):
+		return "GitHub is rate limiting; the app's permissions could not be read"
+	case errors.Is(err, github.ErrForbidden):
+		return "GitHub answered HTTP 403 when the app's permissions were read"
+	case errors.As(err, &se):
+		return fmt.Sprintf("GitHub answered HTTP %d when the app's permissions were read", se.Status)
+	case errors.Is(err, github.ErrBadResponse), errors.Is(err, github.ErrTooLarge):
+		return "GitHub's description of the app could not be used"
+	case errors.Is(err, github.ErrForbiddenAddress):
+		return "the connection to GitHub was refused because its address is not a public one"
+	}
+	return "the app's permissions could not be read from GitHub"
 }

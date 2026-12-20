@@ -592,7 +592,9 @@ func (s *Session) routeEvent(g *generationState, outcome eventRouteOutcome, item
 //     candidate to narrow this event's own uncertainty to just it, without
 //     ever claiming it as a provable loss the way tier 1 is — see
 //     generationState.markCoveragePartial's own doc comment on why this
-//     never advances eventsLost.
+//     never advances eventsLost. A generation whose first process started
+//     after this event's own process did (generationState.startedAfter) is
+//     no candidate: the process was never one of its own.
 //  3. Neither: this event genuinely cannot be tied to anything this session
 //     currently knows about. Counted via recordUnclassifiedEventLoss rather
 //     than silently discarded, but never before a discovery pass that
@@ -620,7 +622,7 @@ func (s *Session) classifyUnattributedExpiry(g *generationState, outcome eventRo
 		var match *generationState
 		matches := 0
 		for _, cand := range s.generations {
-			if cand.ended || !cand.couldBeMountNamespaceOf(mnt, item.ev.MountNamespaceKey()) {
+			if cand.ended || cand.startedAfter(item.ev.StartBoottimeNs) || !cand.couldBeMountNamespaceOf(mnt, item.ev.MountNamespaceKey()) {
 				continue
 			}
 			match = cand
@@ -677,7 +679,7 @@ func (s *Session) finalizeRoutedItem(g *generationState, outcome eventRouteOutco
 		target.markCoveragePartial()
 	case 3:
 		if s.cgroupRoute.checkRoot != "" {
-			s.settleUnplacedLoss(item.ev.CgroupID, uint32(item.ev.MountNamespaceID), item.ev.MountNamespaceKey(), 1, item.receivedAt)
+			s.settleUnplacedLoss(item.ev.CgroupID, uint32(item.ev.MountNamespaceID), item.ev.MountNamespaceKey(), item.ev.StartBoottimeNs, 1, item.receivedAt)
 			return
 		}
 		s.recordUnclassifiedEventLoss(1)
@@ -691,6 +693,8 @@ func (s *Session) finalizeRoutedItem(g *generationState, outcome eventRouteOutco
 // coming here), so it may have been a container's own that came and went
 // between two passes: the loss is held against every generation it could
 // belong to, and against any that is found later and had already started.
+// startBoottimeNs is the start of the process the lost event came from, or 0
+// for loss that is no single event's (see applyForcedGapEviction).
 //
 // A cgroup the walk of the whole hierarchy did not find is gone, or never was
 // of this hierarchy (on a node that runs as a container the kernel also
@@ -698,8 +702,8 @@ func (s *Session) finalizeRoutedItem(g *generationState, outcome eventRouteOutco
 // before any path could be read). Either way its number names no container
 // of this node from now on: having been accounted for once, what it still
 // sends is dropped.
-func (s *Session) settleUnplacedLoss(cgroupID uint64, mntNSID uint32, mntNSKey uint64, delta int64, lostSince time.Time) {
-	s.applyForcedGapEviction(mntNSID, mntNSKey, delta, lostSince)
+func (s *Session) settleUnplacedLoss(cgroupID uint64, mntNSID uint32, mntNSKey uint64, startBoottimeNs uint64, delta int64, lostSince time.Time) {
+	s.applyForcedGapEviction(mntNSID, mntNSKey, startBoottimeNs, delta, lostSince)
 	if _, known := s.cgroupRoute.lookup(cgroupID); !known && cgroupID != 0 {
 		s.cgroupRoute.set(cgroupID, outsidePath, "")
 	}
@@ -1364,7 +1368,7 @@ func (s *Session) queuePendingRouteEvent(item pendingRouteEvent) {
 			// ended within one pending-route TTL before that could still
 			// have produced it and been marked ended by a discovery pass
 			// the loop applied first.
-			s.applyForcedGapEviction(uint32(oldest.ev.MountNamespaceID), oldest.ev.MountNamespaceKey(), 1, oldest.receivedAt.Add(-pendingRouteEventTTL))
+			s.applyForcedGapEviction(uint32(oldest.ev.MountNamespaceID), oldest.ev.MountNamespaceKey(), oldest.ev.StartBoottimeNs, 1, oldest.receivedAt.Add(-pendingRouteEventTTL))
 		}
 	}
 	s.pendingRouteEvents = append(s.pendingRouteEvents, item)
@@ -1381,7 +1385,7 @@ func (s *Session) applyFallbackLoss(delta int64, lostSince time.Time) {
 	if delta <= 0 {
 		return
 	}
-	s.applyForcedGapEviction(0, 0, delta, lostSince)
+	s.applyForcedGapEviction(0, 0, 0, delta, lostSince)
 }
 
 // applyForcedGapEviction handles one usage-evidence loss forced out of a
@@ -1416,20 +1420,30 @@ func (s *Session) applyFallbackLoss(delta int64, lostSince time.Time) {
 //     generation's view is confirmed, could still turn out to be exactly
 //     it, so not yet knowing rules nothing out. A confirmed generation
 //     whose own mount namespace demonstrably does not match is left alone.
+//   - startBoottimeNs != 0 (the loss is one event, and the start of the
+//     process it came from is known): a generation whose first process
+//     started after that process did (generationState.startedAfter) is left
+//     alone under every rule above, its mount view confirmed or not. A
+//     container that came and went between two discovery passes leaves
+//     such events behind, and the container started next is no part of
+//     what they stand for.
 //   - this exact instant (in boot ticks) is recorded as
 //     s.forcedGapWatermarkTicks (a high-water mark, never decreased): a
 //     container not even discovered yet is invisible to both rules above
 //     (there is no generationState for it to mark), but if it turns out,
 //     once finally discovered, to have started at or before this
 //     watermark, it gets the exact same downgrade from the moment it is
-//     created — see initialEventsCoverage's own watermark check.
+//     created — see initialEventsCoverage's own watermark check. With
+//     startBoottimeNs known, the mark is raised to that start's own tick
+//     instead of to this instant: whichever container the process was of
+//     had started by then, and one that started later is not it.
 //   - delta is also counted in s.eventsUnclassified, independent of
 //     whichever of the above did or did not apply: that bookkeeping is
 //     deliberately separate from any coverage downgrade (see
 //     recordUnclassifiedEventLoss's own doc comment).
-func (s *Session) applyForcedGapEviction(mntNSID uint32, mntNSKey uint64, delta int64, lostSince time.Time) {
+func (s *Session) applyForcedGapEviction(mntNSID uint32, mntNSKey uint64, startBoottimeNs uint64, delta int64, lostSince time.Time) {
 	for _, cand := range s.generations {
-		if !cand.couldOwnLossSince(lostSince) {
+		if !cand.couldOwnLossSince(lostSince) || cand.startedAfter(startBoottimeNs) {
 			continue
 		}
 		if mntNSID == 0 || cand.mntNsID == 0 || cand.couldBeMountNamespaceOf(mntNSID, mntNSKey) {
@@ -1437,9 +1451,10 @@ func (s *Session) applyForcedGapEviction(mntNSID uint32, mntNSKey uint64, delta 
 		}
 	}
 
-	if ticks, err := bootTicksNow(); err == nil && ticks > s.forcedGapWatermarkTicks {
-		s.forcedGapWatermarkTicks = ticks
-		s.forcedGapWatermarkSet = true
+	if startBoottimeNs != 0 {
+		s.raiseGapWatermarkTo(bootNsToTicks(startBoottimeNs))
+	} else {
+		s.raiseGapWatermark()
 	}
 
 	s.recordUnclassifiedEventLoss(delta)
@@ -1492,7 +1507,7 @@ func (s *Session) queuePendingLossDelta(item pendingLossDelta) {
 		case outcome == routeResolved && g != nil:
 			g.recordEventLoss(oldest.delta)
 		default:
-			s.applyForcedGapEviction(0, 0, oldest.delta, oldest.lostSince)
+			s.applyForcedGapEviction(0, 0, 0, oldest.delta, oldest.lostSince)
 		}
 	}
 	s.pendingLossDeltas = append(s.pendingLossDeltas, item)
@@ -1537,7 +1552,7 @@ func (s *Session) retryPendingLossDeltas(now time.Time) {
 			target.markCoveragePartial()
 		case 3:
 			if s.cgroupRoute.checkRoot != "" {
-				s.settleUnplacedLoss(item.cgroupID, 0, 0, item.delta, item.lostSince)
+				s.settleUnplacedLoss(item.cgroupID, 0, 0, 0, item.delta, item.lostSince)
 				continue
 			}
 			s.recordUnclassifiedEventLoss(item.delta)

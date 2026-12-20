@@ -1246,7 +1246,7 @@ func TestApplyForcedGapEviction_ConfirmedMountViewMatchOnly(t *testing.T) {
 	s.generations[matching.key()] = matching
 	s.generations[other.key()] = other
 
-	s.applyForcedGapEviction(42, 42, 1, time.Time{})
+	s.applyForcedGapEviction(42, 42, 0, 1, time.Time{})
 
 	if matching.eventsCoverage != evidence.CoveragePartial {
 		t.Errorf("matching.eventsCoverage = %q, want partial -- its own confirmed mount namespace matches", matching.eventsCoverage)
@@ -1275,7 +1275,7 @@ func TestApplyForcedGapEviction_ZeroMountNamespaceProtectsConfirmedGenerationsTo
 	s.generations[confirmed.key()] = confirmed
 	s.generations[unconfirmed.key()] = unconfirmed
 
-	s.applyForcedGapEviction(0, 0, 1, time.Time{})
+	s.applyForcedGapEviction(0, 0, 0, 1, time.Time{})
 
 	if confirmed.eventsCoverage != evidence.CoveragePartial || !confirmed.incomplete {
 		t.Errorf("confirmed = {coverage=%q incomplete=%v}, want {partial, true} -- an already-confirmed mount view is not enough to rule out an aggregate loss with no mount namespace of its own to compare against", confirmed.eventsCoverage, confirmed.incomplete)

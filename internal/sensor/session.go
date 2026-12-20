@@ -2150,7 +2150,16 @@ func (s *Session) placed(g *generationState) bool {
 // a generation that is found later and had started by now is made with its
 // coverage marked as having a gap.
 func (s *Session) raiseGapWatermark() {
-	if ticks, err := bootTicksNow(); err == nil && ticks > s.forcedGapWatermarkTicks {
+	if ticks, err := bootTicksNow(); err == nil {
+		s.raiseGapWatermarkTo(ticks)
+	}
+}
+
+// raiseGapWatermarkTo is raiseGapWatermark for a gap known to concern only
+// what had started by ticks (boot-relative clock ticks). The mark is never
+// lowered.
+func (s *Session) raiseGapWatermarkTo(ticks int64) {
+	if !s.forcedGapWatermarkSet || ticks > s.forcedGapWatermarkTicks {
 		s.forcedGapWatermarkTicks = ticks
 		s.forcedGapWatermarkSet = true
 	}
@@ -2618,6 +2627,11 @@ func (s *Session) buildSnapshot(status evidence.SensorStatus) evidence.Snapshot 
 //     view this item's own mount namespace actually matches — never one
 //     this item's own mount namespace demonstrably could not belong to.
 //
+// Under either rule, a live generation whose first process started after the
+// item's own process did (generationState.startedAfter) is not marked: the
+// item is what an earlier container left behind, whatever else it turns out
+// to be.
+//
 // Computed once per snapshot (buildSnapshot) and consulted only for a live
 // generation — an event that might belong to a container could equally turn
 // out to belong to whichever generation is its *current* one, never to one
@@ -2636,12 +2650,15 @@ func (s *Session) pendingRouteEventGating() map[string]bool {
 			if containerID == "" || matchesExcludedID(containerID, s.cfg.ExcludeIDs) {
 				continue
 			}
+			if s.liveGenerationStartedAfter(containerID, item.ev.StartBoottimeNs) {
+				continue
+			}
 			mark(containerID)
 			continue
 		}
 		mnt := uint32(item.ev.MountNamespaceID)
 		for _, g := range s.generations {
-			if g.ended {
+			if g.ended || g.startedAfter(item.ev.StartBoottimeNs) {
 				continue
 			}
 			if g.mntNsID == 0 || g.couldBeMountNamespaceOf(mnt, item.ev.MountNamespaceKey()) {
@@ -2650,4 +2667,16 @@ func (s *Session) pendingRouteEventGating() map[string]bool {
 		}
 	}
 	return incomplete
+}
+
+// liveGenerationStartedAfter reports whether containerID has a live
+// generation and its first process started after a process whose own start
+// is startBoottimeNs (see generationState.startedAfter).
+func (s *Session) liveGenerationStartedAfter(containerID string, startBoottimeNs uint64) bool {
+	for _, g := range s.generations {
+		if !g.ended && g.container.ID == containerID {
+			return g.startedAfter(startBoottimeNs)
+		}
+	}
+	return false
 }

@@ -603,6 +603,18 @@ func (g *generationState) couldBeMountNamespaceOf(mntNsID uint32, mntNsKey uint6
 	return g.mntNsKey == 0 || g.mntNsKey == mntNsKey
 }
 
+// startedAfter reports whether this generation's first process started after
+// a process whose own start is startBoottimeNs (boot-relative nanoseconds, as
+// an event carries it). Every process of a container starts after the
+// container's first one, so such a process is not one of this generation's,
+// and what it did is not to be held against this generation however little
+// else is known of where it ran. The first process's start is known to the
+// clock tick only: a start inside that tick is not taken as an earlier one. A
+// start of zero is not known and rules nothing out.
+func (g *generationState) startedAfter(startBoottimeNs uint64) bool {
+	return startBoottimeNs != 0 && startBoottimeNs < ticksToNs(g.init.Starttime)
+}
+
 // maxPendingEventsPerGeneration bounds how many resolved-but-not-yet-
 // attributed eBPF events one generation holds while its own package index
 // is still building — deliberately generous (a container's own startup

@@ -260,12 +260,12 @@ func TestApplyForcedGapEviction_NamespaceBeforeIsNotHeldAgainstTheNext(t *testin
 	next := generationKnowingItsNamespace(s, 'n', seqAfter)
 	ev := unroutedEventOfTheNamespaceBefore()
 
-	s.applyForcedGapEviction(uint32(ev.MountNamespaceID), ev.MountNamespaceKey(), 1, time.Time{})
+	s.applyForcedGapEviction(uint32(ev.MountNamespaceID), ev.MountNamespaceKey(), 0, 1, time.Time{})
 	if next.eventsCoverage != evidence.CoverageSinceStart || next.incomplete {
 		t.Errorf("coverage = %q incomplete = %v, want since_start and false: the loss is of the namespace before", next.eventsCoverage, next.incomplete)
 	}
 
-	s.applyForcedGapEviction(uint32(ev.MountNamespaceID), seqAfter, 1, time.Time{})
+	s.applyForcedGapEviction(uint32(ev.MountNamespaceID), seqAfter, 0, 1, time.Time{})
 	if next.eventsCoverage != evidence.CoveragePartial {
 		t.Errorf("coverage = %q, want partial: the loss is of the generation's own namespace", next.eventsCoverage)
 	}

@@ -13,7 +13,8 @@ var (
 	// 404 for a private repository it will not show).
 	ErrNotFound = errors.New("github: not found")
 	// ErrAuthRequired means GitHub answered 401: no credentials were sent, or
-	// the configured token is not accepted.
+	// the configured token is not accepted. It also covers a request that was
+	// never sent because no credential could be obtained (see CredentialError).
 	ErrAuthRequired = errors.New("github: authentication required")
 	// ErrForbidden means GitHub answered 403 for a reason other than rate
 	// limiting: the token lacks access to the repository.

@@ -53,6 +53,10 @@ type Options struct {
 	// OwnerTokens are the tokens of particular owners, sent instead of Token
 	// to the repositories of those owners.
 	OwnerTokens []OwnerToken
+	// Credentials chooses what each request is sent with. When nil, New builds
+	// StaticCredentials from Token and OwnerTokens; when set, those two are
+	// not used.
+	Credentials Credentials
 	// HTTPClient is the base client. It is copied, and the copy's timeout and
 	// redirect policy are replaced; nil means a default client.
 	HTTPClient *http.Client
@@ -80,10 +84,10 @@ type Client struct {
 	http     *http.Client
 	budget   *Budget
 	opts     Options
-	auth     func(owner string) string // the Authorization value for a repository owner
-	secrets  func() []string           // every token value, for masking
-	perOwner bool                      // some owner has a token of its own
-	base     string                    // apiBase; tests point it at a local server
+	auth     func(ctx context.Context, owner string) (string, error) // the Authorization value for a repository owner
+	secrets  func() []string                                         // every credential value, for masking
+	perOwner bool                                                    // the choice depends on the owner
+	base     string                                                  // apiBase; tests point it at a local server
 	host     string
 
 	mu         sync.Mutex
@@ -113,14 +117,16 @@ func New(o Options) *Client {
 	// The per-request deadline is a context, so Client.Timeout stays off.
 	hc.Timeout = 0
 	c := &Client{commits: map[string]string{}, trees: map[string][]treeEntry{}, budget: o.Budget}
-	c.auth, c.secrets = bearers(o.Token, o.OwnerTokens)
-	for _, t := range o.OwnerTokens {
-		c.perOwner = c.perOwner || t.Token != ""
+	creds := o.Credentials
+	if creds == nil {
+		creds = StaticCredentials(o.Token, o.OwnerTokens)
 	}
-	// The copy kept in the client must not hold the tokens: fmt prints
+	c.auth, c.secrets, c.perOwner = creds.Authorization, creds.Secrets, creds.PerOwner()
+	// The copy kept in the client must not hold the credentials: fmt prints
 	// unexported fields without calling their methods.
 	o.Token = ""
 	o.OwnerTokens = nil
+	o.Credentials = nil
 	c.opts = o
 	c.setBase(apiBase)
 	hc.CheckRedirect = c.checkRedirect
@@ -212,27 +218,47 @@ func (c *Client) checkRedirect(req *http.Request, via []*http.Request) error {
 }
 
 // reauth sets the Authorization of a redirected request, which carries a copy
-// of the header chosen for the URL before it. A URL of another owner's
-// repository gets that owner's token, or none. A URL that names no owner (a
-// repository that was renamed or transferred is reached by its ID) keeps the
-// header when there is one token for every owner, as before owner tokens
-// existed; with owner tokens it is refused, since the token chosen for the
-// owner the mapping names may not be meant for the owner the repository now
-// has.
+// of the header chosen for the URL before it. The credentials are asked again
+// for the owner of the new URL, so a URL of another owner's repository gets
+// that owner's credential, or none. A URL that names no owner (a repository
+// that was renamed or transferred is reached by its ID) is refused when the
+// choice depends on the owner and the request carries a header, since the
+// credential chosen for the owner the mapping names may not be meant for the
+// owner the repository now has. When the choice does not depend on the owner,
+// the credentials are asked for no owner; fixed credentials then answer with
+// the header the request already has.
 func (c *Client) reauth(req *http.Request) error {
 	owner := c.ownerOf(req.URL.String())
-	if owner == "" {
-		if c.perOwner && req.Header.Get("Authorization") != "" {
+	if owner == "" && c.perOwner {
+		if req.Header.Get("Authorization") != "" {
 			return fmt.Errorf("%w: redirect to %s, which names no repository owner to choose a token for; if the repository was renamed or transferred, map it by its current owner/name", ErrBadResponse, req.URL.Redacted())
 		}
 		return nil
 	}
-	if a := c.auth(owner); a != "" {
+	a, err := c.authorize(req.Context(), owner)
+	if err != nil {
+		return err
+	}
+	if a != "" {
 		req.Header.Set("Authorization", a)
 	} else {
 		req.Header.Del("Authorization")
 	}
 	return nil
+}
+
+// authorize asks the credentials for the Authorization value of a request to
+// a repository of owner. A failure is returned as a *CredentialError; the text
+// of an error of any other type is dropped, as it may hold a credential.
+func (c *Client) authorize(ctx context.Context, owner string) (string, error) {
+	a, err := c.auth(ctx, owner)
+	if err == nil {
+		return a, nil
+	}
+	if ce, ok := err.(*CredentialError); ok {
+		return "", ce
+	}
+	return "", &CredentialError{Owner: owner, Reason: "the credentials could not be obtained"}
 }
 
 type response struct {
@@ -258,6 +284,10 @@ func (c *Client) fetch(ctx context.Context, rawURL, accept string, limit int64, 
 }
 
 func (c *Client) fetchRaw(ctx context.Context, rawURL, accept string, limit int64, read *int64) (*response, error) {
+	a, err := c.authorize(ctx, c.ownerOf(rawURL))
+	if err != nil {
+		return nil, err
+	}
 	if err := c.budget.take(); err != nil {
 		return nil, err
 	}
@@ -270,7 +300,7 @@ func (c *Client) fetchRaw(ctx context.Context, rawURL, accept string, limit int6
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "kestrelynx")
-	if a := c.auth(c.ownerOf(rawURL)); a != "" {
+	if a != "" {
 		req.Header.Set("Authorization", a)
 	}
 	resp, err := c.http.Do(req)

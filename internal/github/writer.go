@@ -799,6 +799,10 @@ func (w *Writer) sendRaw(ctx context.Context, method, rawURL string, payload any
 	if limit := c.opts.MaxFileBytes*4/3 + requestOverheadBytes; int64(len(b)) > limit {
 		return nil, nil, fmt.Errorf("%w: request body is %d bytes (limit %d)", ErrInvalidInput, len(b), limit)
 	}
+	a, err := c.authorize(ctx, c.ownerOf(rawURL))
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := c.budget.take(); err != nil {
 		return nil, nil, err
 	}
@@ -822,7 +826,7 @@ func (w *Writer) sendRaw(ctx context.Context, method, rawURL string, payload any
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "kestrelynx")
-	if a := c.auth(c.ownerOf(rawURL)); a != "" {
+	if a != "" {
 		req.Header.Set("Authorization", a)
 	}
 	resp, err := w.wh.Do(req)

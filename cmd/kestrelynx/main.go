@@ -410,18 +410,17 @@ func rebuildMappings(ms []config.RemediationMapping) []remediation.RebuildMappin
 // mappings name, nil when none does. It has a write client of its own, so it
 // works with pull requests off, and the only write that client is used for is
 // starting a workflow. Each cycle gets its own client with its own request
-// budget; the tokens go to that client alone.
-func buildRebuildConfig(rc config.RemediationConfig) *runner.RebuildConfig {
+// budget; all clients share the one credential choice passed in.
+func buildRebuildConfig(rc config.RemediationConfig, creds github.Credentials) *runner.RebuildConfig {
 	mappings := rebuildMappings(rc.Mappings)
 	if len(mappings) == 0 {
 		return nil
 	}
-	token, owners := rc.GitHub.Token.Value(), ownerTokens(rc.GitHub)
 	store := remediation.RebuildStore{Dir: rc.StorageDir}
 	return &runner.RebuildConfig{
 		NewStage: func() (runner.RebuildStage, error) {
 			return remediation.NewRebuildStage(remediation.RebuildStageConfig{
-				GitHub:   github.NewWriter(github.Options{Token: github.Token(token), OwnerTokens: owners, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
+				GitHub:   github.NewWriter(github.Options{Credentials: creds, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
 				Store:    store,
 				Mappings: mappings,
 			})
@@ -533,16 +532,16 @@ func ownerTokens(g config.RemediationGitHubConfig) []github.OwnerToken {
 // buildPullRequestConfig assembles the pull request stage. The write client
 // exists only here, so with pull requests off nothing in the process can
 // write to GitHub. Each cycle gets its own write and read clients, each with
-// its own request budget; the tokens go to those clients alone.
-func buildPullRequestConfig(rc config.RemediationConfig, language string) *runner.PullRequestConfig {
-	token, owners := rc.GitHub.Token.Value(), ownerTokens(rc.GitHub)
+// its own request budget; all clients share the one credential choice passed
+// in.
+func buildPullRequestConfig(rc config.RemediationConfig, creds github.Credentials, language string) *runner.PullRequestConfig {
 	store := remediation.PRStore{Dir: rc.StorageDir}
 	limits := remediation.PRLimits{NewPRsPerCycle: rc.Limits.NewPRsPerCycle, OpenPRs: rc.Limits.OpenPRs}
 	return &runner.PullRequestConfig{
 		NewStage: func(resolver remediation.CandidateResolver) (runner.PRStage, error) {
 			stage, err := remediation.NewPRStage(remediation.PRStageConfig{
-				GitHub:   github.NewWriter(github.Options{Token: github.Token(token), OwnerTokens: owners, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
-				Source:   github.New(github.Options{Token: github.Token(token), OwnerTokens: owners, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
+				GitHub:   github.NewWriter(github.Options{Credentials: creds, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
+				Source:   github.New(github.Options{Credentials: creds, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
 				Resolver: resolver,
 				Store:    store,
 				Limits:   limits,
@@ -712,19 +711,20 @@ func buildPlanConfig(cfg config.Config) *runner.PlanConfig {
 		Plans:               remediation.PlanStore{Path: remediation.DefaultPlanPath(rc.StorageDir)},
 		Delivered:           remediation.DeliveredStore{Path: remediation.DefaultDeliveredPath(rc.StorageDir)},
 	}
+	// One credential choice serves every GitHub client of the process.
+	creds := github.StaticCredentials(github.Token(rc.GitHub.Token.Value()), ownerTokens(rc.GitHub))
 	if rc.PullRequests.Enabled {
-		pc.PullRequests = buildPullRequestConfig(rc, cfg.Notify.Language)
+		pc.PullRequests = buildPullRequestConfig(rc, creds, cfg.Notify.Language)
 	}
-	pc.Rebuilds = buildRebuildConfig(rc)
+	pc.Rebuilds = buildRebuildConfig(rc, creds)
 	pc.Dependencies = dependencyMappings(rc.Mappings)
 	pc.Dockerfiles = dockerfileMappings(rc.Mappings)
 	pc.Composes = composeMappings(rc.Mappings)
 	if len(pc.Dependencies) > 0 || len(pc.Dockerfiles) > 0 || len(pc.Composes) > 0 {
 		// One client per cycle: its request budget and file byte total are
-		// per-cycle counters. The tokens go to this client alone.
-		token, owners := rc.GitHub.Token.Value(), ownerTokens(rc.GitHub)
+		// per-cycle counters. The credential choice is shared with the other clients.
 		pc.NewGitHub = func() remediation.GitHubReader {
-			return github.New(github.Options{Token: github.Token(token), OwnerTokens: owners, Budget: github.NewBudget(gitHubRequestsPerCycle)})
+			return github.New(github.Options{Credentials: creds, Budget: github.NewBudget(gitHubRequestsPerCycle)})
 		}
 	}
 	return pc

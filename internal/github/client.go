@@ -57,6 +57,10 @@ type Options struct {
 	// StaticCredentials from Token and OwnerTokens; when set, those two are
 	// not used.
 	Credentials Credentials
+	// Logins remembers, for the whole process, the login each credential
+	// belongs to, so that Writer.Actor reads it once per credential. Nil
+	// means the Writer remembers them for its own life only.
+	Logins *Logins
 	// HTTPClient is the base client. It is copied, and the copy's timeout and
 	// redirect policy are replaced; nil means a default client.
 	HTTPClient *http.Client
@@ -87,6 +91,7 @@ type Client struct {
 	auth     func(ctx context.Context, owner string) (string, error) // the Authorization value for a repository owner
 	secrets  func() []string                                         // every credential value, for masking
 	perOwner bool                                                    // the choice depends on the owner
+	actor    ActorNamer                                              // the credentials, when they name the login of their writes
 	base     string                                                  // apiBase; tests point it at a local server
 	host     string
 
@@ -122,6 +127,9 @@ func New(o Options) *Client {
 		creds = StaticCredentials(o.Token, o.OwnerTokens)
 	}
 	c.auth, c.secrets, c.perOwner = creds.Authorization, creds.Secrets, creds.PerOwner()
+	if an, ok := creds.(ActorNamer); ok {
+		c.actor = an
+	}
 	// The copy kept in the client must not hold the credentials: fmt prints
 	// unexported fields without calling their methods.
 	o.Token = ""

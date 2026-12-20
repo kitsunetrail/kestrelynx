@@ -23,7 +23,7 @@ func TestBuildPlanConfig_Kubernetes(t *testing.T) {
 			}},
 		},
 	}
-	pc := buildPlanConfig(cfg)
+	pc := testPlanConfig(cfg)
 	want := remediation.DependencyMapping{Workload: "deployment/shop/api/app", Repository: "ex/app", BaseBranch: "main", Directory: "backend"}
 	if len(pc.Dependencies) != 1 || pc.Dependencies[0] != want {
 		t.Errorf("dependencies = %+v, want %+v", pc.Dependencies, want)
@@ -75,7 +75,7 @@ func TestBuildPlanConfig_KubernetesPullRequests(t *testing.T) {
 			},
 		},
 	}
-	pc := buildPlanConfig(cfg)
+	pc := testPlanConfig(cfg)
 	if pc.PullRequests == nil || pc.PullRequests.NewStage == nil {
 		t.Fatal("no pull request stage")
 	}

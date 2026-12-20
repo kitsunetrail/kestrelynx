@@ -12,6 +12,7 @@ import (
 	"github.com/kitsunetrail/kestrelynx/internal/inventory"
 	"github.com/kitsunetrail/kestrelynx/internal/registry"
 	"github.com/kitsunetrail/kestrelynx/internal/remediation"
+	"github.com/kitsunetrail/kestrelynx/internal/runner"
 	"github.com/kitsunetrail/kestrelynx/internal/scanner"
 )
 
@@ -27,7 +28,7 @@ func TestBuildPlanConfig(t *testing.T) {
 			},
 		},
 	}
-	pc := buildPlanConfig(cfg)
+	pc := testPlanConfig(cfg)
 	if pc.Limits.MaxCandidateScans != 3 || pc.Limits.MaxBaselineRescans != 4 || pc.Limits.MaxTagPages != 5 ||
 		pc.MaxRegistryRequests != 50 || pc.CycleTimeout != 7*time.Minute {
 		t.Errorf("plan config = %+v", pc)
@@ -46,12 +47,12 @@ func TestBuildPlanConfig(t *testing.T) {
 	}
 	// A Compose mapping is read too: the build section of its service may name
 	// a Dockerfile.
-	if pc := buildPlanConfig(cfg); pc.NewGitHub == nil || len(pc.Composes) != 1 || len(pc.Dockerfiles) != 0 {
+	if pc := testPlanConfig(cfg); pc.NewGitHub == nil || len(pc.Composes) != 1 || len(pc.Dockerfiles) != 0 {
 		t.Errorf("a compose-only mapping gives no GitHub client or no compose mapping: %+v", pc)
 	}
 	cfg.Remediation.Mappings = append(cfg.Remediation.Mappings,
 		config.RemediationMapping{Workload: "compose/p/api", Repository: "ex/app", BaseBranch: "main", Dependencies: &config.RemediationDependenciesSource{Directory: "."}})
-	pc = buildPlanConfig(cfg)
+	pc = testPlanConfig(cfg)
 	if pc.NewGitHub == nil || pc.NewGitHub() == nil {
 		t.Fatal("no GitHub client factory with a dependencies mapping")
 	}
@@ -80,7 +81,7 @@ func TestDependencyMappings(t *testing.T) {
 			Mappings: []config.RemediationMapping{{Workload: "compose/shop/api", Repository: "ex/app", BaseBranch: "main", Dependencies: &config.RemediationDependenciesSource{Directory: "."}}},
 		},
 	}
-	if pc := buildPlanConfig(cfg); len(pc.Dependencies) != 1 || pc.NewGitHub == nil {
+	if pc := testPlanConfig(cfg); len(pc.Dependencies) != 1 || pc.NewGitHub == nil {
 		t.Errorf("plan config = %+v", pc)
 	}
 }
@@ -98,12 +99,12 @@ func TestBuildPlanConfig_PullRequests(t *testing.T) {
 			},
 		},
 	}
-	if pc := buildPlanConfig(cfg); pc.PullRequests != nil {
+	if pc := testPlanConfig(cfg); pc.PullRequests != nil {
 		t.Fatal("a pull request stage is built with pull requests off")
 	}
 
 	cfg.Remediation.PullRequests.Enabled = true
-	pc := buildPlanConfig(cfg)
+	pc := testPlanConfig(cfg)
 	if pc.PullRequests == nil || pc.PullRequests.NewStage == nil {
 		t.Fatalf("no pull request stage with pull requests on: %+v", pc.PullRequests)
 	}
@@ -131,7 +132,7 @@ func TestBuildPlanConfig_PullRequests(t *testing.T) {
 	}
 
 	cfg.Remediation.Limits = config.RemediationLimits{}
-	if _, err := buildPlanConfig(cfg).PullRequests.NewStage(reg); err == nil {
+	if _, err := testPlanConfig(cfg).PullRequests.NewStage(reg); err == nil {
 		t.Error("a stage with no limits was built")
 	}
 }
@@ -170,12 +171,12 @@ func TestDockerfileMappings(t *testing.T) {
 			Mappings: ms[:3],
 		},
 	}
-	pc := buildPlanConfig(cfg)
+	pc := testPlanConfig(cfg)
 	if len(pc.Dockerfiles) != 2 || pc.NewGitHub == nil {
 		t.Errorf("plan config = %+v, want the Dockerfile mappings and a GitHub client", pc)
 	}
 	cfg.Remediation.PullRequests.Enabled = true
-	pc = buildPlanConfig(cfg)
+	pc = testPlanConfig(cfg)
 	if pc.PullRequests == nil || len(pc.PullRequests.Repositories) != 1 || pc.PullRequests.Repositories[0] != "ex/app" {
 		t.Errorf("pull request config = %+v, want the Dockerfile repository", pc.PullRequests)
 	}
@@ -186,7 +187,7 @@ func TestBuildPlanConfigPassesRegistryLoginsToScannerAndClient(t *testing.T) {
 		Enabled: true, StorageDir: "/data/remediation",
 		Limits: config.RemediationLimits{TagPagesPerRepository: 5},
 	}, Registries: []config.RegistryLogin{{Host: "ghcr.io", Username: "me", Password: "pw-value", TokenHosts: []string{"auth.example.com"}}}}
-	pc := buildPlanConfig(cfg)
+	pc := testPlanConfig(cfg)
 	tr, ok := pc.Scanner.(scanner.Trivy)
 	if !ok {
 		t.Fatalf("scanner is %T", pc.Scanner)
@@ -203,7 +204,7 @@ func TestBuildPlanConfigPassesRegistryLoginsToScannerAndClient(t *testing.T) {
 	}
 
 	cfg.Registries = nil
-	if tr := buildPlanConfig(cfg).Scanner.(scanner.Trivy); len(tr.Auth.Hosts()) != 0 {
+	if tr := testPlanConfig(cfg).Scanner.(scanner.Trivy); len(tr.Auth.Hosts()) != 0 {
 		t.Error("logins appeared without configuration")
 	}
 }
@@ -215,7 +216,7 @@ func TestBuildPlanConfigChallengesShareTheCycleBudget(t *testing.T) {
 		Enabled: true, StorageDir: "/data/remediation",
 		Limits: config.RemediationLimits{TagPagesPerRepository: 5},
 	}, Registries: []config.RegistryLogin{{Host: "ghcr.io", Username: "me", Password: "pw-value"}}}
-	pc := buildPlanConfig(cfg)
+	pc := testPlanConfig(cfg)
 	ch := pc.Scanner.(scanner.Trivy).Challenger
 	if _, err := ch.Challenges(context.Background(), "ghcr.io/org/app"); err == nil {
 		t.Error("a check before any cycle has a client must fail, not run unaccounted")
@@ -239,8 +240,8 @@ func TestTrivyDockerHost(t *testing.T) {
 	if got := trivyDockerHost(cfg); got != "/var/run/docker.sock" {
 		t.Errorf("docker host = %q, want the mounted socket", got)
 	}
-	if tr, ok := buildPlanConfig(cfg).Scanner.(scanner.Trivy); !ok || tr.DockerHost != "/var/run/docker.sock" {
-		t.Errorf("plan scanner = %#v, want the mounted socket", buildPlanConfig(cfg).Scanner)
+	if tr, ok := testPlanConfig(cfg).Scanner.(scanner.Trivy); !ok || tr.DockerHost != "/var/run/docker.sock" {
+		t.Errorf("plan scanner = %#v, want the mounted socket", testPlanConfig(cfg).Scanner)
 	}
 	cfg.Kubernetes.Enabled = true
 	if got := trivyDockerHost(cfg); got != "" {
@@ -264,7 +265,7 @@ func TestBuildPlanConfigSplitsAMappingWithSeveralSources(t *testing.T) {
 			}},
 		},
 	}
-	pc := buildPlanConfig(cfg)
+	pc := testPlanConfig(cfg)
 	if len(pc.Composes) != 1 || len(pc.Dockerfiles) != 1 || len(pc.Dependencies) != 1 {
 		t.Fatalf("plan config = %+v, want one mapping of each source", pc)
 	}
@@ -316,7 +317,7 @@ func TestBuildScannerWithoutLogins(t *testing.T) {
 // The authentication checks of the running images' scans stay outside the
 // plan's budget, which the plan's scanner keeps spending.
 func TestBuildPlanConfigRunningScannerIsOutsideTheCycleBudget(t *testing.T) {
-	pc := buildPlanConfig(withRegistryLogin(true))
+	pc := testPlanConfig(withRegistryLogin(true))
 	tr, ok := pc.RunningScanner.(scanner.Trivy)
 	if !ok {
 		t.Fatalf("running scanner is %T", pc.RunningScanner)
@@ -368,7 +369,7 @@ func TestBuildPlanConfig_Rebuilds(t *testing.T) {
 		},
 	}
 	// The stage does not depend on pull requests being on.
-	pc := buildPlanConfig(cfg)
+	pc := testPlanConfig(cfg)
 	if pc.PullRequests != nil || pc.Rebuilds == nil || pc.Rebuilds.NewStage == nil {
 		t.Fatalf("pull requests %+v, rebuilds %+v", pc.PullRequests, pc.Rebuilds)
 	}
@@ -385,11 +386,17 @@ func TestBuildPlanConfig_Rebuilds(t *testing.T) {
 
 	// Without a mapping that names a workflow there is no stage.
 	cfg.Remediation.Mappings = ms[:1]
-	if pc := buildPlanConfig(cfg); pc.Rebuilds != nil {
+	if pc := testPlanConfig(cfg); pc.Rebuilds != nil {
 		t.Errorf("a rebuild stage without a workflow: %+v", pc.Rebuilds)
 	}
 	cfg.Remediation.Mappings = []config.RemediationMapping{ms[0], ms[2]}
-	if pc := buildPlanConfig(cfg); pc.Rebuilds != nil {
+	if pc := testPlanConfig(cfg); pc.Rebuilds != nil {
 		t.Errorf("a rebuild stage without a workflow: %+v", pc.Rebuilds)
 	}
+}
+
+// testPlanConfig is buildPlanConfig over the credentials the configuration
+// makes, as the process builds them.
+func testPlanConfig(cfg config.Config) *runner.PlanConfig {
+	return buildPlanConfig(cfg, newGitHubAuth(cfg.Remediation))
 }

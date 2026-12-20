@@ -30,6 +30,8 @@ type PRGitHub interface {
 	CreatePull(ctx context.Context, repo string, p github.NewPull) (github.PullRequest, error)
 	ClosePull(ctx context.Context, repo string, number int) error
 	CreateIssueComment(ctx context.Context, repo string, number int, body string) error
+	// Actor returns the login that writes to repo are made as.
+	Actor(ctx context.Context, repo string) (string, error)
 }
 
 // PRSource reads the Compose file at the base branch.

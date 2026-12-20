@@ -114,7 +114,7 @@ func TestLiveAuthPlanOnWithTheBudgetSpent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	pc := buildPlanConfig(l.config(l.password, true))
+	pc := testPlanConfig(l.config(l.password, true))
 	if _, err := pc.Scanner.PrepareDB(ctx); err != nil {
 		t.Fatalf("prepare databases: %v", err)
 	}

@@ -67,7 +67,7 @@ func TestPRStageRemovalNoteIsSavedBeforeTheCommentIsSent(t *testing.T) {
 func TestPRStageRemovalNotePendingWithTheCommentFromTheAuthorIsSettled(t *testing.T) {
 	h, it := rmOpened(t)
 	ch, fp, body := rmInUseNote(t, h)
-	rmSetPending(t, h, RemovalNotePending{Fingerprint: fp, BodySHA256: sha256Hex([]byte(body)), Author: "bot"})
+	rmSetPending(t, h, RemovalNotePending{Fingerprint: fp, BodySHA256: sha256Hex([]byte(body)), Author: "bot", AuthorVerified: true})
 	addCommentBy(h.gh, testRepo, 1, "bot", body)
 	it.Checks = []RemovalCheck{ch}
 	h.run(rmPRPlan(it))
@@ -85,7 +85,7 @@ func TestPRStageRemovalNotePendingWithTheCommentFromTheAuthorIsSettled(t *testin
 func TestPRStageRemovalNotePendingWithoutTheCommentIsClearedAndSaidAgain(t *testing.T) {
 	h, it := rmOpened(t)
 	ch, fp, body := rmInUseNote(t, h)
-	rmSetPending(t, h, RemovalNotePending{Fingerprint: fp, BodySHA256: sha256Hex([]byte(body)), Author: "bot"})
+	rmSetPending(t, h, RemovalNotePending{Fingerprint: fp, BodySHA256: sha256Hex([]byte(body)), Author: "bot", AuthorVerified: true})
 	it.Checks = []RemovalCheck{ch}
 	h.run(rmPRPlan(it))
 	cs := h.gh.comments(testRepo, 1)
@@ -101,7 +101,7 @@ func TestPRStageRemovalNotePendingWithoutTheCommentIsClearedAndSaidAgain(t *test
 	// nothing is said.
 	h2, it2 := rmOpened(t)
 	_, fp2, body2 := rmInUseNote(t, h2)
-	rmSetPending(t, h2, RemovalNotePending{Fingerprint: fp2, BodySHA256: sha256Hex([]byte(body2)), Author: "bot"})
+	rmSetPending(t, h2, RemovalNotePending{Fingerprint: fp2, BodySHA256: sha256Hex([]byte(body2)), Author: "bot", AuthorVerified: true})
 	it2.Checks = []RemovalCheck{{Number: 1, State: PRStateOpen, Outcome: RemovalCheckSame}}
 	h2.run(rmPRPlan(it2))
 	rec = rmFindPR(t, h2, 1)
@@ -113,7 +113,7 @@ func TestPRStageRemovalNotePendingWithoutTheCommentIsClearedAndSaidAgain(t *test
 func TestPRStageRemovalNotePendingIgnoresTheSameTextByAnotherAuthor(t *testing.T) {
 	h, it := rmOpened(t)
 	_, fp, body := rmInUseNote(t, h)
-	rmSetPending(t, h, RemovalNotePending{Fingerprint: fp, BodySHA256: sha256Hex([]byte(body)), Author: "bot"})
+	rmSetPending(t, h, RemovalNotePending{Fingerprint: fp, BodySHA256: sha256Hex([]byte(body)), Author: "bot", AuthorVerified: true})
 	addCommentBy(h.gh, testRepo, 1, "someone", body)
 	it.Checks = []RemovalCheck{{Number: 1, State: PRStateOpen, Outcome: RemovalCheckSame}}
 	h.run(rmPRPlan(it))

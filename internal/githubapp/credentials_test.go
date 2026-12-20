@@ -194,8 +194,13 @@ func wantCredErr(t *testing.T, err error, contains string) *github.CredentialErr
 func TestCredentialsSelection(t *testing.T) {
 	t.Run("empty owner", func(t *testing.T) {
 		e := newCredEnv(t, fallbackCreds())
+		if a, err := e.auth(""); a != "Bearer fb-secret" || err != nil {
+			t.Errorf("no registration: got %q, %v, want the fallback's", a, err)
+		}
+		credRegister(t, e.store, "acme", 7, 0)
+		e.c.BeginCycle()
 		if a, err := e.auth(""); a != "" || err != nil {
-			t.Errorf("got %q, %v", a, err)
+			t.Errorf("with a registration: got %q, %v", a, err)
 		}
 	})
 	t.Run("malformed owner is refused without asking the fallback", func(t *testing.T) {

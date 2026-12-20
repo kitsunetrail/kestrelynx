@@ -8,8 +8,9 @@ import (
 
 // Credentials chooses what a request to an owner's repositories is sent with.
 //
-// Implementations are safe for concurrent use, and PerOwner returns the same
-// value for the whole life of the value. When Authorization wants to say why
+// Implementations are safe for concurrent use. PerOwner returns the same
+// value for the whole of a cycle; a Client reads it when it is made and uses
+// that value for its life, so a Client is made in the cycle it serves. When Authorization wants to say why
 // it failed, it returns a *CredentialError whose Reason holds no secret; the
 // text of any other error is dropped.
 type Credentials interface {
@@ -19,8 +20,14 @@ type Credentials interface {
 	Authorization(ctx context.Context, owner string) (string, error)
 	// Secrets returns every credential value that may have been sent, for masking.
 	Secrets() []string
-	// PerOwner reports whether the choice depends on the owner.
+	// PerOwner reports whether the choice depends on the owner, now.
 	PerOwner() bool
+}
+
+// ActorNamer is implemented by credentials that know, without asking GitHub,
+// the login their writes to an owner's repositories are made as.
+type ActorNamer interface {
+	Actor(owner string) (login string, known bool, err error)
 }
 
 // CredentialError reports that no credential could be obtained for an owner,

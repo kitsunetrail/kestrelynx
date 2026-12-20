@@ -84,6 +84,12 @@ type fakePRGitHub struct {
 	// createBaseRepoID, when set, is the base repository ID of the pull
 	// requests CreatePull opens.
 	createBaseRepoID int64
+	// actor is the login comments are written as and Actor answers; empty
+	// means "bot", the author CreatePull gives a pull request. actorErr, when
+	// set, is what Actor fails with.
+	actor      string
+	actorErr   error
+	actorCalls int
 }
 
 func newFakePRGitHub() *fakePRGitHub {
@@ -598,8 +604,28 @@ func (f *fakePRGitHub) CreateIssueComment(_ context.Context, repo string, number
 		return github.ErrNotFound
 	}
 	f.counter++
-	p.comments = append(p.comments, github.IssueComment{ID: int64(f.counter), Body: body, User: "bot"})
+	p.comments = append(p.comments, github.IssueComment{ID: int64(f.counter), Body: body, User: f.commenter()})
 	return f.done("CreateIssueComment", m)
+}
+
+// commenter is the login the comments of this fake are written as. The caller
+// holds f.mu.
+func (f *fakePRGitHub) commenter() string {
+	if f.actor == "" {
+		return "bot"
+	}
+	return f.actor
+}
+
+// Actor answers the login comments are written as.
+func (f *fakePRGitHub) Actor(_ context.Context, _ string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.actorCalls++
+	if f.actorErr != nil {
+		return "", f.actorErr
+	}
+	return f.commenter(), nil
 }
 
 // Resolve answers the configured top digest of a candidate tag.

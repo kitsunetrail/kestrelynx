@@ -511,15 +511,18 @@ type removalNoteMarker struct {
 
 // RemovalNotePending is a comment of a check that is being sent or whose
 // outcome is not known. It is saved before the comment is sent: what it said,
-// the digest of its text and the author it is sent as, by which a later cycle
+// the digest of its text and the login it is sent as, by which a later cycle
 // finds out whether it arrived, and the operation once that is known.
 type RemovalNotePending struct {
 	Op          string `json:"op,omitempty"`
 	Fingerprint string `json:"fingerprint"`
 	BodySHA256  string `json:"body_sha256"`
-	// Author is the login the pull request was opened by, which is the one
-	// this tool comments as.
+	// Author is the login that posts the comment. A record without
+	// AuthorVerified, written before the login was asked of GitHub, holds the
+	// author of the pull request instead.
 	Author string `json:"author,omitempty"`
+	// AuthorVerified is set when Author is the login the comment is posted as.
+	AuthorVerified bool `json:"author_verified,omitempty"`
 }
 
 // removalNoteFingerprint names what a comment about a check says: the outcome
@@ -562,6 +565,10 @@ func (r *prRun) effectiveRemovalCheck(plan Plan, it *RemovalItem, ch RemovalChec
 // were being sent when a cycle ended or whose outcome was unknown, each by
 // the text that was sent and its author, whatever this cycle's checks say.
 // Until a comment is settled nothing else is said on its pull request.
+//
+// A comment whose text cannot be read, or whose author is not named while the
+// record knows the author it is looking for, leaves the question open: it
+// could be the one that was sent, and sending it again could say it twice.
 func (r *prRun) settleRemovalNotes() {
 	for i := range r.file.PRs {
 		rec := &r.file.PRs[i]
@@ -578,19 +585,67 @@ func (r *prRun) settleRemovalNotes() {
 			r.haltFor(err)
 			continue
 		}
-		found := false
-		for _, c := range cs {
-			found = found || ((pend.Author == "" || c.User == pend.Author) && sha256Hex([]byte(c.Body)) == pend.BodySHA256)
-		}
-		if found {
+		switch matchRemovalNote(pend, cs) {
+		case noteFound:
 			r.settle(pend.Op, ResultOK, "the comment exists")
 			rec.RemovalNotes = appendRemovalNote(rec.RemovalNotes, pend.Fingerprint)
-		} else {
+		case noteUndecided:
+			continue
+		default:
 			r.settle(pend.Op, ResultFailed, "no such comment was found")
 		}
 		rec.RemovalNotePending, rec.UpdatedAt = nil, r.now()
 		r.save()
 	}
+}
+
+type noteMatch int
+
+const (
+	noteAbsent noteMatch = iota
+	noteFound
+	noteUndecided
+)
+
+// matchRemovalNote looks for the pending comment among all the comments of
+// the pull request and answers by the first of these that applies:
+//
+//   - the record knows its author and a comment has the text and that author:
+//     found
+//   - the record does not know its author and a comment has the text: found
+//   - the record knows its author and a comment has the text but names no
+//     author: undecided
+//   - a comment has no readable text: undecided
+//   - otherwise: absent
+func matchRemovalNote(pend *RemovalNotePending, cs []github.IssueComment) noteMatch {
+	var textUnreadable, authorUnnamed, verifiedMatch, anyMatch bool
+	for _, c := range cs {
+		if c.Body == "" {
+			textUnreadable = true
+			continue
+		}
+		if sha256Hex([]byte(c.Body)) != pend.BodySHA256 {
+			continue
+		}
+		anyMatch = true
+		if c.User == pend.Author {
+			verifiedMatch = true
+		}
+		if c.User == "" {
+			authorUnnamed = true
+		}
+	}
+	switch {
+	case pend.AuthorVerified && verifiedMatch:
+		return noteFound
+	case !pend.AuthorVerified && anyMatch:
+		return noteFound
+	case pend.AuthorVerified && authorUnnamed:
+		return noteUndecided
+	case textUnreadable:
+		return noteUndecided
+	}
+	return noteAbsent
 }
 
 func appendRemovalNote(notes []string, fp string) []string {
@@ -650,7 +705,8 @@ func (r *prRun) noteRemovalChecks(plan Plan) {
 // is about to be said is saved with the intent of the write, before the
 // comment is sent, so that a cycle that ends at any point leaves a record the
 // next one settles by reading. A comment someone else wrote never counts as
-// this one.
+// this one: the comment is posted as the login the writer reports, and that
+// login is saved with it.
 func (r *prRun) noteRemovalCheck(rs *repoState, rec *PRRecord, ch RemovalCheck, fp string) {
 	if !r.canWrite(rs) || rec.RemovalNotePending != nil {
 		return
@@ -667,11 +723,19 @@ func (r *prRun) noteRemovalCheck(rs *repoState, rec *PRRecord, ch RemovalCheck, 
 		r.save()
 		return
 	}
+	// The login the comment is posted as is asked before anything is saved or
+	// sent: without it a later cycle could not tell this tool's comment from
+	// another's, so none is posted this cycle.
+	actor, err := r.s.cfg.GitHub.Actor(r.ctx, rs.name)
+	if err != nil {
+		r.haltFor(err)
+		return
+	}
 	if !r.reserve(2) {
 		return
 	}
 	body := removalNoteBody(r.s.cfg.Language, ch, fp)
-	rec.RemovalNotePending = &RemovalNotePending{Fingerprint: fp, BodySHA256: sha256Hex([]byte(body)), Author: pr.User}
+	rec.RemovalNotePending = &RemovalNotePending{Fingerprint: fp, BodySHA256: sha256Hex([]byte(body)), Author: actor, AuthorVerified: true}
 	_, opID, err := r.write(OperationEvent{Kind: OpCreateComment, Repo: rs.name, AttemptKey: rec.AttemptKey, Number: rec.Number,
 		Intent: fmt.Sprintf("comment on #%d that a check of the removal found: %s", rec.Number, ch.Outcome)}, func() (string, error) {
 		return "", r.s.cfg.GitHub.CreateIssueComment(r.ctx, rs.name, rec.Number, body)

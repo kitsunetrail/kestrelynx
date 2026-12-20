@@ -53,6 +53,8 @@ const (
 type Writer struct {
 	c  *Client
 	wh *http.Client // c.http without redirect following
+
+	ownLogins *Logins // used when Options.Logins is nil
 }
 
 // NewWriter returns a Writer for api.github.com. The options mean what they
@@ -61,7 +63,7 @@ func NewWriter(o Options) *Writer {
 	c := New(o)
 	wh := *c.http
 	wh.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &Writer{c: c, wh: &wh}
+	return &Writer{c: c, wh: &wh, ownLogins: &Logins{}}
 }
 
 // ---- repository ----

@@ -159,6 +159,58 @@ func (s Store) Lookup(owner string) (reg Registration, key Key, registered bool,
 	return s.read(owner, "")
 }
 
+// maxAnyEntries is how many entries Any looks through; one more is read to
+// tell that there are more.
+const maxAnyEntries = 4096
+
+// Any reports whether at least one app is registered: an entry named like an
+// owner, in lower case or not, with no suffix. A registration waiting for the
+// installation check does not count. It reads the names only, never a file,
+// takes the lock as Lookup does and writes nothing. A missing base directory,
+// or one that is not a directory, holds none. A directory with more entries
+// than maxAnyEntries is taken to hold one.
+func (s Store) Any() (bool, error) {
+	dir, err := s.path()
+	if err != nil {
+		return false, err
+	}
+	if isDir, err := lstatDir(dir); err != nil || !isDir {
+		return false, err
+	}
+	base, err := openDir(nil, dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("open %s: %w", dir, err)
+	}
+	defer base.Close()
+
+	lockPath := filepath.Join(dir, lockName)
+	lf, err := openRead(base, lockName)
+	switch {
+	case err == nil:
+		defer lf.Close()
+		if err := flock(lf, false); err != nil {
+			return false, fmt.Errorf("lock %s: %w", lockPath, err)
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return false, fmt.Errorf("open %s: %w", lockPath, err)
+	}
+	// A registration appears by one rename, so a listing made while a writer
+	// works sees it whole or not at all.
+	entries, err := base.ReadDir(maxAnyEntries + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("read %s: %w", dir, err)
+	}
+	for _, e := range entries {
+		if github.ValidOwner(e.Name()) && (e.IsDir() || e.Type()&fs.ModeSymlink != 0) {
+			return true, nil
+		}
+	}
+	return len(entries) > maxAnyEntries, nil
+}
+
 // Pending reads the registration of owner waiting for the installation check,
 // with the same checks as Lookup.
 func (s Store) Pending(owner string) (reg Registration, key Key, pending bool, err error) {

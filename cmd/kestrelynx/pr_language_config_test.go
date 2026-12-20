@@ -22,7 +22,7 @@ func TestBuildPlanConfig_PullRequestLanguage(t *testing.T) {
 				Limits: config.RemediationLimits{NewPRsPerCycle: 2, OpenPRs: 5},
 			},
 		}
-		pc := buildPlanConfig(cfg)
+		pc := testPlanConfig(cfg)
 		if pc.PullRequests == nil {
 			t.Fatal("no pull request stage")
 		}

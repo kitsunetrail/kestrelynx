@@ -216,7 +216,11 @@ func main() {
 		tables := newRuntimeTables(cfg, log)
 		tables.Refresh(context.Background())
 		r.BeforeCycle = append(r.BeforeCycle, func(ctx context.Context) { tables.Refresh(ctx) })
-		r.Plan = buildPlanConfig(cfg)
+		// The credentials of GitHub start every cycle before anything of the
+		// cycle reads or writes there.
+		ghAuth := newGitHubAuth(cfg.Remediation)
+		r.BeforeCycle = append([]func(context.Context){func(context.Context) { ghAuth.beginCycle(log) }}, r.BeforeCycle...)
+		r.Plan = buildPlanConfig(cfg, ghAuth)
 		r.Plan.Scanner = withImageFiles(withUnscored(withRuntimes(r.Plan.Scanner.(scanner.Trivy), runtimeAdvisors), unscored), imageReader)
 		r.Plan.RunningScanner = withImageFiles(withUnscored(withRuntimes(r.Plan.RunningScanner.(scanner.Trivy), runtimeAdvisors), unscored), imageReader)
 		if unscored != nil {
@@ -534,13 +538,13 @@ func ownerTokens(g config.RemediationGitHubConfig) []github.OwnerToken {
 // write to GitHub. Each cycle gets its own write and read clients, each with
 // its own request budget; all clients share the one credential choice passed
 // in.
-func buildPullRequestConfig(rc config.RemediationConfig, creds github.Credentials, language string) *runner.PullRequestConfig {
+func buildPullRequestConfig(rc config.RemediationConfig, creds github.Credentials, logins *github.Logins, language string) *runner.PullRequestConfig {
 	store := remediation.PRStore{Dir: rc.StorageDir}
 	limits := remediation.PRLimits{NewPRsPerCycle: rc.Limits.NewPRsPerCycle, OpenPRs: rc.Limits.OpenPRs}
 	return &runner.PullRequestConfig{
 		NewStage: func(resolver remediation.CandidateResolver) (runner.PRStage, error) {
 			stage, err := remediation.NewPRStage(remediation.PRStageConfig{
-				GitHub:   github.NewWriter(github.Options{Credentials: creds, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
+				GitHub:   github.NewWriter(github.Options{Credentials: creds, Logins: logins, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
 				Source:   github.New(github.Options{Credentials: creds, Budget: github.NewBudget(gitHubRequestsPerCycle)}),
 				Resolver: resolver,
 				Store:    store,
@@ -678,9 +682,10 @@ func buildScanner(cfg config.Config) scanner.Trivy {
 }
 
 // buildPlanConfig assembles the fix plan and, with pull requests enabled, the
-// pull request stage. With Kubernetes, config validation allows manifest,
+// pull request stage. Every GitHub client is built over the credentials of
+// ghAuth. With Kubernetes, config validation allows manifest,
 // Dockerfile and dependency mappings.
-func buildPlanConfig(cfg config.Config) *runner.PlanConfig {
+func buildPlanConfig(cfg config.Config, ghAuth *githubAuth) *runner.PlanConfig {
 	rc := cfg.Remediation
 	l := rc.Limits
 	// Config validation has rejected a host listed twice, the only way the
@@ -712,9 +717,9 @@ func buildPlanConfig(cfg config.Config) *runner.PlanConfig {
 		Delivered:           remediation.DeliveredStore{Path: remediation.DefaultDeliveredPath(rc.StorageDir)},
 	}
 	// One credential choice serves every GitHub client of the process.
-	creds := github.StaticCredentials(github.Token(rc.GitHub.Token.Value()), ownerTokens(rc.GitHub))
+	creds := github.Credentials(ghAuth.creds)
 	if rc.PullRequests.Enabled {
-		pc.PullRequests = buildPullRequestConfig(rc, creds, cfg.Notify.Language)
+		pc.PullRequests = buildPullRequestConfig(rc, creds, ghAuth.logins, cfg.Notify.Language)
 	}
 	pc.Rebuilds = buildRebuildConfig(rc, creds)
 	pc.Dependencies = dependencyMappings(rc.Mappings)

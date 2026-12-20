@@ -58,6 +58,8 @@ type Credentials struct {
 	secrets       func() []string
 	beginCycle    func()
 	registration  func(owner string) (Registration, bool, error)
+	actor         func(owner string) (string, bool, error)
+	perOwner      func() bool
 	ownerCount    func() int // for tests: how many owners have state
 }
 
@@ -79,6 +81,8 @@ func NewCredentials(o CredentialsOptions) *Credentials {
 		secrets:       s.secretValues,
 		beginCycle:    s.begin,
 		registration:  s.lookupRegistration,
+		actor:         s.actor,
+		perOwner:      s.perOwnerNow,
 		ownerCount:    s.countOwners,
 	}
 }
@@ -92,12 +96,16 @@ func (c *Credentials) Authorization(ctx context.Context, owner string) (string, 
 // and every token and JWT issued that may still be in use, as a copy.
 func (c *Credentials) Secrets() []string { return c.secrets() }
 
-// PerOwner implements github.Credentials. The choice depends on the owner.
-func (c *Credentials) PerOwner() bool { return true }
+// PerOwner implements github.Credentials. The choice depends on the owner
+// whenever any app is registered, or the registrations could not be looked
+// at. When none is registered the choice is Fallback's, so a request to a
+// URL that names no owner is sent as it was before apps existed. The answer
+// holds for the cycle it is given in.
+func (c *Credentials) PerOwner() bool { return c.perOwner() }
 
 // BeginCycle starts a new cycle: the registrations are read again on the next
-// request, and issued values that have expired are no longer reported by
-// Secrets.
+// request, whether any exists is looked at again, and issued values that
+// have expired are no longer reported by Secrets.
 func (c *Credentials) BeginCycle() { c.beginCycle() }
 
 // Registration returns the registration of owner as read in this cycle,
@@ -106,6 +114,15 @@ func (c *Credentials) BeginCycle() { c.beginCycle() }
 func (c *Credentials) Registration(owner string) (Registration, bool, error) {
 	return c.registration(owner)
 }
+
+// Actor implements github.ActorNamer. The writes to the repositories of an
+// owner with a registered app are made as the app's bot account, whose login
+// is the app's slug followed by "[bot]". For any other owner Fallback is
+// asked when it can tell; otherwise the login is not known. A registration
+// that could not be read is the error.
+func (c *Credentials) Actor(owner string) (string, bool, error) { return c.actor(owner) }
+
+var _ github.ActorNamer = (*Credentials)(nil)
 
 type issuedSecret struct {
 	value string
@@ -159,6 +176,13 @@ type credState struct {
 	cycle  uint64
 	owners map[string]*ownerState
 	issued []issuedSecret
+
+	// Whether the store holds any registration, as looked at in anyCycle.
+	anyCycle uint64
+	anyReg   bool
+	// foundCycle is the cycle in which the look at an owner found a
+	// registration; it differs from the current cycle until one is found.
+	foundCycle uint64
 }
 
 func (s *credState) ownerState(name string) *ownerState {
@@ -172,7 +196,13 @@ func (s *credState) ownerState(name string) *ownerState {
 	return st
 }
 
+// begin starts a new cycle and looks at whether any registration exists.
 func (s *credState) begin() {
+	s.startCycle()
+	s.hasRegistrations()
+}
+
+func (s *credState) startCycle() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cycle++
@@ -204,6 +234,37 @@ func (s *credState) begin() {
 		st.look.Unlock()
 		delete(s.owners, name)
 	}
+}
+
+// hasRegistrations reports whether any app is registered, looked at once per
+// cycle. A store that cannot be looked at counts as having registrations, so
+// that the choice stays per owner and no request is widened.
+func (s *credState) hasRegistrations() bool {
+	s.mu.Lock()
+	if s.anyCycle == s.cycle {
+		v := s.anyReg
+		s.mu.Unlock()
+		return v
+	}
+	cyc := s.cycle
+	s.mu.Unlock()
+	has, err := s.store.Any()
+	if err != nil {
+		has = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cycle == cyc {
+		s.anyCycle, s.anyReg = cyc, has
+	}
+	return has
+}
+
+func (s *credState) perOwnerNow() bool {
+	if s.hasRegistrations() {
+		return true
+	}
+	return s.fallback != nil && s.fallback.PerOwner()
 }
 
 func (s *credState) countOwners() int {
@@ -271,6 +332,7 @@ func (s *credState) ensureLooked(st *ownerState, name string) {
 	if st.haveIdent && (st.identApp != reg.AppID || st.identType != reg.OwnerType || !st.identPub.Equal(&rk.PublicKey)) {
 		st.forget()
 	}
+	s.foundCycle = cyc
 	st.haveIdent, st.identApp, st.identType, st.identPub = true, reg.AppID, reg.OwnerType, &rk.PublicKey
 }
 
@@ -294,6 +356,20 @@ func (s *credState) lookupRegistration(owner string) (Registration, bool, error)
 		return Registration{}, false, st.lookErr
 	}
 	return st.reg, st.registered, nil
+}
+
+func (s *credState) actor(owner string) (string, bool, error) {
+	reg, ok, err := s.lookupRegistration(owner)
+	if err != nil {
+		return "", false, err
+	}
+	if ok {
+		return reg.Slug + "[bot]", true, nil
+	}
+	if an, isNamer := s.fallback.(github.ActorNamer); isNamer {
+		return an.Actor(owner)
+	}
+	return "", false, nil
 }
 
 func (s *credState) fallbackAuthorization(ctx context.Context, owner string) (string, error) {
@@ -334,7 +410,20 @@ func (s *credState) decide(st *ownerState, owner string) (outcome, string, error
 
 func (s *credState) authorization(ctx context.Context, owner string) (string, error) {
 	if owner == "" {
-		return "", nil
+		// No owner to choose for. With no app registered the request is the
+		// fallback's, as it was before apps existed. A registration found
+		// since the cycle began means the request may be one that was sent
+		// as an app, and a destination with no owner gets no credential.
+		if s.hasRegistrations() {
+			return "", nil
+		}
+		s.mu.Lock()
+		found := s.foundCycle == s.cycle
+		s.mu.Unlock()
+		if found {
+			return "", &github.CredentialError{Owner: owner, Reason: "no credential can be chosen for a destination whose owner is not known"}
+		}
+		return s.fallbackAuthorization(ctx, "")
 	}
 	if !github.ValidOwner(owner) {
 		return "", invalidOwnerError(owner)

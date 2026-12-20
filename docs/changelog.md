@@ -11,6 +11,7 @@ This page lists the main changes in each KestreLynx release. Follow a version li
 
 | Version | Release date | Main change |
 | --- | --- | --- |
+| [v0.14.5](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.5) | December 20, 2026 | Fixed issues that could leave runtime usage records incomplete for recreated or restarted containers and for Kubernetes Pods that started immediately after a short-lived Pod ended |
 | [v0.14.4](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.4) | December 20, 2026 | Fixed issues that could leave runtime usage records incomplete on hosts with many containers or after repeated Sensor restarts |
 | [v0.14.3](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.3) | December 19, 2026 | Fixed an issue that could leave a container's runtime usage record incomplete on hosts with AppArmor enabled |
 | [v0.14.2](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.2) | December 19, 2026 | Fixed an issue that could cause the Sensor to exit unexpectedly on hosts with a single CPU |

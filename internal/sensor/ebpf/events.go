@@ -48,7 +48,7 @@ func (k EventKind) String() string {
 //     identify the executed or mapped file; Path is empty, since these fire
 //     from tp_btf/fexit hooks that cannot call bpf_d_path. A consumer
 //     resolves the path from a correlated EventFileOpen sharing the same
-//     (MountNamespaceID, Dev, Ino).
+//     (MountNamespaceKey, RootDev, RootIno, Dev, Ino).
 //   - EventExecOpen, EventFileOpen: path resolution only, from
 //     fentry/security_file_open. EventExecOpen additionally carries the
 //     same process identifiers as EventExecSuccess, captured at open time
@@ -70,12 +70,19 @@ type Event struct {
 	Kind             EventKind
 	CgroupID         uint64
 	MountNamespaceID uint64
-	UserNamespaceID  uint64
-	TGID             uint64
-	StartBoottimeNs  uint64
-	CapEffective     uint64
-	Dev              uint64
-	Ino              uint64
+	// MountNamespaceSeq is the number the kernel counts mount namespaces
+	// with (kl_mnt_ns_seq in bpf/kestrelynx.c): never given twice while the
+	// system runs, unlike MountNamespaceID, the namespace's inode number,
+	// which the kernel hands to a new namespace once the old one is gone.
+	// Zero for EventCgroupMkdir and EventMmapOpen, and on a kernel that
+	// shows no such number.
+	MountNamespaceSeq uint64
+	UserNamespaceID   uint64
+	TGID              uint64
+	StartBoottimeNs   uint64
+	CapEffective      uint64
+	Dev               uint64
+	Ino               uint64
 	// RootDev/RootIno are the calling task's own fs->root identity at the
 	// moment a success event fired (kl_current_root_identity in
 	// bpf/kestrelynx.c) — set only for EventExecSuccess/EventMmapSuccess,
@@ -88,6 +95,19 @@ type Event struct {
 	Prot          uint32
 	PathTruncated bool
 	Path          string
+}
+
+// MountNamespaceKey names the event's mount namespace the way kl_dedup_path's
+// own key does (kl_mnt_ns_key in bpf/kestrelynx.c): by its sequence number,
+// or by its inode number when the kernel shows no sequence number. Paths are
+// recorded and looked up under this value, so that a path one mount
+// namespace reported is never handed to a later one that got its inode
+// number.
+func (e Event) MountNamespaceKey() uint64 {
+	if e.MountNamespaceSeq != 0 {
+		return e.MountNamespaceSeq
+	}
+	return e.MountNamespaceID
 }
 
 // ErrShortRecord is returned by DecodeEvent when a record is smaller than a
@@ -136,21 +156,22 @@ func DecodeEvent(raw []byte) (Event, error) {
 	}
 
 	return Event{
-		Kind:             EventKind(rec.Kind),
-		CgroupID:         rec.CgroupId,
-		MountNamespaceID: rec.MntNsId,
-		UserNamespaceID:  rec.UserNsId,
-		TGID:             rec.Tgid,
-		StartBoottimeNs:  rec.StartBoottimeNs,
-		CapEffective:     rec.CapEffective,
-		Dev:              rec.Dev,
-		Ino:              rec.Ino,
-		RootDev:          rec.RootDev,
-		RootIno:          rec.RootIno,
-		KtimeNs:          rec.KtimeNs,
-		EUID:             rec.Euid,
-		Prot:             rec.Prot,
-		PathTruncated:    rec.PathTruncated != 0,
-		Path:             string(rec.Path[:n]),
+		Kind:              EventKind(rec.Kind),
+		CgroupID:          rec.CgroupId,
+		MountNamespaceID:  rec.MntNsId,
+		MountNamespaceSeq: rec.MntNsSeq,
+		UserNamespaceID:   rec.UserNsId,
+		TGID:              rec.Tgid,
+		StartBoottimeNs:   rec.StartBoottimeNs,
+		CapEffective:      rec.CapEffective,
+		Dev:               rec.Dev,
+		Ino:               rec.Ino,
+		RootDev:           rec.RootDev,
+		RootIno:           rec.RootIno,
+		KtimeNs:           rec.KtimeNs,
+		EUID:              rec.Euid,
+		Prot:              rec.Prot,
+		PathTruncated:     rec.PathTruncated != 0,
+		Path:              string(rec.Path[:n]),
 	}, nil
 }

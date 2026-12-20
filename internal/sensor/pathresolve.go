@@ -85,7 +85,7 @@ type pathResolveResult struct {
 // first-received time (see pathResolveRequest's own doc comment), never
 // s.now() at this exact call.
 func (s *Session) resolvePathAndDispatch(g *generationState, ev ebpf.Event, kind evidence.EvidenceKind, isExec bool, receivedAt time.Time) {
-	if path, ok := s.pathIdx.lookup(uint32(ev.MountNamespaceID), formatKernelDev(ev.RootDev), ev.RootIno, ev.Dev, ev.Ino); ok {
+	if path, ok := s.pathIdx.lookup(ev.MountNamespaceKey(), formatKernelDev(ev.RootDev), ev.RootIno, ev.Dev, ev.Ino); ok {
 		s.dispatchUsageEvent(g, path, ev, kind, isExec)
 		return
 	}

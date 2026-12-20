@@ -122,6 +122,17 @@ func TestLoadAttachAndReceiveEvent(t *testing.T) {
 		t.Error("EventExecSuccess.Dev and Ino are both 0, want the executed file's identity")
 	}
 
+	// The path of the open is found by the success event's mount namespace
+	// key, so both must name the namespace the same way, and by the number
+	// the kernel never gives twice.
+	if execSuccess.MountNamespaceSeq == 0 {
+		t.Error("EventExecSuccess.MountNamespaceSeq = 0, want the mount namespace's sequence number")
+	}
+	if execOpen.MountNamespaceKey() != execSuccess.MountNamespaceKey() {
+		t.Errorf("MountNamespaceKey() = %d for the open and %d for the exec, want the same",
+			execOpen.MountNamespaceKey(), execSuccess.MountNamespaceKey())
+	}
+
 	if strings.IndexByte(execOpen.Path, 0) >= 0 {
 		t.Errorf("EventExecOpen.Path = %q contains an embedded NUL byte", execOpen.Path)
 	}
@@ -147,7 +158,7 @@ func TestDeletePathSeen_RemovesRealKernelEntry(t *testing.T) {
 	}
 	defer h.Close()
 
-	key := kestrelynxebpfKlPathKey{MntNsId: 1, RootDev: 2, RootIno: 3, Dev: 4, Ino: 5}
+	key := kestrelynxebpfKlPathKey{MntNsKey: 1, RootDev: 2, RootIno: 3, Dev: 4, Ino: 5}
 	if err := h.objs.KlDedupPath.Update(key, uint64(1), ebpf.UpdateAny); err != nil {
 		t.Fatalf("seed kl_dedup_path entry: %v", err)
 	}

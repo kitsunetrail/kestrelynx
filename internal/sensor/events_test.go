@@ -188,7 +188,7 @@ func TestPathIndexEviction_CallsOnEvictWithRawKernelValues(t *testing.T) {
 	if len(evicted) != 1 {
 		t.Fatalf("len(evicted) = %d, want 1", len(evicted))
 	}
-	want := evictedPathKey{mntNsID: 1, rawRootDev: testRootDevRaw, rootIno: testRootIno, dev: 100, ino: 100}
+	want := evictedPathKey{mntNs: 1, rawRootDev: testRootDevRaw, rootIno: testRootIno, dev: 100, ino: 100}
 	if evicted[0] != want {
 		t.Errorf("evicted[0] = %+v, want %+v", evicted[0], want)
 	}
@@ -219,7 +219,7 @@ func TestPathIndexEvictionHypothesis_KernelDedupSurvivesUserspaceEviction(t *tes
 
 		kernelSuppressed := map[evictedPathKey]bool{}
 		openFile := func(dev, ino uint64) {
-			k := evictedPathKey{mntNsID: 1, rawRootDev: testRootDevRaw, rootIno: testRootIno, dev: dev, ino: ino}
+			k := evictedPathKey{mntNs: 1, rawRootDev: testRootDevRaw, rootIno: testRootIno, dev: dev, ino: ino}
 			if kernelSuppressed[k] {
 				return // the kernel's own suppression window is still open
 			}
@@ -299,8 +299,10 @@ func TestReconcileGenerations_ContainerRemovalPrunesRouteTablesNotRestart(t *tes
 
 	removedGen := newGenerationState(evidence.ContainerRef{Runtime: "docker", ID: cidRemoved}, InitProcess{PID: 1, Starttime: 1}, s.now(), evidence.CoverageSinceStart)
 	removedGen.mntNsID = 1
+	removedGen.mntNsKey = 1
 	restartedGen := newGenerationState(evidence.ContainerRef{Runtime: "docker", ID: cidRestarted}, InitProcess{PID: 2, Starttime: 2}, s.now(), evidence.CoverageSinceStart)
 	restartedGen.mntNsID = 2
+	restartedGen.mntNsKey = 2
 	s.generations[removedGen.key()] = removedGen
 	s.generations[restartedGen.key()] = restartedGen
 
@@ -1244,7 +1246,7 @@ func TestApplyForcedGapEviction_ConfirmedMountViewMatchOnly(t *testing.T) {
 	s.generations[matching.key()] = matching
 	s.generations[other.key()] = other
 
-	s.applyForcedGapEviction(42, 1, time.Time{})
+	s.applyForcedGapEviction(42, 42, 1, time.Time{})
 
 	if matching.eventsCoverage != evidence.CoveragePartial {
 		t.Errorf("matching.eventsCoverage = %q, want partial -- its own confirmed mount namespace matches", matching.eventsCoverage)
@@ -1273,7 +1275,7 @@ func TestApplyForcedGapEviction_ZeroMountNamespaceProtectsConfirmedGenerationsTo
 	s.generations[confirmed.key()] = confirmed
 	s.generations[unconfirmed.key()] = unconfirmed
 
-	s.applyForcedGapEviction(0, 1, time.Time{})
+	s.applyForcedGapEviction(0, 0, 1, time.Time{})
 
 	if confirmed.eventsCoverage != evidence.CoveragePartial || !confirmed.incomplete {
 		t.Errorf("confirmed = {coverage=%q incomplete=%v}, want {partial, true} -- an already-confirmed mount view is not enough to rule out an aggregate loss with no mount namespace of its own to compare against", confirmed.eventsCoverage, confirmed.incomplete)

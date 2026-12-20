@@ -14,6 +14,7 @@ func TestDecodeEventRoundTrip(t *testing.T) {
 	want := kestrelynxebpfKlEvent{
 		CgroupId:        1,
 		MntNsId:         2,
+		MntNsSeq:        11,
 		UserNsId:        3,
 		Tgid:            4,
 		StartBoottimeNs: 5,
@@ -48,6 +49,10 @@ func TestDecodeEventRoundTrip(t *testing.T) {
 		t.Errorf("CgroupID = %d, want %d", got.CgroupID, want.CgroupId)
 	case got.MountNamespaceID != want.MntNsId:
 		t.Errorf("MountNamespaceID = %d, want %d", got.MountNamespaceID, want.MntNsId)
+	case got.MountNamespaceSeq != want.MntNsSeq:
+		t.Errorf("MountNamespaceSeq = %d, want %d", got.MountNamespaceSeq, want.MntNsSeq)
+	case got.MountNamespaceKey() != want.MntNsSeq:
+		t.Errorf("MountNamespaceKey() = %d, want the sequence number %d", got.MountNamespaceKey(), want.MntNsSeq)
 	case got.UserNamespaceID != want.UserNsId:
 		t.Errorf("UserNamespaceID = %d, want %d", got.UserNamespaceID, want.UserNsId)
 	case got.TGID != want.Tgid:

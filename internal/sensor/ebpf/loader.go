@@ -144,7 +144,8 @@ func (h *Handle) LostEventsByCgroup() (map[uint64]uint64, error) {
 // correlation table are free to disagree about whether a path is still
 // "known" for up to that window's own duration.
 //
-// rootDev, rootIno, dev, ino are all in the kernel's own encoding — the same
+// mntNsKey is the Event's own MountNamespaceKey. rootDev, rootIno, dev, ino
+// are all in the kernel's own encoding — the same
 // raw values an ebpf.Event's own RootDev/RootIno/Dev/Ino fields carry,
 // never formatted or reinterpreted. A missing key (ebpf.ErrKeyNotExist) is
 // not treated as an error: kl_dedup_path is itself a BPF_MAP_TYPE_LRU_HASH
@@ -152,8 +153,8 @@ func (h *Handle) LostEventsByCgroup() (map[uint64]uint64, error) {
 // own memory pressure, which leaves this call with nothing left to do but
 // already satisfies its whole purpose (no stale suppression left behind for
 // this tuple).
-func (h *Handle) DeletePathSeen(mntNsID uint32, rootDev, rootIno, dev, ino uint64) error {
-	key := kestrelynxebpfKlPathKey{MntNsId: mntNsID, RootDev: rootDev, RootIno: rootIno, Dev: dev, Ino: ino}
+func (h *Handle) DeletePathSeen(mntNsKey, rootDev, rootIno, dev, ino uint64) error {
+	key := kestrelynxebpfKlPathKey{MntNsKey: mntNsKey, RootDev: rootDev, RootIno: rootIno, Dev: dev, Ino: ino}
 	return ignoreKeyNotExist(h.objs.KlDedupPath.Delete(key))
 }
 

@@ -5,13 +5,13 @@ import (
 	"time"
 )
 
-func recordN(idx *pathIndex, mntNs uint32, from, to uint64) {
+func recordN(idx *pathIndex, mntNs uint64, from, to uint64) {
 	for i := from; i < to; i++ {
 		idx.record(mntNs, testRoot, testRootDevRaw, testRootIno, i, 1, "/f")
 	}
 }
 
-func hasEntry(idx *pathIndex, mntNs uint32, i uint64) bool {
+func hasEntry(idx *pathIndex, mntNs uint64, i uint64) bool {
 	_, ok := idx.lookup(mntNs, testRoot, testRootIno, i, 1)
 	return ok
 }
@@ -68,7 +68,7 @@ func TestPathIndexFairness_OnEvictReceivesEvictedKeys(t *testing.T) {
 		t.Fatalf("len(evicted) = %d, want 3: %+v", len(evicted), evicted)
 	}
 	for i, k := range evicted {
-		want := evictedPathKey{mntNsID: 1, rawRootDev: testRootDevRaw, rootIno: testRootIno, dev: uint64(i), ino: 1}
+		want := evictedPathKey{mntNs: 1, rawRootDev: testRootDevRaw, rootIno: testRootIno, dev: uint64(i), ino: 1}
 		if k != want {
 			t.Errorf("evicted[%d] = %+v, want %+v", i, k, want)
 		}
@@ -131,7 +131,7 @@ func TestPathIndexPruneMountNamespace_NoOnEvictAndStaysConsistent(t *testing.T) 
 
 func TestPathIndexFairness_BurstIntoFullTableIsFast(t *testing.T) {
 	var idx pathIndex
-	for ns := uint32(1); ns <= 100; ns++ {
+	for ns := uint64(1); ns <= 100; ns++ {
 		recordN(&idx, ns, 0, 600)
 	}
 	recordN(&idx, 1000, 0, 5000) // table now full
@@ -160,11 +160,11 @@ func TestPathIndexStale_UnusedNamespaceEvictedBeforeLargest(t *testing.T) {
 	idx.onEvict = func(k evictedPathKey) { evicted = append(evicted, k) }
 
 	recordN(&idx, 1, 4, 5) // 7 entries: the stale ns 2 entry goes, not ns 1's
-	if len(evicted) != 1 || evicted[0].mntNsID != 2 || evicted[0].dev != 0 {
+	if len(evicted) != 1 || evicted[0].mntNs != 2 || evicted[0].dev != 0 {
 		t.Fatalf("evicted = %+v, want ns 2 dev 0", evicted)
 	}
 	recordN(&idx, 1, 5, 6)
-	if len(evicted) != 2 || evicted[1].mntNsID != 2 || evicted[1].dev != 1 {
+	if len(evicted) != 2 || evicted[1].mntNs != 2 || evicted[1].dev != 1 {
 		t.Fatalf("evicted = %+v, want ns 2 dev 1 second", evicted)
 	}
 	if idx.byNs[2] != nil {

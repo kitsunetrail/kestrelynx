@@ -206,8 +206,8 @@ type generationState struct {
 	// is ever allowed to attribute anything from (an event whose own mount
 	// namespace does not match, or that arrives before this is even known,
 	// is never used — see that method's own doc comment), and, separately,
-	// it is what events.go's pathIndex.pruneMountNamespace is keyed on once
-	// this generation ends. It is never updated once set — a mount-
+	// it is how this generation recognizes the first event of its own mount
+	// namespace (see mntNsKey below). It is never updated once set — a mount-
 	// namespace change this Sensor cannot detect from this field alone (see
 	// idxBasis's own doc comment on chroot/unshare) is not a correctness
 	// concern for either use: matchesMountView only ever needs to confirm
@@ -215,6 +215,19 @@ type generationState struct {
 	// later, undetected change would just make every subsequent event fail
 	// that same check instead of succeeding wrongly.
 	mntNsID uint32
+	// mntNsKey is what events.go's pathIndex names this generation's own
+	// mount namespace by (an event's MountNamespaceKey), taken from the
+	// first event that agreed with the confirmed mount view
+	// (dispatchUsageEvent) — 0 until then. Once it is known, an event that
+	// passes the mount view under another key is refused: the inode number
+	// went to a later namespace. It is also what
+	// pathIndex.pruneMountNamespace is given once this generation ends.
+	// mntNsID cannot serve for that: by the time this container is found
+	// gone, the next one may already hold the same inode number. /proc
+	// shows no sequence number, so a generation none of whose events ever
+	// passed the mount view has no key, and what its namespace recorded is
+	// left to the table's own cap.
+	mntNsKey uint64
 	// rootDev/rootIno are this generation's own confirmed root filesystem
 	// identity — init's own root (dev, inode), recorded the first time any
 	// sample resolves a mountBasis for it (applySampleResult, from
@@ -572,6 +585,22 @@ func (g *generationState) matchesMountView(eventMntNsID uint32, eventRootDev str
 	}
 	return g.rootDev != "" && eventRootDev != "" && g.rootIno != 0 && eventRootIno != 0 &&
 		g.rootDev == eventRootDev && g.rootIno == eventRootIno
+}
+
+// couldBeMountNamespaceOf reports whether an event its cgroup could not
+// route may still come from this generation's own mount namespace, going by
+// the two numbers the event carries for its namespace: the inode number must
+// be the confirmed one, and once the generation knows the key of its
+// namespace (mntNsKey), the key must be that one too. The inode number alone
+// tells too little: a container that just ended leaves its number to the
+// next namespace made, and what the ended one left unrouted is not to be
+// held against the container that got the number. Before the key is known
+// the inode number is all there is to go by.
+func (g *generationState) couldBeMountNamespaceOf(mntNsID uint32, mntNsKey uint64) bool {
+	if g.mntNsID == 0 || mntNsID == 0 || g.mntNsID != mntNsID {
+		return false
+	}
+	return g.mntNsKey == 0 || g.mntNsKey == mntNsKey
 }
 
 // maxPendingEventsPerGeneration bounds how many resolved-but-not-yet-

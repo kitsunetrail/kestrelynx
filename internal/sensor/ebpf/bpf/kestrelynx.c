@@ -36,7 +36,9 @@
 //     cross processes and cgroups, and on why root identity is part of it,
 //     not just mount namespace), so an exec-open and a file-open for the
 //     same file, opened from the same root, share one suppression window
-//     rather than two.
+//     rather than two. The mount namespace is named here by the number the
+//     kernel never gives twice (see kl_mnt_ns_seq), so a container started
+//     where another one just ended is not taken for the one before it.
 //   - kl_dedup_attempt, keyed (cgroup, dev, inode), for the mmap-attempt
 //     event, which is neither usage evidence nor a path record — kept
 //     separate so a hot mmap-attempt loop cannot consume the same budget as
@@ -114,6 +116,11 @@ char LICENSE[] SEC("license") = "Dual BSD/GPL";
 struct kl_event {
 	__u64 cgroup_id;
 	__u64 mnt_ns_id;
+	// mnt_ns_seq is the number the kernel counts mount namespaces with (see
+	// kl_mnt_ns_seq), zero when this kernel shows none. mnt_ns_id above is
+	// the namespace's inode number, which is what /proc shows and what the
+	// kernel hands to the next namespace once this one is gone.
+	__u64 mnt_ns_seq;
 	__u64 user_ns_id;
 	__u64 tgid;
 	__u64 start_boottime_ns;
@@ -178,8 +185,17 @@ struct kl_usage_key {
 // still see different roots via chroot(2), and each would get a different
 // path string for the exact same (dev, ino) — see kl_file_open's own doc
 // comment for the concrete misattribution this closes.
+//
+// mnt_ns_key names the mount namespace by its sequence number, or by its
+// inode number on a kernel that shows no sequence number (kl_mnt_ns_key). The
+// inode number alone does not name one namespace: the kernel gives the lowest
+// free number to each new namespace, so a container started right after
+// another one ended often gets the number, and with it the root device and
+// even the root inode, of the one before. Keyed by the inode number, the
+// files of the new container that the old one had opened within the window
+// would be held back as already sent, while nothing that was sent says so.
 struct kl_path_key {
-	__u32 mnt_ns_id;
+	__u64 mnt_ns_key;
 	__u64 root_dev;
 	__u64 root_ino;
 	__u64 dev;
@@ -453,16 +469,63 @@ static __always_inline int kl_file_identity(struct file *file, __u64 *dev, __u64
 	return 0;
 }
 
-// kl_current_mnt_ns_id and kl_current_user_ns_id read the calling task's
-// mount and user namespace inode numbers via bpf_probe_read_kernel (through
-// BPF_CORE_READ) rather than direct pointer chasing, so they stay safe
-// regardless of whether the intermediate fields are RCU-protected on a given
-// kernel; portability here matters more than the extra instructions.
-static __always_inline __u32 kl_current_mnt_ns_id(struct task_struct *task)
+// kl_current_mnt_ns, kl_mnt_ns_id and kl_current_user_ns_id read the calling
+// task's mount and user namespaces, and their inode numbers, via
+// bpf_probe_read_kernel (through BPF_CORE_READ) rather than direct pointer
+// chasing, so they stay safe regardless of whether the intermediate fields
+// are RCU-protected on a given kernel; portability here matters more than
+// the extra instructions.
+static __always_inline struct mnt_namespace *kl_current_mnt_ns(struct task_struct *task)
 {
-	struct mnt_namespace *mnt_ns = BPF_CORE_READ(task, nsproxy, mnt_ns);
+	return BPF_CORE_READ(task, nsproxy, mnt_ns);
+}
 
+static __always_inline __u32 kl_mnt_ns_id(struct mnt_namespace *mnt_ns)
+{
 	return mnt_ns ? BPF_CORE_READ(mnt_ns, ns.inum) : 0;
+}
+
+// The two places a kernel keeps the number it counts mount namespaces with:
+// in the part every kind of namespace shares (ns.ns_id), or, on kernels
+// before that part held one, in the mount namespace itself (seq). Declared
+// here, with only the member that is read, so that either is found by name
+// in the running kernel whatever kernel this file was compiled against.
+struct ns_common___kl_ns_id {
+	__u64 ns_id;
+} __attribute__((preserve_access_index));
+
+struct mnt_namespace___kl_ns_id {
+	struct ns_common___kl_ns_id ns;
+} __attribute__((preserve_access_index));
+
+struct mnt_namespace___kl_seq {
+	__u64 seq;
+} __attribute__((preserve_access_index));
+
+// kl_mnt_ns_seq returns the sequence number of a mount namespace: every mount
+// namespace a task can be in gets the next value of one counter when it is
+// created, and no two get the same one for as long as the system runs.
+// Returns 0 when the running kernel keeps the number in neither place.
+static __always_inline __u64 kl_mnt_ns_seq(struct mnt_namespace *mnt_ns)
+{
+	struct mnt_namespace___kl_ns_id *with_ns_id = (void *)mnt_ns;
+	struct mnt_namespace___kl_seq *with_seq = (void *)mnt_ns;
+
+	if (!mnt_ns)
+		return 0;
+	if (bpf_core_field_exists(with_ns_id->ns.ns_id))
+		return BPF_CORE_READ(with_ns_id, ns.ns_id);
+	if (bpf_core_field_exists(with_seq->seq))
+		return BPF_CORE_READ(with_seq, seq);
+	return 0;
+}
+
+// kl_mnt_ns_key is what kl_path_key names a mount namespace by: its sequence
+// number, or its inode number when there is none. Userspace builds the same
+// value from an event's mnt_ns_seq and mnt_ns_id (Event.MountNamespaceKey).
+static __always_inline __u64 kl_mnt_ns_key(__u32 mnt_ns_id, __u64 mnt_ns_seq)
+{
+	return mnt_ns_seq ? mnt_ns_seq : (__u64)mnt_ns_id;
 }
 
 static __always_inline __u32 kl_current_user_ns_id(const struct cred *cred)
@@ -477,7 +540,7 @@ static __always_inline __u32 kl_current_user_ns_id(const struct cred *cred)
 // and *ino. This is narrower than the task's mount namespace: chroot(2)
 // replaces fs->root without touching the mount namespace at all, so a task
 // chrooted within init's own mount namespace still passes
-// kl_current_mnt_ns_id's own check while actually seeing a different root.
+// kl_mnt_ns_id's own check while actually seeing a different root.
 // Returns 0 on success, -1 if fs or its root dentry/inode could not be read
 // at all (never expected for a live task, but not assumed).
 static __always_inline int kl_current_root_identity(struct task_struct *task, __u64 *dev, __u64 *ino)
@@ -599,7 +662,8 @@ int BPF_PROG(kl_exec_success, struct task_struct *task, pid_t old_pid, struct li
 	if (kl_file_identity(file, &dev, &ino))
 		return 0;
 
-	__u32 mnt_ns_id = kl_current_mnt_ns_id(task);
+	struct mnt_namespace *mnt_ns = kl_current_mnt_ns(task);
+	__u32 mnt_ns_id = kl_mnt_ns_id(mnt_ns);
 	const struct cred *cred = BPF_CORE_READ(task, cred);
 	__u32 euid = BPF_CORE_READ(cred, euid.val);
 	__u64 cap_effective = BPF_CORE_READ(cred, cap_effective.val);
@@ -634,6 +698,7 @@ int BPF_PROG(kl_exec_success, struct task_struct *task, pid_t old_pid, struct li
 	ev->tgid = kl_current_tgid();
 	ev->start_boottime_ns = kl_task_start_boottime(task);
 	ev->mnt_ns_id = mnt_ns_id;
+	ev->mnt_ns_seq = kl_mnt_ns_seq(mnt_ns);
 	ev->euid = euid;
 	ev->cap_effective = cap_effective;
 	ev->user_ns_id = user_ns_id;
@@ -684,11 +749,13 @@ int BPF_PROG(kl_file_open, struct file *file)
 	unsigned int f_flags = BPF_CORE_READ(file, f_flags);
 	__u8 kind = (f_flags & KL_FMODE_EXEC) ? KL_EVENT_EXEC_OPEN : KL_EVENT_FILE_OPEN;
 	struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
-	__u32 mnt_ns_id = kl_current_mnt_ns_id(task);
+	struct mnt_namespace *mnt_ns = kl_current_mnt_ns(task);
+	__u32 mnt_ns_id = kl_mnt_ns_id(mnt_ns);
 
 	if (kl_is_host_mnt_ns(mnt_ns_id))
 		return 0;
 
+	__u64 mnt_ns_seq = kl_mnt_ns_seq(mnt_ns);
 	__u64 root_dev = 0, root_ino = 0;
 
 	kl_current_root_identity(task, &root_dev, &root_ino);
@@ -700,7 +767,7 @@ int BPF_PROG(kl_file_open, struct file *file)
 	// and a file's own rename (dev/inode unchanged) is not itself a reason
 	// to lift it.
 	struct kl_path_key key = {
-		.mnt_ns_id = mnt_ns_id,
+		.mnt_ns_key = kl_mnt_ns_key(mnt_ns_id, mnt_ns_seq),
 		.root_dev = root_dev,
 		.root_ino = root_ino,
 		.dev = dev,
@@ -748,6 +815,7 @@ int BPF_PROG(kl_file_open, struct file *file)
 	ev->root_ino = root_ino;
 	ev->ktime_ns = now;
 	ev->mnt_ns_id = mnt_ns_id;
+	ev->mnt_ns_seq = mnt_ns_seq;
 
 	if (kind == KL_EVENT_EXEC_OPEN) {
 		ev->tgid = kl_current_tgid();
@@ -768,7 +836,10 @@ int BPF_PROG(kl_file_open, struct file *file)
 	// success counts the trailing NUL it writes into the buffer, so
 	// path_len (a count of path characters, with no trailing NUL implied)
 	// must be one less.
-	long path_len = bpf_d_path(&file->f_path, (char *)ev->path, sizeof(ev->path));
+	//
+	// The cast only drops a qualifier: kernels that declare f_path const
+	// would otherwise not compile against a bpf_d_path declared without it.
+	long path_len = bpf_d_path((struct path *)&file->f_path, (char *)ev->path, sizeof(ev->path));
 
 	if (path_len <= 0) {
 		ev->path_truncated = 1;
@@ -810,7 +881,8 @@ int BPF_PROG(kl_mmap_success, struct file *file, unsigned long addr, unsigned lo
 		return 0;
 
 	struct task_struct *task = (struct task_struct *)bpf_get_current_task_btf();
-	__u32 mnt_ns_id = kl_current_mnt_ns_id(task);
+	struct mnt_namespace *mnt_ns = kl_current_mnt_ns(task);
+	__u32 mnt_ns_id = kl_mnt_ns_id(mnt_ns);
 	const struct cred *cred = BPF_CORE_READ(task, cred);
 	__u32 euid = BPF_CORE_READ(cred, euid.val);
 	__u64 cap_effective = BPF_CORE_READ(cred, cap_effective.val);
@@ -846,6 +918,7 @@ int BPF_PROG(kl_mmap_success, struct file *file, unsigned long addr, unsigned lo
 	ev->tgid = kl_current_tgid();
 	ev->start_boottime_ns = kl_task_start_boottime(task);
 	ev->mnt_ns_id = mnt_ns_id;
+	ev->mnt_ns_seq = kl_mnt_ns_seq(mnt_ns);
 	ev->euid = euid;
 	ev->cap_effective = cap_effective;
 	ev->user_ns_id = user_ns_id;

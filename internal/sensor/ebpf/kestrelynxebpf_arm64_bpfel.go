@@ -24,6 +24,7 @@ type kestrelynxebpfKlEvent struct {
 	_               structs.HostLayout
 	CgroupId        uint64
 	MntNsId         uint64
+	MntNsSeq        uint64
 	UserNsId        uint64
 	Tgid            uint64
 	StartBoottimeNs uint64
@@ -43,13 +44,12 @@ type kestrelynxebpfKlEvent struct {
 }
 
 type kestrelynxebpfKlPathKey struct {
-	_       structs.HostLayout
-	MntNsId uint32
-	_       [4]byte
-	RootDev uint64
-	RootIno uint64
-	Dev     uint64
-	Ino     uint64
+	_        structs.HostLayout
+	MntNsKey uint64
+	RootDev  uint64
+	RootIno  uint64
+	Dev      uint64
+	Ino      uint64
 }
 
 type kestrelynxebpfKlUsageKey struct {

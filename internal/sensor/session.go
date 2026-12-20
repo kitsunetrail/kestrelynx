@@ -863,7 +863,7 @@ func (s *Session) deletePathSeenKey(k evictedPathKey) {
 	if s.ebpfHandle == nil {
 		return
 	}
-	if err := s.ebpfHandle.DeletePathSeen(k.mntNsID, k.rawRootDev, k.rootIno, k.dev, k.ino); err != nil {
+	if err := s.ebpfHandle.DeletePathSeen(k.mntNs, k.rawRootDev, k.rootIno, k.dev, k.ino); err != nil {
 		s.pathIndexKernelDeleteFailures++
 	}
 }
@@ -1471,9 +1471,7 @@ func (s *Session) applySampleResult(g *generationState, res sampleResult) {
 	if g.mntNsID == 0 && res.basis.ok {
 		// Recorded once, the first time any sample resolves this
 		// generation's own mount namespace — see generationState.mntNsID's
-		// own doc comment for what this gates (matchesMountView) and what
-		// it is used for afterward (pruning s.pathIdx once this generation
-		// ends).
+		// own doc comment for what this gates (matchesMountView).
 		if id, ok := parseMntNSInode(res.basis.mntNS); ok {
 			g.mntNsID = id
 		}
@@ -2451,8 +2449,8 @@ func (s *Session) reconcileGenerations(groups map[string]containerGroup, now tim
 			// produce another event.
 			s.cgroupRoute.pruneContainer(containerID)
 			delete(s.membersUnknown, containerID)
-			if g.mntNsID != 0 {
-				s.pathIdx.pruneMountNamespace(g.mntNsID)
+			if g.mntNsKey != 0 {
+				s.pathIdx.pruneMountNamespace(g.mntNsKey)
 			}
 		}
 	}
@@ -2646,7 +2644,7 @@ func (s *Session) pendingRouteEventGating() map[string]bool {
 			if g.ended {
 				continue
 			}
-			if g.mntNsID == 0 || (mnt != 0 && g.mntNsID == mnt) {
+			if g.mntNsID == 0 || g.couldBeMountNamespaceOf(mnt, item.ev.MountNamespaceKey()) {
 				mark(g.container.ID)
 			}
 		}

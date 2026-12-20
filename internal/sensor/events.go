@@ -33,8 +33,16 @@ import (
 // own, unchrooted) root, crediting that event's own package attribution to
 // a path string that never actually named that file from that root's own
 // point of view.
+//
+// mntNs is the event's own MountNamespaceKey, not the inode number /proc
+// shows for the namespace: the kernel gives that number to a new namespace
+// once the old one is gone, and a container started where another one just
+// ended often gets it, together with the same root device and even the same
+// root inode. Keyed by the inode number, what the container before recorded
+// would be handed to the new one, and clearing the old one's entries would
+// take the new one's with them.
 type pathKey struct {
-	mntNsID uint32
+	mntNs   uint64
 	rootDev string
 	rootIno uint64
 	dev     uint64
@@ -91,7 +99,9 @@ const pathIndexStaleAfter = 10 * time.Minute
 // once: late events of the ended generation may still need its paths, and
 // resolving them would otherwise fall to the maps fallback with the old
 // processes already gone. Its entries are reclaimed by the stale-first rule
-// once they have gone unused for pathIndexStaleAfter.
+// once they have gone unused for pathIndexStaleAfter. So are those of a
+// mount namespace no generation ever claimed (see
+// generationState.mntNsKey).
 //
 // Within a namespace the order is a true LRU, not a plain FIFO the way
 // cgroupRoute's own maxCgroupRouteEntries cap is (see that field's own doc
@@ -121,7 +131,7 @@ const pathIndexStaleAfter = 10 * time.Minute
 // test that never exercises eviction.
 type pathIndex struct {
 	byKey map[pathKey]*list.Element // Element.Value is always *pathIndexEntry
-	byNs  map[uint32]*pathIndexNs   // only namespaces holding at least one entry
+	byNs  map[uint64]*pathIndexNs   // by pathKey.mntNs; only namespaces holding at least one entry
 	// tick is a counter bumped on every insert and promotion; each entry
 	// records the value at its own last use, so the least-recently-used
 	// entries of two namespaces can be compared without a clock.
@@ -150,7 +160,7 @@ type pathIndexNs struct {
 // deleting the matching bpf/kestrelynx.c kl_dedup_path entry needs the exact
 // kernel-internal dev_t encoding that map's own key was built from instead
 // (kestrelynxebpfKlPathKey.RootDev) — kept here, alongside the key's own
-// already-raw mntNsID/rootIno/dev/ino, rather than reconstructed from the
+// already-raw mntNs/rootIno/dev/ino, rather than reconstructed from the
 // formatted string.
 type pathIndexEntry struct {
 	key        pathKey
@@ -167,7 +177,7 @@ type pathIndexEntry struct {
 // kl_dedup_path entry without needing to know anything about pathIndex's own
 // internal layout.
 type evictedPathKey struct {
-	mntNsID    uint32
+	mntNs      uint64
 	rawRootDev uint64
 	rootIno    uint64
 	dev        uint64
@@ -202,18 +212,19 @@ func (p *pathIndex) touch(el *list.Element) {
 
 // record stores path for the given (mount namespace, root identity, dev,
 // inode) tuple, promoting it to most-recently-used whether this is a fresh
-// insert or an update of an already-recorded key. rawRootDev is the same
+// insert or an update of an already-recorded key. mntNs is the reporting
+// event's own MountNamespaceKey (see pathKey). rawRootDev is the same
 // tuple's root device in the kernel's own encoding (an eBPF event's own
 // RootDev field, unformatted) — see pathIndexEntry's own doc comment for why
 // this table keeps it at all.
-func (p *pathIndex) record(mntNsID uint32, rootDev string, rawRootDev, rootIno, dev, ino uint64, path string) {
+func (p *pathIndex) record(mntNs uint64, rootDev string, rawRootDev, rootIno, dev, ino uint64, path string) {
 	if path == "" {
 		return
 	}
-	key := pathKey{mntNsID: mntNsID, rootDev: rootDev, rootIno: rootIno, dev: dev, ino: ino}
+	key := pathKey{mntNs: mntNs, rootDev: rootDev, rootIno: rootIno, dev: dev, ino: ino}
 	if p.byKey == nil {
 		p.byKey = map[pathKey]*list.Element{}
-		p.byNs = map[uint32]*pathIndexNs{}
+		p.byNs = map[uint64]*pathIndexNs{}
 	}
 	if el, exists := p.byKey[key]; exists {
 		entry := el.Value.(*pathIndexEntry)
@@ -222,10 +233,10 @@ func (p *pathIndex) record(mntNsID uint32, rootDev string, rawRootDev, rootIno, 
 		p.touch(el)
 		return
 	}
-	ns := p.byNs[mntNsID]
+	ns := p.byNs[mntNs]
 	if ns == nil {
 		ns = &pathIndexNs{order: list.New()}
-		p.byNs[mntNsID] = ns
+		p.byNs[mntNs] = ns
 	}
 	p.tick++
 	el := ns.order.PushFront(&pathIndexEntry{key: key, path: path, rawRootDev: rawRootDev, ns: ns, used: p.tick, usedAt: p.clock()})
@@ -245,7 +256,7 @@ func (p *pathIndex) record(mntNsID uint32, rootDev string, rawRootDev, rootIno, 
 // largest namespace's least-recently-used entry is.
 func (p *pathIndex) evictLeastRecentlyUsed() {
 	var (
-		victimID, oldestID uint32
+		victimID, oldestID uint64
 		victim, oldest     *pathIndexNs
 	)
 	for id, ns := range p.byNs {
@@ -277,7 +288,7 @@ func (p *pathIndex) evictLeastRecentlyUsed() {
 	}
 	if p.onEvict != nil {
 		p.onEvict(evictedPathKey{
-			mntNsID:    entry.key.mntNsID,
+			mntNs:      entry.key.mntNs,
 			rawRootDev: entry.rawRootDev,
 			rootIno:    entry.key.rootIno,
 			dev:        entry.key.dev,
@@ -286,12 +297,12 @@ func (p *pathIndex) evictLeastRecentlyUsed() {
 	}
 }
 
-// lookup resolves (mntNsID, rootDev, rootIno, dev, ino) to the path most
+// lookup resolves (mntNs, rootDev, rootIno, dev, ino) to the path most
 // recently recorded for it, promoting that entry to most-recently-used in
 // the same step — a hit here is exactly the "this path is still in active
 // use" signal pathIndex's own LRU eviction relies on.
-func (p *pathIndex) lookup(mntNsID uint32, rootDev string, rootIno, dev, ino uint64) (string, bool) {
-	el, ok := p.byKey[pathKey{mntNsID: mntNsID, rootDev: rootDev, rootIno: rootIno, dev: dev, ino: ino}]
+func (p *pathIndex) lookup(mntNs uint64, rootDev string, rootIno, dev, ino uint64) (string, bool) {
+	el, ok := p.byKey[pathKey{mntNs: mntNs, rootDev: rootDev, rootIno: rootIno, dev: dev, ino: ino}]
 	if !ok {
 		return "", false
 	}
@@ -299,17 +310,18 @@ func (p *pathIndex) lookup(mntNsID uint32, rootDev string, rootIno, dev, ino uin
 	return el.Value.(*pathIndexEntry).path, true
 }
 
-// pruneMountNamespace removes every entry keyed under mntNsID — this table's
+// pruneMountNamespace removes every entry keyed under mntNs — this table's
 // own routine cleanup once a generation whose mount namespace this is has
 // ended (see reconcileGenerations' own call site), working alongside (not
 // replacing) maxPathIndexEntries' own safety-net cap. Cost is proportional
 // to that namespace's own entry count, not the whole table's.
 //
 // Deliberately never calls onEvict, unlike evictLeastRecentlyUsed: by the
-// time this runs, mntNsID's own generation is confirmed gone and its mount
+// time this runs, the generation is confirmed gone and its mount
 // namespace will never produce another FILE_OPEN/EXEC_OPEN/exec_success/
 // mmap_success event again (a fresh container gets a fresh mount namespace
-// of its own), so nothing could ever benefit from forcing the kernel to
+// of its own, under a key of its own — see pathKey), so nothing could ever
+// benefit from forcing the kernel to
 // resend a path under one of these exact keys — unlike an entry
 // evictLeastRecentlyUsed pushes out, which a still-live container can go on
 // opening at any time. The kernel's own kl_dedup_path is itself an
@@ -320,15 +332,15 @@ func (p *pathIndex) lookup(mntNsID uint32, rootDev string, rootIno, dev, ino uin
 // of distinct files (an index with many segments, say — exactly the load
 // this table's own eviction bug was found under), for no observable
 // benefit.
-func (p *pathIndex) pruneMountNamespace(mntNsID uint32) {
-	ns := p.byNs[mntNsID]
+func (p *pathIndex) pruneMountNamespace(mntNs uint64) {
+	ns := p.byNs[mntNs]
 	if ns == nil {
 		return
 	}
 	for el := ns.order.Front(); el != nil; el = el.Next() {
 		delete(p.byKey, el.Value.(*pathIndexEntry).key)
 	}
-	delete(p.byNs, mntNsID)
+	delete(p.byNs, mntNs)
 }
 
 // pendingRouteEvent is one usage-evidence eBPF event (exec_success or
@@ -474,7 +486,7 @@ func (s *Session) applyEvent(ev ebpf.Event) {
 	case ebpf.EventCgroupMkdir:
 		s.applyCgroupMkdirEvent(ev)
 	case ebpf.EventFileOpen, ebpf.EventExecOpen:
-		s.pathIdx.record(uint32(ev.MountNamespaceID), formatKernelDev(ev.RootDev), ev.RootDev, ev.RootIno, ev.Dev, ev.Ino, ev.Path)
+		s.pathIdx.record(ev.MountNamespaceKey(), formatKernelDev(ev.RootDev), ev.RootDev, ev.RootIno, ev.Dev, ev.Ino, ev.Path)
 	case ebpf.EventMmapOpen:
 		// An attempt, not usage evidence, and it carries no path
 		// (security_mmap_file cannot call bpf_d_path) — nothing to
@@ -575,7 +587,8 @@ func (s *Session) routeEvent(g *generationState, outcome eventRouteOutcome, item
 //     this session has never registered a generation for at all —
 //     routePending): if this event's own mount namespace matches exactly
 //     one currently-live generation's own already-confirmed mount view
-//     (generationState.mntNsID), that generation is a plausible enough
+//     (generationState.couldBeMountNamespaceOf: the inode number, and the
+//     key once the generation knows its own), that generation is a plausible enough
 //     candidate to narrow this event's own uncertainty to just it, without
 //     ever claiming it as a provable loss the way tier 1 is — see
 //     generationState.markCoveragePartial's own doc comment on why this
@@ -607,7 +620,7 @@ func (s *Session) classifyUnattributedExpiry(g *generationState, outcome eventRo
 		var match *generationState
 		matches := 0
 		for _, cand := range s.generations {
-			if cand.ended || cand.mntNsID == 0 || cand.mntNsID != mnt {
+			if cand.ended || !cand.couldBeMountNamespaceOf(mnt, item.ev.MountNamespaceKey()) {
 				continue
 			}
 			match = cand
@@ -664,7 +677,7 @@ func (s *Session) finalizeRoutedItem(g *generationState, outcome eventRouteOutco
 		target.markCoveragePartial()
 	case 3:
 		if s.cgroupRoute.checkRoot != "" {
-			s.settleUnplacedLoss(item.ev.CgroupID, uint32(item.ev.MountNamespaceID), 1, item.receivedAt)
+			s.settleUnplacedLoss(item.ev.CgroupID, uint32(item.ev.MountNamespaceID), item.ev.MountNamespaceKey(), 1, item.receivedAt)
 			return
 		}
 		s.recordUnclassifiedEventLoss(1)
@@ -685,8 +698,8 @@ func (s *Session) finalizeRoutedItem(g *generationState, outcome eventRouteOutco
 // before any path could be read). Either way its number names no container
 // of this node from now on: having been accounted for once, what it still
 // sends is dropped.
-func (s *Session) settleUnplacedLoss(cgroupID uint64, mntNSID uint32, delta int64, lostSince time.Time) {
-	s.applyForcedGapEviction(mntNSID, delta, lostSince)
+func (s *Session) settleUnplacedLoss(cgroupID uint64, mntNSID uint32, mntNSKey uint64, delta int64, lostSince time.Time) {
+	s.applyForcedGapEviction(mntNSID, mntNSKey, delta, lostSince)
 	if _, known := s.cgroupRoute.lookup(cgroupID); !known && cgroupID != 0 {
 		s.cgroupRoute.set(cgroupID, outsidePath, "")
 	}
@@ -1158,6 +1171,20 @@ func (s *Session) dispatchUsageEvent(g *generationState, path string, ev ebpf.Ev
 		return
 	}
 
+	if key := ev.MountNamespaceKey(); g.mntNsKey == 0 {
+		// The event agrees with the mount view a sample confirmed, so the
+		// namespace it names is this generation's own.
+		g.mntNsKey = key
+	} else if key != g.mntNsKey {
+		// The inode number and the root agree, the namespace is another
+		// one all the same: the generation's own is gone (init left it)
+		// and a later one of the container took its number. What that one
+		// mounts where is not what the package index was built from, so
+		// its events are refused like those of any other mount view.
+		g.markIncomplete("mount_view_mismatch", fmt.Sprintf("event_mntns=%d event_mntns_key=%d g_mntns_key=%d", ev.MountNamespaceID, key, g.mntNsKey))
+		return
+	}
+
 	now := s.now()
 	dev := formatKernelDev(ev.Dev)
 	obs := s.eventObservation(ev, path, now)
@@ -1284,8 +1311,7 @@ func parseUserNSInode(link string) (uint32, bool) {
 // parseMntNSInode extracts the numeric inode from a /proc/<pid>/ns/mnt
 // symlink target of the form "mnt:[<inode>]" (mountBasis.mntNS's own shape,
 // via procfs.Handle.NSLink("mnt")), for recording on a generationState (see
-// generationState.mntNsID) and later pruning s.pathIdx by it once that
-// generation ends.
+// generationState.mntNsID).
 func parseMntNSInode(link string) (uint32, bool) {
 	return parseNSLinkInode("mnt:[", link)
 }
@@ -1338,7 +1364,7 @@ func (s *Session) queuePendingRouteEvent(item pendingRouteEvent) {
 			// ended within one pending-route TTL before that could still
 			// have produced it and been marked ended by a discovery pass
 			// the loop applied first.
-			s.applyForcedGapEviction(uint32(oldest.ev.MountNamespaceID), 1, oldest.receivedAt.Add(-pendingRouteEventTTL))
+			s.applyForcedGapEviction(uint32(oldest.ev.MountNamespaceID), oldest.ev.MountNamespaceKey(), 1, oldest.receivedAt.Add(-pendingRouteEventTTL))
 		}
 	}
 	s.pendingRouteEvents = append(s.pendingRouteEvents, item)
@@ -1355,7 +1381,7 @@ func (s *Session) applyFallbackLoss(delta int64, lostSince time.Time) {
 	if delta <= 0 {
 		return
 	}
-	s.applyForcedGapEviction(0, delta, lostSince)
+	s.applyForcedGapEviction(0, 0, delta, lostSince)
 }
 
 // applyForcedGapEviction handles one usage-evidence loss forced out of a
@@ -1382,8 +1408,9 @@ func (s *Session) applyFallbackLoss(delta int64, lostSince time.Time) {
 //     unattributed kernel-wide counter as one whose own view is still
 //     unconfirmed.
 //   - mntNSID != 0 (a specific event's own mount namespace is known):
-//     every live generation whose own confirmed mount view
-//     (generationState.mntNsID) matches mntNSID is downgraded, and every
+//     every live generation whose own confirmed mount view could be the
+//     event's (generationState.couldBeMountNamespaceOf, given mntNSID and
+//     mntNSKey) is downgraded, and every
 //     live generation whose own mount view is not yet confirmed at all is
 //     downgraded too — this loss's own mount namespace, once that
 //     generation's view is confirmed, could still turn out to be exactly
@@ -1400,12 +1427,12 @@ func (s *Session) applyFallbackLoss(delta int64, lostSince time.Time) {
 //     whichever of the above did or did not apply: that bookkeeping is
 //     deliberately separate from any coverage downgrade (see
 //     recordUnclassifiedEventLoss's own doc comment).
-func (s *Session) applyForcedGapEviction(mntNSID uint32, delta int64, lostSince time.Time) {
+func (s *Session) applyForcedGapEviction(mntNSID uint32, mntNSKey uint64, delta int64, lostSince time.Time) {
 	for _, cand := range s.generations {
 		if !cand.couldOwnLossSince(lostSince) {
 			continue
 		}
-		if mntNSID == 0 || cand.mntNsID == 0 || cand.mntNsID == mntNSID {
+		if mntNSID == 0 || cand.mntNsID == 0 || cand.couldBeMountNamespaceOf(mntNSID, mntNSKey) {
 			cand.markCoveragePartial()
 		}
 	}
@@ -1465,7 +1492,7 @@ func (s *Session) queuePendingLossDelta(item pendingLossDelta) {
 		case outcome == routeResolved && g != nil:
 			g.recordEventLoss(oldest.delta)
 		default:
-			s.applyForcedGapEviction(0, oldest.delta, oldest.lostSince)
+			s.applyForcedGapEviction(0, 0, oldest.delta, oldest.lostSince)
 		}
 	}
 	s.pendingLossDeltas = append(s.pendingLossDeltas, item)
@@ -1510,7 +1537,7 @@ func (s *Session) retryPendingLossDeltas(now time.Time) {
 			target.markCoveragePartial()
 		case 3:
 			if s.cgroupRoute.checkRoot != "" {
-				s.settleUnplacedLoss(item.cgroupID, 0, item.delta, item.lostSince)
+				s.settleUnplacedLoss(item.cgroupID, 0, 0, item.delta, item.lostSince)
 				continue
 			}
 			s.recordUnclassifiedEventLoss(item.delta)

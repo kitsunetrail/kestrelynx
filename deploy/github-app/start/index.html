@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'sha256-oJ0QCOaVHKpgDUWdAImlF2+i8m2xBxWcB2S8ThMKzHw='; style-src 'sha256-QoFkcz1kj/lq0iHuuVoffp3VKrIegSuUNWj+D2ua51U='; form-action https://github.com">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>KestreLynx GitHub App registration / KestreLynx の GitHub App 登録</title>
+<style>:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #0e1317; color: #c5ccd3; font: 16px/1.7 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+main { max-width: 40rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+h1 { margin: 0 0 1.5rem; color: #e8ecef; font-size: 1.6rem; line-height: 1.3; }
+section { background: #161c22; border: 1px solid #252d35; border-radius: 8px; padding: 1.25rem 1.5rem; margin: 0 0 1.25rem; }
+section p, section ul { margin: 0 0 .75rem; }
+section > :last-child { margin-bottom: 0; }
+[lang="ja"] { color: #aab4bd; }
+button [lang="ja"] { color: inherit; }
+ul { padding-left: 1.25rem; }
+code, input { font: 0.95em ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+code { background: #1e262e; border-radius: 4px; padding: .1em .35em; color: #e8ecef; }
+input { display: block; width: 100%; margin: .5rem 0 .75rem; padding: .6rem .75rem; background: #0e1317; color: #e8ecef; border: 1px solid #37414b; border-radius: 6px; }
+button { background: #5fd1c8; color: #0e1317; border: 0; border-radius: 6px; padding: .55rem 1.1rem; font: inherit; font-weight: 600; cursor: pointer; }
+button:hover { background: #8be3dc; }
+button:focus-visible, input:focus-visible { outline: 2px solid #8be3dc; outline-offset: 2px; }
+.warn { border-color: #37414b; }
+.note { color: #8e9aa5; font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Register the KestreLynx GitHub App<br><span lang="ja">KestreLynx の GitHub App を登録します</span></h1>
+<div id="ready" hidden>
+<section>
+<p>Opening the app registration page on GitHub. The app won’t be created until you click “Create GitHub App”.</p>
+<p lang="ja">GitHub のアプリ登録画面に移ります。「Create GitHub App」を押すまで、アプリは作られません。</p>
+</section>
+<section>
+<p>App owner: <code id="owner-en"></code> (<code id="type-en"></code>)</p>
+<p lang="ja">登録先の所有者：<code id="owner-ja"></code>（<code id="type-ja"></code>）</p>
+</section>
+<section>
+<p>Requested permissions</p>
+<ul>
+<li>Contents: read and write</li>
+<li>Pull requests: read and write</li>
+<li>Actions: read and write</li>
+<li>Metadata: read only</li>
+</ul>
+<p lang="ja">アプリが求める権限</p>
+<ul lang="ja">
+<li>Contents：読み書き</li>
+<li>Pull requests：読み書き</li>
+<li>Actions：読み書き</li>
+<li>Metadata：読み取りのみ</li>
+</ul>
+</section>
+<section class="warn">
+<p>Wait until the command in your terminal displays the installation link before installing the app.</p>
+<p lang="ja">端末のコマンドがインストール用のリンクを表示してから、アプリをインストールしてください。</p>
+</section>
+<form id="form" method="post">
+<input type="hidden" name="manifest" id="manifest" value="">
+<p class="note">If GitHub doesn’t open automatically, click the button below.<br><span lang="ja">GitHub が自動で開かない場合は、下のボタンを押してください。</span></p>
+<button type="submit">Continue to GitHub / <span lang="ja">GitHub に進む</span></button>
+</form>
+</div>
+<div id="bad" hidden>
+<section class="warn">
+<p>This link is invalid. Open the URL exactly as it appears in your terminal.</p>
+<p lang="ja">このリンクは正しくありません。端末のコマンドが表示した URL をそのまま開いてください。</p>
+</section>
+</div>
+<noscript>
+<section class="warn">
+<p>JavaScript is required. Enable it and reopen the URL shown in your terminal.</p>
+<p lang="ja">JavaScript が必要です。JavaScript を有効にして、端末に表示された URL をもう一度開いてください。</p>
+</section>
+</noscript>
+</main>
+<script>(function () {
+  var STATE = /^[A-Za-z0-9_-]{43}$/;
+  var OWNER = /^(?!.*--)[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+  var bad = document.getElementById("bad");
+  var ready = document.getElementById("ready");
+
+  function fail() {
+    ready.hidden = true;
+    bad.hidden = false;
+  }
+
+  var params = new URLSearchParams(location.hash.slice(1));
+  var state = params.get("state");
+  var owner = params.get("owner");
+  var type = params.get("type");
+  var base = location.pathname.replace(/\/start\/(?:index\.html)?$/, "/");
+  var moved = base !== location.pathname;
+
+  if (!moved || state === null || owner === null || type === null ||
+      !STATE.test(state) || !OWNER.test(owner) ||
+      (type !== "User" && type !== "Organization")) {
+    fail();
+    return;
+  }
+
+  var origin = location.origin + base;
+  var manifest = {
+    name: ("kestrelynx-" + owner).slice(0, 34),
+    url: "https://kestrelynx.dev/",
+    redirect_url: origin + "callback/",
+    setup_url: origin + "installed/",
+    public: false,
+    default_events: [],
+    hook_attributes: { url: "https://kestrelynx.dev/", active: false },
+    default_permissions: {
+      contents: "write",
+      pull_requests: "write",
+      actions: "write",
+      metadata: "read"
+    }
+  };
+
+  var form = document.getElementById("form");
+  form.action = type === "User"
+    ? "https://github.com/settings/apps/new?state=" + encodeURIComponent(state)
+    : "https://github.com/organizations/" + encodeURIComponent(owner) +
+      "/settings/apps/new?state=" + encodeURIComponent(state);
+  document.getElementById("manifest").value = JSON.stringify(manifest);
+  ["en", "ja"].forEach(function (lang) {
+    document.getElementById("owner-" + lang).textContent = owner;
+    document.getElementById("type-" + lang).textContent = type;
+  });
+
+  ready.hidden = false;
+
+  if (history.state && history.state.sent) {
+    return;
+  }
+  history.replaceState({ sent: true }, "");
+  form.submit();
+})();
+</script>
+</body>
+</html>

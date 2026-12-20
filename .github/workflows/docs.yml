@@ -13,6 +13,8 @@ on:
       - "scripts/docs_alternates.py"
       - "scripts/check_doc_alternates.py"
       - "scripts/docs_indexnow.py"
+      - "scripts/check_github_app_pages.py"
+      - "deploy/github-app/**"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
@@ -25,6 +27,8 @@ on:
       - "scripts/docs_alternates.py"
       - "scripts/check_doc_alternates.py"
       - "scripts/docs_indexnow.py"
+      - "scripts/check_github_app_pages.py"
+      - "deploy/github-app/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
     inputs:
@@ -59,6 +63,12 @@ jobs:
           mkdocs build --strict
           mkdocs build --strict --config-file mkdocs.ja.yml
           python scripts/check_doc_alternates.py site
+      - name: Check GitHub App registration pages
+        run: python scripts/check_github_app_pages.py
+      - name: Add GitHub App registration pages
+        # Static pages served outside the documentation. They are not in the
+        # sitemaps, so IndexNow and the alternate-language check never see them.
+        run: cp -R deploy/github-app site/github-app
       - name: Compute IndexNow changes
         # Writes site/indexnow-manifest.json for the next build and lists the
         # URLs that changed since the manifest currently published. Without

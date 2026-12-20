@@ -57,6 +57,12 @@ const (
 	// finishes — see the ledger fields on generationState and Session).
 	// Counted across the whole Session's lifetime, not reset every sample.
 	maxConcurrentSampleWorkers = 8
+	// maxSampleWorkersAhead bounds how many of those workers run a sample
+	// started ahead of its generation's turn, for an event that waits on a
+	// sample (waitsOnSample): the other half is only ever taken by the
+	// turns, so a host where some generation always waits still samples
+	// every other one.
+	maxSampleWorkersAhead = maxConcurrentSampleWorkers / 2
 	// discoveryStaleAfter bounds how long loop waits for one discovery
 	// pass before allowing a new one to start anyway — discovery has no
 	// way to be canceled once started (a plain scanProcs() call), so this
@@ -393,6 +399,12 @@ type Session struct {
 	// answered in time, were abandoned as stalled, or are still running
 	// past their own budget) — see maxConcurrentSampleWorkers.
 	aliveSampleWorkers int
+	// aheadSampleWorkers counts, among those, the workers started ahead of
+	// their generation's turn (startSamplesAhead) — see
+	// maxSampleWorkersAhead. Like aliveSampleWorkers it is kept here and
+	// follows the workers themselves, not the generations: a generation's
+	// own state can be made anew under the same key while its worker runs.
+	aheadSampleWorkers int
 
 	discoveryInFlight bool
 	discoveryStarted  time.Time
@@ -936,8 +948,16 @@ func (s *Session) loadPreviousEvidence() {
 		// restarted session as if neither gap had ever happened would claim
 		// more confidence in the carried-over OSPackages/Executables below
 		// than this generation has actually earned.
-		gs.incomplete = g.Incomplete
-		if g.Incomplete {
+		//
+		// Not carried over is what the file marks as only under way when it
+		// was written (IncompleteTransient): an event or a lookup the earlier
+		// session was still working on. That work is gone with the session,
+		// like everything that ran while no session was there to see it, which
+		// initialCoverage above already says; kept, it would leave the record
+		// incomplete for as long as the container runs, for a state the
+		// earlier session itself would have cleared a moment later.
+		gs.incomplete = g.Incomplete && !g.IncompleteTransient
+		if gs.incomplete {
 			gs.logIncomplete("restored_incomplete", "")
 		}
 		gs.truncated = g.Truncated
@@ -1036,6 +1056,9 @@ type sampleEnvelope struct {
 	kind   sampleEnvelopeKind
 	genKey string
 	result sampleResult
+	// ahead says the worker was started ahead of its generation's turn (see
+	// Session.aheadSampleWorkers).
+	ahead bool
 }
 
 // applyDiscoveryResult applies one discoveryResult, discarding it instead
@@ -1382,6 +1405,10 @@ func (s *Session) resumeDeferredWrite() {
 // own doc comment for why asking this often, on top of heartbeatTicker's own
 // fixed schedule, is safe.
 func (s *Session) handleSampleEnvelope(env sampleEnvelope) {
+	if env.ahead && env.kind != sampleEnvTimeout {
+		// The worker itself is done, whatever has become of its generation.
+		s.aheadSampleWorkers--
+	}
 	g, ok := s.generations[env.genKey]
 	if !ok {
 		return
@@ -1411,6 +1438,11 @@ func (s *Session) handleSampleEnvelope(env sampleEnvelope) {
 		// above, is allowed to clear it. sampleAlive still clears
 		// unconditionally so dispatchWork is free to start this
 		// generation's next worker.
+	}
+	if env.kind != sampleEnvTimeout {
+		// A worker is free again: whoever waits on a sample and found none
+		// free before gets it now.
+		s.sampleWaiting(s.now())
 	}
 }
 
@@ -1668,6 +1700,10 @@ func (s *Session) applyDBResult(res dbResult) error {
 		switch res.kind {
 		case dbJobBuild:
 			s.applyBuildResult(g, res)
+			// The index this build made ready is what the events held for
+			// it were waiting for; a sample checks them now, not at this
+			// generation's next turn.
+			s.sampleWaiting(s.now())
 		case dbJobLookup:
 			s.applyLookupResult(g, res)
 		case dbJobForget:
@@ -1692,6 +1728,7 @@ func (s *Session) applyBuildResult(g *generationState, res dbResult) {
 	case res.settled:
 		g.packageDB.Status = res.dbStatus
 		g.idxState = indexReady
+		g.idxReadyAt = now
 		g.idxBasis = res.basis
 		// Absent/unsupported is a permanent fact needing no sample to
 		// confirm at all — there is no database a later sample's own
@@ -1737,6 +1774,7 @@ func (s *Session) applyBuildResult(g *generationState, res dbResult) {
 
 	if res.buildOK && len(g.parseFailed) == 0 {
 		g.idxState = indexReady
+		g.idxReadyAt = now
 		g.idxBasis = res.basis
 		// A real, just-(re)built index: nothing has been attributed
 		// against it yet by any sample that actually knew it was ready —
@@ -1988,6 +2026,13 @@ func (s *Session) dispatchWork(now time.Time) {
 	// generationState.lastSampleStartedAt). The workers of one pass are all
 	// started at that pass's own time, so among generations sampled in the
 	// same pass the one verified longest ago goes first.
+	//
+	// Ahead of them goes a generation that holds an event only a sample can
+	// answer (waitsOnSample), the one whose event has been held longest
+	// first: its turn in the order above can come later than the event is
+	// kept for. No more than maxSampleWorkersAhead workers run such samples
+	// at once; the rest go by the turns.
+	s.startSamplesAhead(now, false)
 	var candidates []*generationState
 	for _, g := range s.generations {
 		if g.ended || g.sampleAlive || !s.placed(g) {
@@ -2014,6 +2059,74 @@ func (s *Session) dispatchWork(now time.Time) {
 			continue
 		}
 		s.maybeSubmitBuild(g, now)
+	}
+}
+
+// sampleWaiting starts a sample, as far as sample workers are free, for
+// every generation that holds an event only a sample can answer and has had
+// no sample started since a sample first could have answered it
+// (waitsOnSample), the one whose event has been held longest first. A
+// discovery pass starts samples only once per interval and only as many as
+// there are workers, so a generation's own turn can come later than its
+// events are kept for: with more generations than two passes can sample, or
+// with an interval longer than the events' own limit. Called when what an
+// event waits for has just come about (an index made ready, an event held
+// for a mount view no sample has confirmed yet) and when a worker has become
+// free.
+//
+// A generation gets one such sample for what it holds: once a sample has
+// been started after one could have answered it, whatever that sample left
+// unanswered is left to the passes (dispatchWork), so a container whose
+// samples answer nothing is not sampled over and over.
+func (s *Session) sampleWaiting(now time.Time) {
+	s.startSamplesAhead(now, true)
+}
+
+// startSamplesAhead starts samples ahead of their generations' turns: for
+// the generations that wait on a sample (waitsOnSample), the one whose
+// oldest event was received first — the one whose limit runs out first —
+// before the others, for as long as a worker is free and fewer than
+// maxSampleWorkersAhead workers run such a sample. With owedOnly, only for a
+// generation that has had no sample started since one first could have
+// answered what it holds.
+//
+// now is what the samples are started at: for a pass, the time its discovery
+// began. Whether a held event is still within its limit is judged by the
+// time this is called, which for a pass is later by as long as the discovery
+// took.
+func (s *Session) startSamplesAhead(now time.Time, owedOnly bool) {
+	if s.aliveSampleWorkers >= maxConcurrentSampleWorkers {
+		return
+	}
+	asOf := s.now()
+	if s.aheadSampleWorkers >= maxSampleWorkersAhead {
+		return
+	}
+	var waiting []*generationState
+	waits := map[*generationState]sampleWait{}
+	for _, g := range s.generations {
+		if g.ended || g.sampleAlive || !s.placed(g) {
+			continue
+		}
+		w, ok := g.waitsOnSample(asOf)
+		if !ok || (owedOnly && !g.lastSampleStartedAt.Before(w.since)) {
+			continue
+		}
+		waits[g] = w
+		waiting = append(waiting, g)
+	}
+	sort.Slice(waiting, func(i, j int) bool {
+		a, b := waiting[i], waiting[j]
+		if waits[a].oldest.Equal(waits[b].oldest) {
+			return a.key() < b.key()
+		}
+		return waits[a].oldest.Before(waits[b].oldest)
+	})
+	for _, g := range waiting {
+		if s.aheadSampleWorkers >= maxSampleWorkersAhead || s.aliveSampleWorkers >= maxConcurrentSampleWorkers {
+			return
+		}
+		s.startSample(g, now, true)
 	}
 }
 
@@ -2052,6 +2165,12 @@ func (s *Session) raiseGapWatermark() {
 // sampleEnvResult/sampleEnvTimeout, followed eventually by
 // sampleEnvFinished, back through s.sampleResCh.
 func (s *Session) startSampleWorker(g *generationState, now time.Time) {
+	s.startSample(g, now, false)
+}
+
+// startSample is startSampleWorker, for a sample started at its generation's
+// turn or, with ahead, ahead of it (startSamplesAhead).
+func (s *Session) startSample(g *generationState, now time.Time, ahead bool) {
 	job := sampleJob{
 		genKey:     g.key(),
 		init:       g.init,
@@ -2071,8 +2190,15 @@ func (s *Session) startSampleWorker(g *generationState, now time.Time) {
 		job.pendingEvents = append([]pendingEventItem(nil), g.pendingEvents...)
 	}
 	g.sampleAlive = true
-	g.lastSampleStartedAt = now
+	if now.After(g.lastSampleStartedAt) {
+		// A pass carries the time its discovery began, which is before a
+		// sample started while that discovery ran (sampleWaiting).
+		g.lastSampleStartedAt = now
+	}
 	s.aliveSampleWorkers++
+	if ahead {
+		s.aheadSampleWorkers++
+	}
 
 	sampleFn := s.sampleFn
 	if sampleFn == nil {
@@ -2083,13 +2209,13 @@ func (s *Session) startSampleWorker(g *generationState, now time.Time) {
 	go func() {
 		select {
 		case r := <-done:
-			s.sampleResCh <- sampleEnvelope{kind: sampleEnvResult, genKey: job.genKey, result: r}
+			s.sampleResCh <- sampleEnvelope{kind: sampleEnvResult, genKey: job.genKey, result: r, ahead: ahead}
 			return
 		case <-time.After(s.sampleTimeout):
-			s.sampleResCh <- sampleEnvelope{kind: sampleEnvTimeout, genKey: job.genKey}
+			s.sampleResCh <- sampleEnvelope{kind: sampleEnvTimeout, genKey: job.genKey, ahead: ahead}
 		}
 		<-done // the abandoned worker eventually finishes
-		s.sampleResCh <- sampleEnvelope{kind: sampleEnvFinished, genKey: job.genKey}
+		s.sampleResCh <- sampleEnvelope{kind: sampleEnvFinished, genKey: job.genKey, ahead: ahead}
 	}()
 }
 
@@ -2459,7 +2585,14 @@ func (s *Session) buildSnapshot(status evidence.SensorStatus) evidence.Snapshot 
 		lossDelta := !g.ended && anyPendingLossDelta
 		hasPendingRouteEvent := routeEvent || lossDelta
 		g.logTransientIncomplete(routeEvent, lossDelta)
-		snap.Generations = append(snap.Generations, g.toEvidence(hasPendingRouteEvent))
+		gen := g.toEvidence(hasPendingRouteEvent)
+		if lossDelta {
+			// A loss the kernel has already counted is not work that may
+			// still come to nothing: only whose loss it is stays open, and
+			// a session that takes this record over can no longer tell.
+			gen.IncompleteTransient = false
+		}
+		snap.Generations = append(snap.Generations, gen)
 	}
 	return snap
 }

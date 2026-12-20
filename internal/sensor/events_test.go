@@ -1011,6 +1011,12 @@ func TestBuildSnapshot_PendingKernelLossMarksEveryLiveGenerationIncompleteNotSti
 			if !g.Incomplete {
 				t.Error("live generation Incomplete = false while pendingLossDeltas is non-empty, want true")
 			}
+			if g.IncompleteTransient {
+				// A loss already counted is not work that may come to
+				// nothing: a session that starts from this file keeps the
+				// record incomplete.
+				t.Error("live generation IncompleteTransient = true while a counted loss is not yet placed, want false")
+			}
 		case ended.container.ID:
 			if g.Incomplete {
 				t.Error("an already-ended generation must never be marked incomplete by this at all")

@@ -124,6 +124,13 @@ type Generation struct {
 	// package and executable in the generation, since the discarded record
 	// might have been the missing evidence.
 	Incomplete bool `json:"incomplete"`
+	// IncompleteTransient is set, together with Incomplete, when nothing was
+	// discarded and Incomplete only says that the Sensor was still working on
+	// an observation when it wrote this file: the next file may clear it. A
+	// reader of what the generation used treats the two alike. The Sensor
+	// itself reads it when it starts again from this file: work that was
+	// under way is not carried over as a discarded observation.
+	IncompleteTransient bool `json:"incomplete_transient,omitempty"`
 	// Truncated is set when a read limit was hit while indexing this
 	// generation's container. It has the same effect as Incomplete: "not
 	// observed" is not claimable, since the truncated part of the read could

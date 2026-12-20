@@ -64,13 +64,15 @@ type generationState struct {
 	// could own loss counted after some instant (couldOwnLossSince).
 	endAppliedAt   time.Time
 	lastVerifiedAt time.Time
-	// lastSampleStartedAt is the time of the discovery pass in which loop
-	// last started a sample worker for this generation, whatever came of that
-	// sample. It decides whose turn it is
-	// when there are more generations than workers (dispatchWork), and
-	// nothing else: lastVerifiedAt only advances when a sample confirmed
-	// something, so a generation whose samples confirm nothing would keep
-	// its place at the head of the queue for as long as that lasts.
+	// lastSampleStartedAt is when loop last started a sample worker for this
+	// generation, whatever came of that sample: the time of the discovery
+	// pass that started it, or the time itself for a sample started between
+	// passes (sampleWaiting). It decides whose turn it is when there are
+	// more generations than workers (dispatchWork): lastVerifiedAt only
+	// advances when a sample confirmed something, so a generation whose
+	// samples confirm nothing would keep its place at the head of the queue
+	// for as long as that lasts. It also says whether a sample has been
+	// started since an event began to wait on one (sampleWaiting).
 	lastSampleStartedAt time.Time
 	// lastAliveNs is the highest boot-relative CLOCK_BOOTTIME *nanosecond*
 	// (never rounded to a clock tick — see bootNsNow's own doc comment) this
@@ -173,6 +175,9 @@ type generationState struct {
 	// (the oldest still-outstanding job waiting more than 5 minutes; see
 	// the loop's own queue-health check).
 	idxQueuedAt time.Time
+	// idxReadyAt is when idxState last became indexReady: from then on a
+	// sample can check the events held in pendingEvents (see waitsOnSample).
+	idxReadyAt time.Time
 
 	incomplete bool
 	truncated  bool
@@ -672,6 +677,75 @@ func (g *generationState) expirePendingMountViewEvents(now time.Time) {
 	if expired > 0 {
 		g.recordEventLoss(expired)
 	}
+}
+
+// keepsIncomplete says whether g's record is incomplete for the rest of this
+// session, as opposed to incomplete only while some work on it is still
+// under way (see toEvidence's own Incomplete computation).
+func (g *generationState) keepsIncomplete() bool {
+	return g.incomplete || g.candidatesLostPermanently
+}
+
+// sampleWait is what a generation that holds an event for a sample waits
+// with: oldest is when the event that has been held longest was received,
+// which is what its limit runs from, and since is when a sample first could
+// have answered what is held.
+type sampleWait struct {
+	oldest time.Time
+	since  time.Time
+}
+
+// waitsOnSample reports whether g holds, as of now, an event that only a
+// sample can answer: an event held until a sample confirms g's own mount
+// view (pendingMountViewEvents), or one held for the index and checked
+// against the container's root by the next sample once the index is ready
+// (pendingEvents). Either is counted as lost once it has waited for its own
+// limit (pendingMountViewEventTTL, pendingEventTTL), which makes the record
+// incomplete for good, so a generation that waits is sampled ahead of its
+// turn (see dispatchWork and sampleWaiting). Both queues are kept in the
+// order of arrival, so the first entry within its limit is the oldest a
+// sample can still answer; one past its limit is lost whatever a sample
+// finds (the next pass counts it) and gives the generation no place ahead of
+// one whose events can still be saved.
+//
+// A record that already stays incomplete has no such claim: nothing is left
+// that an earlier sample would save, and a generation whose samples never
+// answer what it holds would otherwise keep the turns of every other one.
+func (g *generationState) waitsOnSample(now time.Time) (w sampleWait, ok bool) {
+	if g.keepsIncomplete() {
+		return sampleWait{}, false
+	}
+	hold := func(received, since time.Time) {
+		if !ok || received.Before(w.oldest) {
+			w.oldest = received
+		}
+		if !ok || since.Before(w.since) {
+			w.since = since
+		}
+		ok = true
+	}
+	for _, item := range g.pendingMountViewEvents {
+		if now.Sub(item.receivedAt) > pendingMountViewEventTTL {
+			continue
+		}
+		hold(item.receivedAt, item.receivedAt)
+		break
+	}
+	if g.idxState == indexReady {
+		for _, item := range g.pendingEvents {
+			if now.Sub(item.receivedAt) > pendingEventTTL {
+				continue
+			}
+			since := item.receivedAt
+			if since.Before(g.idxReadyAt) {
+				// No sample could have checked it before the index was ready.
+				since = g.idxReadyAt
+			}
+			hold(item.receivedAt, since)
+			break
+		}
+	}
+	return w, ok
 }
 
 // recordEventLoss counts n eBPF events this generation could not attribute
@@ -1233,6 +1307,9 @@ func (g *generationState) nextRetryTime() time.Time {
 // evidence file's own reader never depends on array order — but tests that
 // compare a whole Generation value do their own sorting.
 func (g *generationState) toEvidence(hasPendingRouteEvent bool) evidence.Generation {
+	underWay := g.pendingLookup != nil || len(g.queuedCandidates) > 0 ||
+		len(g.pendingMountViewEvents) > 0 || g.pendingMapsLookups > 0 ||
+		g.pendingConfirms > 0 || hasPendingRouteEvent
 	gen := evidence.Generation{
 		Container:      g.container,
 		Init:           evidence.InitProcess{PID: g.init.PID, Starttime: g.init.Starttime},
@@ -1285,13 +1362,15 @@ func (g *generationState) toEvidence(hasPendingRouteEvent bool) evidence.Generat
 		// this generation; a not_observed verdict published in the meantime
 		// would understate what this generation may yet turn out to have
 		// used.
-		Incomplete: g.incomplete || g.pendingLookup != nil || len(g.queuedCandidates) > 0 ||
-			g.candidatesLostPermanently || len(g.pendingMountViewEvents) > 0 ||
-			g.pendingMapsLookups > 0 || g.pendingConfirms > 0 || hasPendingRouteEvent,
-		Truncated:      g.truncated,
-		EventsCoverage: g.eventsCoverage,
-		EventsLost:     g.eventsLost,
-		ParseFailed:    append([]evidence.ParseFailure(nil), g.parseFailed...),
+		Incomplete: g.keepsIncomplete() || underWay,
+		// What is under way at this write is gone with the session that
+		// holds it; a session that takes this record over must not read it
+		// as an observation that was given up (see loadPreviousEvidence).
+		IncompleteTransient: !g.keepsIncomplete() && underWay,
+		Truncated:           g.truncated,
+		EventsCoverage:      g.eventsCoverage,
+		EventsLost:          g.eventsLost,
+		ParseFailed:         append([]evidence.ParseFailure(nil), g.parseFailed...),
 	}
 	// Every field copied below is deep, not shallow: loop keeps mutating
 	// g's own osPackages/executables (their Kinds maps via

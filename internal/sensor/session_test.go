@@ -1,6 +1,7 @@
 package sensor
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -23,6 +24,11 @@ func newTestSession() *Session {
 		heartbeatEvery: heartbeatInterval,
 		generations:    map[string]*generationState{},
 		dbJobCh:        make(chan dbJob, 8), // reconcileGenerations' endGeneration calls submitDBJob; must not block
+		// A sample can be started for a generation that waits on one
+		// (sampleWaiting): it reads nothing of the host the test runs on.
+		sampleFn:      func(job sampleJob) sampleResult { return sampleResult{genKey: job.genKey} },
+		sampleResCh:   make(chan sampleEnvelope, 64),
+		sampleTimeout: time.Minute,
 	}
 }
 
@@ -513,6 +519,103 @@ func TestLoadPreviousEvidence_CarriesOverIncompleteAndTruncated(t *testing.T) {
 		if !g.truncated {
 			t.Errorf("truncated = false after restart, want true (carried over)")
 		}
+	}
+}
+
+// TestLoadPreviousEvidence_DoesNotKeepWhatWasOnlyUnderWay covers a Sensor
+// restart right after a file was written while work on a generation was
+// still under way (a lookup not answered yet, an event still held): the file
+// says incomplete for that write only, and the session that takes the record
+// over must not keep it incomplete for as long as the container runs. A file
+// that does not tell the two apart (one written before the mark existed) is
+// carried over as incomplete, as before.
+func TestLoadPreviousEvidence_DoesNotKeepWhatWasOnlyUnderWay(t *testing.T) {
+	gen := func(id byte, incomplete, transient bool) evidence.Generation {
+		return evidence.Generation{
+			Container:           evidence.ContainerRef{Runtime: "docker", ID: strings64(id)},
+			Init:                evidence.InitProcess{PID: int(id), Starttime: 1},
+			State:               evidence.StateObserving,
+			StartedAt:           time.Unix(0, 0),
+			LastVerifiedAt:      time.Unix(50, 0),
+			Incomplete:          incomplete,
+			IncompleteTransient: transient,
+			EventsCoverage:      evidence.CoverageNone,
+		}
+	}
+	dir := t.TempDir()
+	snap := evidence.Snapshot{
+		Schema: evidence.Schema,
+		Sensor: evidence.SensorInfo{
+			SessionID: "s1", SessionStartedAt: time.Unix(0, 0), HeartbeatAt: time.Unix(100, 0), IntervalSeconds: 30,
+			Status: evidence.SensorOK,
+			Events: evidence.EventsInfo{Status: evidence.EventsUnavailable, Reason: evidence.EventsReasonKernelUnsupported},
+		},
+		Generations: []evidence.Generation{gen('a', true, true), gen('b', true, false), gen('c', false, false)},
+	}
+	f, err := os.OpenFile(filepath.Join(dir, evidence.FileName), os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		t.Fatalf("open evidence file: %v", err)
+	}
+	defer f.Close()
+	if err := evidence.WriteTo(f, snap); err != nil {
+		t.Fatalf("WriteTo: %v", err)
+	}
+
+	var logged bytes.Buffer
+	prevWriter := incompleteLogWriter
+	incompleteLogWriter = &logged
+	defer func() { incompleteLogWriter = prevWriter }()
+
+	s := &Session{cfg: Config{EvidenceDir: dir}, now: func() time.Time { return time.Unix(100, 0) }, generations: map[string]*generationState{}}
+	s.loadPreviousEvidence()
+
+	if len(s.generations) != 3 {
+		t.Fatalf("len(generations) = %d, want 3", len(s.generations))
+	}
+	want := map[string]bool{strings64('a'): false, strings64('b'): true, strings64('c'): false}
+	for _, g := range s.generations {
+		if g.incomplete != want[g.container.ID] {
+			t.Errorf("generation %s: incomplete = %v after restart, want %v", g.container.ID[:1], g.incomplete, want[g.container.ID])
+		}
+	}
+	if got := strings.Count(logged.String(), "restored_incomplete"); got != 1 {
+		t.Errorf("restored_incomplete was logged %d times, want 1 (only the record that stays incomplete):\n%s", got, logged.String())
+	}
+}
+
+// TestToEvidence_MarksWhatIsOnlyUnderWay covers the mark a restarted Sensor
+// reads: set only while nothing was given up and some work is still under
+// way, never without Incomplete itself.
+func TestToEvidence_MarksWhatIsOnlyUnderWay(t *testing.T) {
+	tests := []struct {
+		name                  string
+		setup                 func(g *generationState)
+		routeEvent            bool
+		incomplete, transient bool
+	}{
+		{name: "nothing", setup: func(g *generationState) {}},
+		{name: "a lookup not answered yet", setup: func(g *generationState) { g.pendingLookup = &pendingLookup{} }, incomplete: true, transient: true},
+		{name: "an event held for the mount view", setup: func(g *generationState) { g.pendingMountViewEvents = []pendingMountViewEvent{{}} }, incomplete: true, transient: true},
+		{name: "an event not placed yet", setup: func(g *generationState) {}, routeEvent: true, incomplete: true, transient: true},
+		{name: "an observation given up", setup: func(g *generationState) { g.incomplete = true }, incomplete: true},
+		{name: "an observation given up, with a lookup not answered yet", setup: func(g *generationState) {
+			g.incomplete = true
+			g.pendingLookup = &pendingLookup{}
+		}, incomplete: true},
+		{name: "candidates lost for good, with an event held", setup: func(g *generationState) {
+			g.candidatesLostPermanently = true
+			g.pendingMountViewEvents = []pendingMountViewEvent{{}}
+		}, incomplete: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGenerationState(evidence.ContainerRef{Runtime: "docker", ID: strings64('a')}, InitProcess{PID: 1, Starttime: 1}, time.Unix(0, 0), evidence.CoverageNone)
+			tc.setup(g)
+			got := g.toEvidence(tc.routeEvent)
+			if got.Incomplete != tc.incomplete || got.IncompleteTransient != tc.transient {
+				t.Errorf("Incomplete = %v, IncompleteTransient = %v, want %v, %v", got.Incomplete, got.IncompleteTransient, tc.incomplete, tc.transient)
+			}
+		})
 	}
 }
 

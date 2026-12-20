@@ -226,3 +226,49 @@ func TestValidateSnapshot_UnknownEventsCoverageNormalized(t *testing.T) {
 		t.Errorf("Generations[0].EventsCoverage = %q, want none (normalized)", snap.Generations[0].EventsCoverage)
 	}
 }
+
+// TestValidateSnapshot_IncompleteTransient covers the mark that says a
+// generation is incomplete only for the write that carries it: it does not
+// outlive a record dropped here (an observation that is gone), and it says
+// nothing without Incomplete itself.
+func TestValidateSnapshot_IncompleteTransient(t *testing.T) {
+	gen := func(incomplete, transient bool, pkgName string) Generation {
+		return Generation{
+			Container:           ContainerRef{Runtime: "docker", ID: hexID64('1')},
+			Init:                InitProcess{PID: 1, Starttime: 1},
+			State:               StateObserving,
+			PackageDB:           PackageDBInfo{Status: DBStatusOK},
+			LastVerifiedAt:      testNow,
+			EventsCoverage:      CoverageNone,
+			Incomplete:          incomplete,
+			IncompleteTransient: transient,
+			OSPackages: []OSPackageEvidence{{
+				Name: pkgName, Version: "1.0",
+				Kinds: map[EvidenceKind]KindObservation{KindExe: {FirstSeen: testNow, LastSeen: testNow, Samples: 1}},
+			}},
+		}
+	}
+	tests := []struct {
+		name                  string
+		gen                   Generation
+		incomplete, transient bool
+	}{
+		{name: "kept as written", gen: gen(true, true, "curl"), incomplete: true, transient: true},
+		{name: "a record dropped here", gen: gen(true, true, "cu\nrl"), incomplete: true},
+		{name: "a record dropped from a complete generation", gen: gen(false, false, "cu\nrl"), incomplete: true},
+		{name: "the mark without incomplete", gen: gen(false, true, "curl")},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			snap := baseSnapshot(testNow)
+			snap.Generations = []Generation{tc.gen}
+			if err := validateSnapshot(&snap, testNow); err != nil {
+				t.Fatalf("validateSnapshot: %v", err)
+			}
+			got := snap.Generations[0]
+			if got.Incomplete != tc.incomplete || got.IncompleteTransient != tc.transient {
+				t.Errorf("Incomplete = %v, IncompleteTransient = %v, want %v, %v", got.Incomplete, got.IncompleteTransient, tc.incomplete, tc.transient)
+			}
+		})
+	}
+}

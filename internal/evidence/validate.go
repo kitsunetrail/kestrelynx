@@ -151,10 +151,19 @@ func validateSnapshot(snap *Snapshot, now time.Time) error {
 			return err
 		}
 
-		gen.OSPackages, gen.Incomplete = filterOSPackageStrings(gen.OSPackages, gen.Incomplete)
-		gen.Unavailable, gen.Incomplete = filterUnavailableStrings(gen.Unavailable, gen.Incomplete)
-		gen.Executables, gen.Incomplete = filterExecutableStrings(gen.Executables, gen.Incomplete)
-		gen.ParseFailed, gen.Incomplete = filterParseFailedStrings(gen.ParseFailed, gen.Incomplete)
+		dropped := false
+		gen.OSPackages, dropped = filterOSPackageStrings(gen.OSPackages, dropped)
+		gen.Unavailable, dropped = filterUnavailableStrings(gen.Unavailable, dropped)
+		gen.Executables, dropped = filterExecutableStrings(gen.Executables, dropped)
+		gen.ParseFailed, dropped = filterParseFailedStrings(gen.ParseFailed, dropped)
+		if dropped {
+			// A record dropped here is an observation that is gone, whatever
+			// else the Sensor was still working on when it wrote the file.
+			gen.Incomplete = true
+		}
+		if dropped || !gen.Incomplete {
+			gen.IncompleteTransient = false
+		}
 
 		// events_coverage has a per-generation home but no "drop this record"
 		// analogue (there is no list to remove a generation from mid-read), so

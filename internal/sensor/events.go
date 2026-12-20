@@ -1140,7 +1140,13 @@ func (s *Session) dispatchUsageEvent(g *generationState, path string, ev ebpf.Ev
 			// generation's own mount view is actually confirmed, at which
 			// point this branch can genuinely decide instead of assuming a
 			// mismatch.
-			g.recordPendingMountViewEvent(pendingMountViewEvent{path: path, ev: ev, kind: kind, isExec: isExec, receivedAt: s.now()})
+			now := s.now()
+			g.recordPendingMountViewEvent(pendingMountViewEvent{path: path, ev: ev, kind: kind, isExec: isExec, receivedAt: now})
+			if len(g.pendingMountViewEvents) == 1 {
+				// The first event held: a sample is what confirms the mount
+				// view, and this generation's turn may be a long way off.
+				s.sampleWaiting(now)
+			}
 			return
 		}
 		// g.mntNsID != 0: this generation's own mount view is already

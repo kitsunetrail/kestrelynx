@@ -217,7 +217,7 @@ markdown_extensions:
 
 extra:
   # The latest release, shown in the header with a link to its release page.
-  release: v0.14.5
+  release: v0.14.6
   # Site roots and source directories; the hook resolves each translated page.
   alternate:
     - name: English

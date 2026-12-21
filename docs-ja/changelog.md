@@ -11,6 +11,7 @@ KestreLynxの各版の主な変更をまとめています。版のリンクを�
 
 | 版 | 公開日 | 主な変更 |
 | --- | --- | --- |
+| [v0.14.6](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.6) | 2026年12月21日 | 新しいリリースの確認で取得したリリース情報を保存し、20時間は再利用するよう変更 |
 | [v0.14.5](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.5) | 2026年12月20日 | コンテナの再作成や再起動の直後、またはKubernetesで短時間で終了したPodの直後に別のPodが起動したときに、使用状況の記録が不完全になることがある不具合を修正 |
 | [v0.14.4](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.4) | 2026年12月20日 | コンテナの多いホストやSensorの再起動が続いたときにコンテナの使用状況の記録が不完全になることがある不具合を修正 |
 | [v0.14.3](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.3) | 2026年12月19日 | AppArmorが有効なホストでSensorによるコンテナの使用状況の記録が不完全になることがある不具合を修正 |

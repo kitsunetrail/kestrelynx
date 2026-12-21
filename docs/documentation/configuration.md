@@ -114,7 +114,8 @@ See [Outbound communication](outbound-communication.md#outbound-communication) f
 
 ## Checking for new releases {#release-check}
 
-At the start of each scan, KestreLynx checks for a release newer than the version you are running so it can let you know when a new release is available.
+At the start of a scan, KestreLynx checks for a release newer than the version you are running.
+If it can read a saved copy of the release information fetched less than 20 hours ago, it uses that copy without making a connection. Otherwise, it fetches the release information.
 The following option controls the check. See [Outbound communication](outbound-communication.md#release-check-download) for the destination and the information retrieved.
 
 | Option | Default | Description |

@@ -42,7 +42,7 @@ The table lists communication conditions based on enabled features and work need
 | [Tool downloads](#tool-downloads) | Dependency updates run with [both remediation planning and PRs](configuration-remediation.md#remediation-basics) enabled (each disabled by default) | Tool names and versions |
 | [Dependency downloads](#dependency-downloads) | Dependency updates run with [both remediation planning and PRs](configuration-remediation.md#remediation-basics) enabled (each disabled by default) | Package names and versions |
 | [Notification delivery](#notification-delivery) | [Destinations are configured](configuration-notifications.md#notify-destinations) and delivery conditions are met (no default destinations) | Vulnerability findings, remediation plans, PR information, and rebuild start and follow-up results |
-| [Checking for new releases](#release-check-download) | At the start of a scan when [`release_check.enabled`](configuration.md#release-check) is enabled (default: enabled) and the KestreLynx image you are running has a recorded version number | None |
+| [Checking for new releases](#release-check-download) | At the start of a scan when [`release_check.enabled`](configuration.md#release-check) is enabled (default: enabled), the KestreLynx image you are running has a recorded version number, and KestreLynx cannot read a saved copy of the release information fetched less than 20 hours ago | None |
 
 ### KEV downloads {#kev-download}
 
@@ -383,12 +383,16 @@ The following table shows where KestreLynx connects to check for a new release a
 
 | Program making the connection | Destination | Information retrieved |
 | --- | --- | --- |
-| KestreLynx | `ghcr.io` | Information referenced by the `latest` tag of `kitsunetrail/kestrelynx` (a small JSON document containing the version number and commit) |
+| KestreLynx | `ghcr.io` | Information referenced by tag `1` of `kitsunetrail/kestrelynx-release` (a small JSON document containing the version number and commit of the latest release) |
+
+KestreLynx saves the release information in `release-check/` alongside the state file.
+At the start of a scan, if KestreLynx can read a saved copy of the release information fetched less than 20 hours ago, it uses that copy without making a connection. Otherwise, it fetches the release information.
 
 KestreLynx does not download the image contents. It sends no information about your environment or credentials configured for `ghcr.io` in `registries`.
 
 If the KestreLynx image has no recorded version number, as can happen with an image you build yourself, KestreLynx makes no connection to check for a new release.
-If the lookup fails, KestreLynx logs a warning and continues with the scan and notification, omitting the release notice for that cycle.
+If the fetch fails, KestreLynx logs a warning and continues with the scan and notification.
+It uses the saved information for the release notice if available. Otherwise, it omits the release notice from the notification for that cycle.
 
 See [Checking for new releases](configuration.md#release-check) for the setting and [New release notice](slack-display.md#new-release) for how the notice appears in notifications.
 

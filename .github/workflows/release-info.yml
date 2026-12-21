@@ -1,0 +1,72 @@
+name: Publish release information
+
+# Publishes which release of KestreLynx is the newest, for running instances to
+# compare themselves with: an OCI artifact with no content whose annotations
+# are the version (X.Y.Z) and the commit of the release. It runs after the
+# image of a release has been published (docker.yml), and on request.
+#   - the release is the highest vX.Y.Z tag whose image is published, not the
+#     tag the run was started for: running an older release again, or
+#     publishing a pre-release, does not move the information back, and a
+#     release still being built is not named before it can be pulled
+#   - the same release gives the same manifest: `created` is the time of its
+#     commit, so a second run publishes nothing new
+#   - the published digest is asked for again without credentials, as a running
+#     instance is; this also fails when the package is not public yet
+# Instances read tag 1, the tag of this form of the information.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# Two runs must not publish at once. A waiting run may give way to a later one,
+# which publishes the newest release just the same.
+concurrency:
+  group: publish-release-information
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      REPOSITORY: ghcr.io/${{ github.repository_owner }}/kestrelynx-release
+      ORAS_VERSION: "1.4.0"
+      ORAS_SHA256: "d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1"
+    steps:
+      # The whole history and the tags, to find the newest release.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install oras
+        run: |
+          set -eu
+          mkdir -p "$HOME/.local/bin"
+          archive="$RUNNER_TEMP/oras.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          echo "${ORAS_SHA256}  ${archive}" | sha256sum -c -
+          tar -xz -C "$HOME/.local/bin" -f "$archive" oras
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Log in to ghcr.io
+        run: echo "$GITHUB_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the newest release
+        id: publish
+        run: scripts/publish-release-info.sh "$IMAGE" "${REPOSITORY}:1" "${{ github.server_url }}/${{ github.repository }}"
+
+      # No credentials are used here: the check is what a running instance sees.
+      - name: Verify without credentials
+        run: |
+          set -eu
+          oras logout ghcr.io
+          found=$(oras resolve "${REPOSITORY}:1")
+          echo "published ${DIGEST}, found ${found}"
+          test "$found" = "$DIGEST"
+        env:
+          DIGEST: ${{ steps.publish.outputs.digest }}

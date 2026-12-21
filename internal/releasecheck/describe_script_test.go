@@ -73,7 +73,7 @@ func TestDescribeScriptPrintsWhatTheProgramReads(t *testing.T) {
 	if out := r.describe(); out != "" {
 		t.Fatalf("without a release tag the script printed %q, want nothing", out)
 	}
-	if _, ok := New(&fakeRegistry{}, r.describe(), commit, nil); ok {
+	if _, ok := New(&fakeRegistry{}, r.describe(), commit, t.TempDir(), nil); ok {
 		t.Fatal("a build without a release got a checker")
 	}
 

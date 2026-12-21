@@ -65,13 +65,13 @@ func TestCheck(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			reg := &fakeRegistry{annotations: tc.annotations}
-			c, ok := New(reg, tc.build, tc.revision, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
+			c, ok := New(reg, tc.build, tc.revision, t.TempDir(), slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
 			if !ok {
 				t.Fatalf("New(%q) refused the build", tc.build)
 			}
 			got := c.Check(context.Background())
-			if len(reg.calls) != 1 || reg.calls[0] != "ghcr.io/kitsunetrail/kestrelynx:latest" {
-				t.Fatalf("lookups = %v, want one of the latest tag", reg.calls)
+			if len(reg.calls) != 1 || reg.calls[0] != "ghcr.io/kitsunetrail/kestrelynx-release:1" {
+				t.Fatalf("lookups = %v, want one of the release information", reg.calls)
 			}
 			if tc.wantLatest == "" {
 				if got != nil {
@@ -95,11 +95,11 @@ func TestCheck(t *testing.T) {
 func TestNew_BuildsThatNameNoRelease(t *testing.T) {
 	for _, build := range []string{"", "dev", commit, "9423492", "v0.3", "v0.3.0-rc.1", "v0.3.0-dirty", "v0.3.0-4", "0.3.0-4-gXYZ1234", "v01.3.0", " v0.3.0"} {
 		reg := &fakeRegistry{}
-		if c, ok := New(reg, build, commit, nil); ok || c != nil {
+		if c, ok := New(reg, build, commit, t.TempDir(), nil); ok || c != nil {
 			t.Errorf("New(%q) = %v, %v; want no checker", build, c, ok)
 		}
 	}
-	if c, ok := New(nil, "v0.3.0", commit, nil); ok || c != nil {
+	if c, ok := New(nil, "v0.3.0", commit, t.TempDir(), nil); ok || c != nil {
 		t.Error("New without a registry returned a checker")
 	}
 }
@@ -107,7 +107,7 @@ func TestNew_BuildsThatNameNoRelease(t *testing.T) {
 func TestCheck_LookupFailureIsNoNotice(t *testing.T) {
 	var buf bytes.Buffer
 	reg := &fakeRegistry{err: errors.New("registry: not found")}
-	c, _ := New(reg, "v0.3.0", commit, slog.New(slog.NewTextHandler(&buf, nil)))
+	c, _ := New(reg, "v0.3.0", commit, t.TempDir(), slog.New(slog.NewTextHandler(&buf, nil)))
 	if got := c.Check(context.Background()); got != nil {
 		t.Fatalf("got %+v, want nil", *got)
 	}
@@ -118,7 +118,7 @@ func TestCheck_LookupFailureIsNoNotice(t *testing.T) {
 
 func TestCheck_StopsAtItsTimeout(t *testing.T) {
 	reg := &fakeRegistry{wait: true}
-	c, _ := New(reg, "v0.3.0", commit, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
+	c, _ := New(reg, "v0.3.0", commit, t.TempDir(), slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
 	c.timeout = 20 * time.Millisecond
 	done := make(chan struct{})
 	go func() {

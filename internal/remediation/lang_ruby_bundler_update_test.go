@@ -378,6 +378,9 @@ func TestBundlerUpdateScanComparison(t *testing.T) {
 // --- the Bundler release and the runtime ---
 
 func TestBundlerUpdateBundlerRelease(t *testing.T) {
+	// The detail names the Ruby of the runtime, which the weekly update of the
+	// table moves.
+	rt, _ := worker.LookupRuntime("ruby3.4")
 	cases := map[string]struct {
 		rows   []GemIndexRow
 		reason Reason
@@ -385,7 +388,7 @@ func TestBundlerUpdateBundlerRelease(t *testing.T) {
 	}{
 		"no row for the version":         {gemRowsAt(rubyLongAgo, "2.6.8"), ReasonToolVersionNotFound, "2.6.9"},
 		"a row of another platform only": {[]GemIndexRow{{Version: "2.6.9", Platform: "java", CreatedOK: true, CreatedAt: rubyLongAgo}}, ReasonToolVersionNotFound, "2.6.9"},
-		"a Ruby that is too old":         {[]GemIndexRow{{Version: "2.6.9", Ruby: []string{">= 3.5.0"}, Checksum: sha256Hex([]byte("b")), CreatedOK: true, CreatedAt: rubyLongAgo}}, ReasonToolVersionUnsupported, "3.4.13"},
+		"a Ruby that is too old":         {[]GemIndexRow{{Version: "2.6.9", Ruby: []string{">= 3.5.0"}, Checksum: sha256Hex([]byte("b")), CreatedOK: true, CreatedAt: rubyLongAgo}}, ReasonToolVersionUnsupported, "which " + rt.Version + " does not meet"},
 		"a RubyGems that is too old":     {[]GemIndexRow{{Version: "2.6.9", RubyGems: []string{">= 9.0.0"}, Checksum: sha256Hex([]byte("b")), CreatedOK: true, CreatedAt: rubyLongAgo}}, ReasonToolVersionUnsupported, "RubyGems"},
 	}
 	for name, tc := range cases {

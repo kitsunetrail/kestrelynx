@@ -21,7 +21,8 @@ use. It needs the docker CLI (with buildx); Trivy runs from its container image.
                as it is.
                The Rust row is made the same way: it is the newest stable
                release, which static.rust-lang.org names, and it is replaced
-               when a newer one is out and its official image has both tags.
+               when a newer one is out, its official image has both tags and
+               endoflife.date lists its series.
                The Ruby rows (one for each series endoflife.date lists as in
                support) are made like the Node.js, Python and Go ones; the run
                also reads the RubyGems version, the places the work program
@@ -1055,8 +1056,10 @@ def check_rust_config(row, plat, cfg):
 def cmd_resolve_rust(table, only, today, report, registry=None, stable=None, facts_of=None):
     """Make the Rust row the newest stable release: a newer release replaces
     the row, and a row whose tag still has its digest is left as it is. Nothing
-    changes while the official image lacks the tags of the release. Returns
-    whether the table changed."""
+    changes while the official image lacks the tags of the release, and a row
+    is not replaced by one of a newer series while the support dates of that
+    series cannot be read: endoflife.date lists a series some time after its
+    first release. Returns whether the table changed."""
     # A run named to other rows does not ask the Rust channel, which could
     # otherwise stop it.
     if only is not None and not any(i.startswith("rust") for i in only):
@@ -1082,8 +1085,14 @@ def cmd_resolve_rust(table, only, today, report, registry=None, stable=None, fac
     try:
         facts = (facts_of or rust_facts)(version, today)
     except Failure as e:
-        if old is None or old["id"] != rid:
+        if old is None:
             raise
+        if old["id"] != rid:
+            # The report is written only when a row changes, so the log of the
+            # run says it too.
+            print("%s does not replace %s: %s" % (rid, old["id"], e), file=sys.stderr)
+            report.append("- %s: Rust %s is stable but its support dates cannot be read yet (%s); the row stays" % (rid, version, e))
+            return False
         print("support dates of %s skipped: %s" % (rid, e), file=sys.stderr)
         facts = {k: old[k] for k in ("eol", "support")}
     if facts["support"] != "supported":

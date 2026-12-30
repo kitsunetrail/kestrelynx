@@ -26,9 +26,10 @@ name: Runtime table
 #     counts as tested only after the update test has run the image
 #   - the Rust row is the newest stable release (static.rust-lang.org names it)
 #     and is made the same way, without pulling a layer and without a Trivy
-#     scan: it is replaced when a newer release is out and the official image
-#     has both of its tags, and its image configuration has to give the Rust
-#     version and the toolchain directories the work program relies on
+#     scan: it is replaced when a newer release is out, the official image has
+#     both of its tags and endoflife.date lists its series, and its image
+#     configuration has to give the Rust version and the toolchain directories
+#     the work program relies on
 #   - the Ruby rows (one for each series endoflife.date lists as in support) are
 #     made like the Node.js, Python and Go ones; the run also reads the places of
 #     the ruby executable, the default gem directory and the system-wide gemrc

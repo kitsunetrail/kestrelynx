@@ -101,16 +101,32 @@ func TestMavenUpdateLive(t *testing.T) {
 	}
 	src := SourceRecord{Repository: "o/r", BaseBranch: "main", Directory: ".", CommitSHA: testCommit, Origin: OriginConfig, Confidence: ConfidenceAsserted,
 		Files: []SourceFile{{Path: "pom.xml", BlobSHA: gitBlobSHA([]byte(pom))}}}
-	it := LanguageItem{Key: "deps:o/r@main:.#maven", Workloads: []string{"compose/p/web"}, Manager: ManagerMaven, Source: src, Packages: pkgs}
-	classify(&it)
-	up, err := NewLangUpdater(LangUpdateConfig{Scanner: tr, Work: &fakeWork{}, PyPI: &fakePyPI{}, Npm: &fakeNpm{}, Maven: reg,
-		GitHub: ghFor(map[string]string{"pom.xml": pom}), Prepared: prepared, MaxJobs: 1})
-	if err != nil {
-		t.Fatal(err)
+	run := func() LanguageItem {
+		it := LanguageItem{Key: "deps:o/r@main:.#maven", Workloads: []string{"compose/p/web"}, Manager: ManagerMaven, Source: src,
+			Packages: append([]LanguagePackage(nil), pkgs...)}
+		classify(&it)
+		up, err := NewLangUpdater(LangUpdateConfig{Scanner: tr, Work: &fakeWork{}, PyPI: &fakePyPI{}, Npm: &fakeNpm{}, Maven: reg,
+			GitHub: ghFor(map[string]string{"pom.xml": pom}), Prepared: prepared, MaxJobs: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := &Plan{LanguageItems: []LanguageItem{it}}
+		up.Run(ctx, plan)
+		return plan.LanguageItems[0]
 	}
-	plan := &Plan{LanguageItems: []LanguageItem{it}}
-	up.Run(ctx, plan)
-	got := plan.LanguageItems[0]
+	got := run()
+	// The release an update lands on can have a finding of its own, which the
+	// installed version does not have, from the day the database lists it. The
+	// update is refused then, as it has to be. What this test is about is the
+	// update and not which release is free of findings today, so it runs again
+	// from the release that fixes the new finding.
+	for round := 0; round < 2 && got.Reason == ReasonSourceIntroduced; round++ {
+		t.Logf("refused: %s", got.Detail)
+		if !raiseMavenLowerBounds(t, pkgs, got.SourceCheck) {
+			break
+		}
+		got = run()
+	}
 	if got.Category != CategoryPRCandidate {
 		t.Fatalf("category = %s %s (%s)", got.Category, got.Reason, got.Detail)
 	}
@@ -129,4 +145,43 @@ func TestMavenUpdateLive(t *testing.T) {
 	if !strings.Contains(string(got.Artifacts[0].Content), "<properties>") {
 		t.Error("no properties block")
 	}
+}
+
+// raiseMavenLowerBounds moves the lowest version of each package to the
+// release that fixes the findings an update introduced for it, and reports
+// whether every introduced finding was taken that way: one of another package,
+// or one with no fix the package can move to, is left to fail the test.
+func raiseMavenLowerBounds(t *testing.T, pkgs []LanguagePackage, sc *SourceCheck) bool {
+	t.Helper()
+	if sc == nil || len(sc.Introduced) == 0 || sc.Truncated {
+		return false
+	}
+	// The findings of a package are taken together, so that the release is the
+	// one that fixes all of them.
+	cves, at := map[string][]CVERef{}, map[string]string{}
+	for _, v := range sc.Introduced {
+		cves[v.Package] = append(cves[v.Package], CVERef{VulnID: v.VulnID, FixedVers: splitFixed(v.FixedVer)})
+		at[v.Package] = v.Version
+	}
+	for name, refs := range cves {
+		var p *LanguagePackage
+		for i := range pkgs {
+			if pkgs[i].Name == name {
+				p = &pkgs[i]
+			}
+		}
+		if p == nil {
+			return false
+		}
+		target, reason, _ := chooseMavenTarget(at[name], refs)
+		if reason != "" {
+			return false
+		}
+		if c, ok := compareVersions(schemeMaven, target, p.SelectionLowerBound); !ok || c <= 0 {
+			return false
+		}
+		t.Logf("%s: from %s on, which fixes what %s has", name, target, at[name])
+		p.SelectionLowerBound = target
+	}
+	return true
 }

@@ -416,9 +416,10 @@ func TestIntegrationLangUpdate(t *testing.T) {
 		})
 	}
 	// Cargo: one cargo update of a single crate, in each Rust runtime of the
-	// table that is in support, with the real crates.io index.
+	// table, with the real crates.io index. The end of a Rust row's support
+	// does not stop updates in it, so it does not leave the row out here.
 	for _, r := range worker.Runtimes() {
-		if r.Kind != worker.KindRust || !r.HasImage() || r.EndOfLife(now) {
+		if r.Kind != worker.KindRust || !r.HasImage() {
 			continue
 		}
 		t.Run("cargo_"+r.ID, func(t *testing.T) {
@@ -447,7 +448,7 @@ func TestIntegrationLangUpdate(t *testing.T) {
 		// own integration test runs are recorded by that test. The Composer row
 		// is run by TestIntegrationComposerUpdate here and in internal/docker,
 		// the apk rows by TestIntegrationApkSimulate in internal/docker.
-		if r.HasImage() && r.Kind != worker.KindGradle && r.Kind != worker.KindComposer && r.Kind != worker.KindApk && !r.EndOfLife(now) && !ran[r.ID] {
+		if r.HasImage() && r.Kind != worker.KindGradle && r.Kind != worker.KindComposer && r.Kind != worker.KindApk && !runtimeRefusedPastSupport(r, now) && !ran[r.ID] {
 			t.Errorf("the runtime %s is in the table and in support, and no case ran in it and passed", r.ID)
 		}
 	}

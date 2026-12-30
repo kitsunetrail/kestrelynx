@@ -294,7 +294,7 @@ Aを更新する前と後の版は次のとおりです。
 | `maintenance` | Node.jsの保守期間 |
 | `security` | Pythonのセキュリティ修正期間 |
 | `bugfix` | Pythonのバグ修正期間 |
-| `supported` | Go・Rust・Rubyのサポート期間 |
+| `supported` | Go・Rubyのサポート期間 |
 
 `basis`の値は次のとおりです。
 
@@ -310,7 +310,7 @@ Aを更新する前と後の版は次のとおりです。
 - `image`・`digest`
     - `image`は`node@sha256:…`のような参照で、`digest`は`sha256:…`の形式を使う
 - `support`・`eol`
-    - Gradle・Composerの実行環境では省略する
+    - Gradle・Composer・Rustの実行環境では省略する
 - `engines_floor`
     - プロジェクトの宣言が許す最低Node.js版と、選定した実行環境のNode.js版が異なる場合に記録する
 

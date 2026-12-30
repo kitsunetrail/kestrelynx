@@ -197,7 +197,8 @@ type jobEnvironment struct {
 }
 
 // prepareJob chooses the runtime of a manager, refuses one that is past its
-// end of support, and obtains the verified archive of the manager's release.
+// end of support (see runtimeRefusedPastSupport), and obtains the verified
+// archive of the manager's release.
 func (u *LangUpdater) prepareJob(ctx context.Context, m worker.Manager, ts ToolSpec) (*jobEnvironment, *updateFailure) {
 	rid := ts.Runtime
 	if rid == "" {
@@ -207,7 +208,7 @@ func (u *LangUpdater) prepareJob(ctx context.Context, m worker.Manager, ts ToolS
 	if !ok || !spec.HasImage() {
 		return nil, failedFailure(ReasonUpdateInputInvalid, "the runtime %q is not in the table", rid)
 	}
-	if spec.EndOfLife(u.now()) {
+	if runtimeRefusedPastSupport(spec, u.now()) {
 		return nil, runtimeEOLFailure(spec)
 	}
 	env := &jobEnvironment{runtime: spec.JobRuntime(), spec: spec}
@@ -216,6 +217,12 @@ func (u *LangUpdater) prepareJob(ctx context.Context, m worker.Manager, ts ToolS
 		PHP: spec.PHP, ComposerPluginAPI: spec.ComposerPluginAPI,
 		Platform: u.cfg.Platform, Digest: spec.Platforms[u.cfg.Platform], Support: spec.Support, EOL: spec.EOL,
 		Basis: ts.RuntimeBasis, Declared: ts.RuntimeDeclared, Excluded: ts.RuntimeExcluded, EnginesFloor: ts.NodeFloor,
+	}
+	if spec.Kind == worker.KindRust {
+		// The end of a Rust row's support decides nothing, and past it the row
+		// would still say it is the supported release, so the record of the
+		// update leaves both out.
+		env.rtRec.Support, env.rtRec.EOL = "", ""
 	}
 	if worker.RunsFromImage(m) {
 		return env, nil
@@ -329,6 +336,17 @@ func RuntimeEndOfLifeText(spec worker.RuntimeSpec) string {
 		return fmt.Sprintf("%s is past the end of its support; upgrade the runtime before updating", spec.Label())
 	}
 	return fmt.Sprintf("%s reached the end of its support on %s; upgrade the runtime before updating", spec.Label(), spec.EOL)
+}
+
+// runtimeRefusedPastSupport reports whether no update runs in the runtime at
+// the time now because its support has ended. A Rust runtime is not refused:
+// the table holds one Rust row, the newest release the official image has, and
+// no project chooses another. Its support is taken to end when the next
+// release is due, and the image of that release comes after the release, so
+// refusing the row would stop every Cargo update until the table has the new
+// one.
+func runtimeRefusedPastSupport(spec worker.RuntimeSpec, now time.Time) bool {
+	return spec.Kind != worker.KindRust && spec.EndOfLife(now)
 }
 
 func runtimeEOLFailure(spec worker.RuntimeSpec) *updateFailure {

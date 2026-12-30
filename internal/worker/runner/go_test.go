@@ -3,15 +3,34 @@
 package runner
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/kitsunetrail/kestrelynx/internal/worker"
 )
+
+// goRow returns the Go row the jobs of these tests run in: the newest one of
+// the table that has an image. The oldest Go series loses its image when a
+// new one is released, so the tests name no series.
+func goRow(t *testing.T) worker.RuntimeSpec {
+	t.Helper()
+	var row worker.RuntimeSpec
+	for _, r := range worker.Runtimes() {
+		if r.Kind == worker.KindGolang && r.HasImage() {
+			row = r
+		}
+	}
+	if row.ID == "" {
+		t.Fatal("the table has no Go row with an image")
+	}
+	return row
+}
 
 func TestGoChildEnv(t *testing.T) {
 	// Settings of the program's own environment must not reach the command.
@@ -95,7 +114,7 @@ func goFixture(t *testing.T, version string) (*env, *worker.Job) {
 		t.Fatal(err)
 	}
 	job := &worker.Job{
-		Protocol: worker.ProtocolVersion, Manager: worker.ManagerGo, Runtime: testRuntime("golang1.26"),
+		Protocol: worker.ProtocolVersion, Manager: worker.ManagerGo, Runtime: testRuntime(goRow(t).ID),
 		Steps:   []worker.Step{{ID: "get", Op: worker.OpGoGet, Packages: []worker.Package{{Name: "golang.org/x/net", Version: "v0.23.0"}}}},
 		Outputs: []string{"go.mod", "go.sum"}, DeadlineSeconds: 30,
 	}
@@ -107,7 +126,7 @@ func goFixture(t *testing.T, version string) (*env, *worker.Job) {
 }
 
 func TestEnvironmentGoJobNeedsNoTool(t *testing.T) {
-	spec, _ := worker.LookupRuntime("golang1.26")
+	spec := goRow(t)
 	e, job := goFixture(t, spec.Version)
 	t.Setenv("GOPRIVATE", "corp.example")
 	res, err := e.run(job)
@@ -126,10 +145,13 @@ func TestEnvironmentGoJobNeedsNoTool(t *testing.T) {
 }
 
 func TestEnvironmentGoVersionIsChecked(t *testing.T) {
-	spec, _ := worker.LookupRuntime("golang1.26")
+	spec := goRow(t)
+	parts := strings.Split(spec.Version, ".")
+	minor, _ := strconv.Atoi(parts[1])
+	patch, _ := strconv.Atoi(parts[2])
 	for name, c := range map[string]struct{ version, want string }{
-		"another patch version": {"1.26.0", "reports"},
-		"another series":        {"1.27.3", "reports"},
+		"another patch version": {fmt.Sprintf("1.%d.%d", minor, patch+1), "reports"},
+		"another series":        {fmt.Sprintf("1.%d.%d", minor+1, patch), "reports"},
 	} {
 		e, job := goFixture(t, c.version)
 		res, _ := e.run(job)
@@ -155,7 +177,7 @@ func TestEnvironmentGoVersionIsChecked(t *testing.T) {
 }
 
 func TestEnvironmentGoJobWithAToolIsRefused(t *testing.T) {
-	spec, _ := worker.LookupRuntime("golang1.26")
+	spec := goRow(t)
 	e, job := goFixture(t, spec.Version)
 	job.Tool = testTool(worker.ManagerNpm, "11.19.0")
 	res, _ := e.run(job)

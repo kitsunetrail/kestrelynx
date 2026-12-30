@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,6 +29,23 @@ func withRow(t *testing.T, from, id, series, version string) {
 	t.Cleanup(worker.OverrideRuntimesForTest(append(worker.Runtimes(), row)))
 }
 
+// newNodeSeries returns the id, series and version of the Node.js series after
+// the newest one of the table in use, which no row of the table has.
+func newNodeSeries(t *testing.T) (id, series, version string) {
+	t.Helper()
+	newest := 0
+	for _, r := range worker.Runtimes() {
+		if n, err := strconv.Atoi(r.Series); r.Kind == worker.KindNode && err == nil && n > newest {
+			newest = n
+		}
+	}
+	if newest == 0 {
+		t.Fatal("the table has no Node.js row")
+	}
+	series = strconv.Itoa(newest + 1)
+	return "node" + series, series, series + ".0.1"
+}
+
 func TestDockerWorkFollowsTheRuntimeTable(t *testing.T) {
 	cfg := workTestConfig(t)
 	w := newDockerWork(cfg, "linux/amd64", testInstance, quietLog())
@@ -35,8 +53,9 @@ func TestDockerWorkFollowsTheRuntimeTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := w.set
-	if slices.Contains(first.Keys(), "node28") {
-		t.Fatal("node28 is already a runtime")
+	newID, newSeries, newVersion := newNodeSeries(t)
+	if slices.Contains(first.Keys(), newID) {
+		t.Fatalf("%s is already a runtime", newID)
 	}
 	// The same table: the clients stay.
 	if err := w.sync(); err != nil || w.set != first {
@@ -44,12 +63,12 @@ func TestDockerWorkFollowsTheRuntimeTable(t *testing.T) {
 	}
 
 	// A new table with a series the build did not come with.
-	withRow(t, "node24", "node28", "28", "28.0.1")
+	withRow(t, "node24", newID, newSeries, newVersion)
 	if w.set != first {
 		t.Fatal("the clients changed before the cycle started")
 	}
 	w.beforeCycle(context.Background())
-	if w.set == first || !slices.Contains(w.set.Keys(), "node28") || !slices.Contains(w.set.Keys(), "node24") {
+	if w.set == first || !slices.Contains(w.set.Keys(), newID) || !slices.Contains(w.set.Keys(), "node24") {
 		t.Fatalf("after the new table the runtimes are %v", w.set.Keys())
 	}
 }
@@ -95,8 +114,9 @@ func TestWorkImagesInUse(t *testing.T) {
 
 func TestKubernetesImagesFollowTheRuntimeTable(t *testing.T) {
 	imageFor := kubernetesImageFor("", "linux/amd64")
-	if _, ok := imageFor("node28"); ok {
-		t.Fatal("node28 is already a runtime")
+	newID, newSeries, newVersion := newNodeSeries(t)
+	if _, ok := imageFor(newID); ok {
+		t.Fatalf("%s is already a runtime", newID)
 	}
 	node, _ := worker.LookupRuntime("node24")
 	if img, ok := imageFor("node24"); !ok || img != "docker.io/library/node@"+node.IndexDigest {
@@ -150,9 +170,9 @@ func TestKubernetesImagesFollowTheRuntimeTable(t *testing.T) {
 	}
 
 	// The lookup made at the start serves a table that came later.
-	withRow(t, "node24", "node28", "28", "28.0.1")
-	if img, ok := imageFor("node28"); !ok || img != "docker.io/library/node@"+node.IndexDigest {
-		t.Fatalf("node28 after the new table: %q, %v", img, ok)
+	withRow(t, "node24", newID, newSeries, newVersion)
+	if img, ok := imageFor(newID); !ok || img != "docker.io/library/node@"+node.IndexDigest {
+		t.Fatalf("%s after the new table: %q, %v", newID, img, ok)
 	}
 
 	// A table with Gradle alone still has an image to check the admission

@@ -108,7 +108,13 @@ func testRuntime(m Manager) Runtime {
 	case KindPython:
 		id = "python3.13"
 	case KindGolang:
-		id = "golang1.26"
+		// The oldest Go series loses its image when a new one is released, so
+		// the row is the newest one that has an image.
+		for _, r := range Runtimes() {
+			if r.Kind == KindGolang && r.HasImage() {
+				id = r.ID
+			}
+		}
 	case KindGradle:
 		id = "gradle9.8.2-jdk21"
 	case KindRuby:
@@ -297,7 +303,7 @@ func TestGoJobValidate(t *testing.T) {
 		"a tool":           func(j *Job) { j.Tool = testTool(ManagerNpm, "11.19.0") },
 		"node runtime":     func(j *Job) { j.Runtime = testRuntime(ManagerNpm) },
 		"python runtime":   func(j *Job) { j.Runtime = testRuntime(ManagerUv) },
-		"version off":      func(j *Job) { j.Runtime.Version = "1.27.1" },
+		"version off":      func(j *Job) { j.Runtime.Version = "1.1.1" },
 		"pip version":      func(j *Job) { j.Runtime.Pip = "26.2.1" },
 		"foreign output":   func(j *Job) { j.Outputs = []string{"requirements.txt"} },
 		"npm op":           func(j *Job) { j.Steps[0] = Step{ID: "get", Op: OpNpmRelock} },

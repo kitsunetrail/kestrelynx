@@ -161,6 +161,7 @@ func (f *goFlow) refused(cat Category, reason Reason) LanguageItem {
 }
 
 func TestGoUpdateSucceeds(t *testing.T) {
+	pinGoRows(t)
 	f := newGoFlow(t, ".")
 	it, use := f.run()
 	wantCategory(t, it, CategoryPRCandidate, ReasonUpdateVerified)
@@ -288,7 +289,34 @@ func TestGoUpdateWithAnAddedRequirement(t *testing.T) {
 	}
 }
 
+// pinGoRows makes golang1.26 and golang1.27 the Go rows of the table until the
+// test ends, with fixed versions and ends of support: the table gains and
+// loses series, and a test that names the series and their order needs them
+// to stay.
+func pinGoRows(t *testing.T) {
+	t.Helper()
+	var rows []worker.RuntimeSpec
+	var base worker.RuntimeSpec
+	for _, r := range worker.Runtimes() {
+		if r.Kind != worker.KindGolang {
+			rows = append(rows, r)
+		} else if r.HasImage() {
+			base = r
+		}
+	}
+	if base.ID == "" {
+		t.Fatal("the table has no Go row with an image")
+	}
+	for _, c := range [][3]string{{"1.26", "1.26.12", "2027-02-10"}, {"1.27", "1.27.5", "2027-08-19"}} {
+		r := base
+		r.ID, r.Series, r.Version, r.EOL = "golang"+c[0], c[0], c[1], c[2]
+		rows = append(rows, r)
+	}
+	t.Cleanup(worker.OverrideRuntimesForTest(rows))
+}
+
 func TestGoUpdateRuntimeChoice(t *testing.T) {
+	pinGoRows(t)
 	r126, _ := worker.LookupRuntime("golang1.26")
 	r127, _ := worker.LookupRuntime("golang1.27")
 	v126, _ := parseGoRelease(r126.Version)

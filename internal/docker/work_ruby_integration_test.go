@@ -131,7 +131,7 @@ func TestIntegrationBundlerPinAndRelock(t *testing.T) {
 		{"Ruby 3.4 and Bundler 4.1", "ruby3.4", "4.1.1", "7a76aebebc2e476cbc1e11314200d7fe83c7398d6930f1d048e4d3dd2d0e93e3"},
 	}
 	passed := map[string]bool{}
-	volumesBefore := dockerVolumes(t)
+	volumesBefore := unusedVolumes(t)
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			spec, ok := worker.LookupRuntime(c.runtime)
@@ -256,9 +256,7 @@ func TestIntegrationBundlerPinAndRelock(t *testing.T) {
 		})
 	}
 	assertNoLeftoversInSet(t, set, instance)
-	if after := dockerVolumes(t); !slices.Equal(after, volumesBefore) {
-		t.Errorf("volumes before %v, after %v", volumesBefore, after)
-	}
+	requireNoVolumeLeft(t, volumesBefore)
 	// The table update records the runtimes that were run and passed, and no
 	// other, as tested: the ids are added to the file of the other tests.
 	if path := os.Getenv("KESTRELYNX_IT_TESTED_RUNTIMES"); path != "" && !t.Failed() {

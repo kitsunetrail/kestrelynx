@@ -25,15 +25,17 @@ func (s *specWork) RunJob(ctx context.Context, spec docker.JobSpec) (docker.JobR
 }
 
 func TestLangUpdateJobCarriesRuntimeToolAndProgram(t *testing.T) {
+	useSnapshotTable(t)
 	for _, name := range []string{"npm", "pnpm", "uv", "pip"} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, name)
+			h.cfg.Now = func() time.Time { return snapshotDay }
 			sw := &specWork{WorkRunner: h.work}
 			h.cfg.Work = sw
 			it, _ := h.run()
 			wantCategory(t, it, CategoryPRCandidate, ReasonUpdateVerified)
 
-			wantRuntime := defaultNodeRuntime(time.Now())
+			wantRuntime := defaultNodeRuntime(snapshotDay)
 			if name == "uv" || name == "pip" {
 				wantRuntime = "python3.13"
 			}

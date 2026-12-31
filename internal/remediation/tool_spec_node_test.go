@@ -19,6 +19,7 @@ func nodeSpec(t *testing.T, m DependencyManager, manifest string, files map[stri
 }
 
 func TestNodeSelection(t *testing.T) {
+	useSnapshotTable(t)
 	pnpm := func(field string) string { return withField(pnpmManifest, field) }
 	npm := func(field string) string { return withField(npmManifest, field) }
 	// imageVersion is the exact version of a row's pinned image, read from the
@@ -250,8 +251,10 @@ func TestNodeEnginesProblem(t *testing.T) {
 // the image runs checks the entries it added or changed against the declared
 // version.
 func TestUpdateChecksEnginesAgainstTheDeclaredNode(t *testing.T) {
+	useSnapshotTable(t)
 	setup := func(t *testing.T, files map[string]string, enginesText string) *harness {
 		h := newHarness(t, "npm")
+		h.cfg.Now = func() time.Time { return snapshotDay }
 		for k, v := range files {
 			h.files[k] = v
 		}
@@ -299,8 +302,8 @@ func TestUpdateChecksEnginesAgainstTheDeclaredNode(t *testing.T) {
 	})
 	t.Run("nothing declared runs on the image and checks nothing", func(t *testing.T) {
 		h := setup(t, nil, ">=24.5")
-		// Node.js 24 is the newest series in long-term support on this day.
-		h.cfg.Now = func() time.Time { return time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC) }
+		// Node.js 24 is the newest series in long-term support on the day of
+		// the snapshot.
 		it, _ := h.run()
 		wantCategory(t, it, CategoryPRCandidate, ReasonUpdateVerified)
 		if rt := it.Update.Runtime; rt == nil || rt.ID != "node24" || rt.Basis != RuntimeBasisDefault || rt.EnginesFloor != "" {

@@ -130,6 +130,18 @@ func TestIntegrationBundlerPinAndRelock(t *testing.T) {
 		{"Ruby 4.0 and Bundler 4.0", "ruby4.0", "4.0.24", "16ca64e20816a0cf151a948fb141d788602996d2b4d73577b74388fe84fa98bc"},
 		{"Ruby 3.4 and Bundler 4.1", "ruby3.4", "4.1.1", "7a76aebebc2e476cbc1e11314200d7fe83c7398d6930f1d048e4d3dd2d0e93e3"},
 	}
+	// A row that is left without an image after the end of its support runs
+	// no update: its cases are left out.
+	kept := cases[:0]
+	for _, c := range cases {
+		if spec, ok := worker.LookupRuntime(c.runtime); ok && spec.HasImage() {
+			kept = append(kept, c)
+		}
+	}
+	if len(kept) == 0 {
+		t.Fatal("no Ruby row the cases name has an image")
+	}
+	cases = kept
 	passed := map[string]bool{}
 	volumesBefore := unusedVolumes(t)
 	for i, c := range cases {
@@ -300,11 +312,17 @@ func TestIntegrationRubyProbeSeesEveryPluginDirectory(t *testing.T) {
 	if err := os.WriteFile(script, []byte(runner.RubyProbeScript()), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"ruby3.3", "ruby3.4", "ruby4.0"} {
-		spec, ok := worker.LookupRuntime(id)
-		if !ok || !spec.HasImage() {
-			t.Fatalf("no row with an image for %s", id)
+	var rows []worker.RuntimeSpec
+	for _, r := range worker.Runtimes() {
+		if r.Kind == worker.KindRuby && r.HasImage() {
+			rows = append(rows, r)
 		}
+	}
+	if len(rows) == 0 {
+		t.Fatal("the table has no Ruby row with an image")
+	}
+	for _, spec := range rows {
+		id := spec.ID
 		def := worker.RubyDefaultGemDir(spec.Series)
 		sh := "mkdir -p " + def + "/plugins /tmp/gh/plugins && : > " + def + "/plugins/d_plugin.rb && : > /tmp/gh/plugins/h_plugin.rb && " +
 			"GEM_HOME=/tmp/gh GEM_PATH=/tmp/gh:" + def + " ruby /probe.rb"

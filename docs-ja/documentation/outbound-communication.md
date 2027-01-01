@@ -578,7 +578,7 @@ Dockerの作業用コンテナはbridgeネットワークを使います。
 通信先をネットワークの許可リストでは制限しません。
 
 Kubernetesの作業用Podには、利用者がNetworkPolicyを適用します。
-`deploy/kubernetes/work/40-networkpolicy.yaml`の例は受信を拒否し、送信をDNS（UDP・TCP 53）と、指定範囲を除くIPv4宛てTCP 443に限定します。
+`kubernetes-work.yaml`のNetworkPolicy `kestrelynx-work`の例は受信を拒否し、送信をDNS（UDP・TCP 53）と、指定範囲を除くIPv4宛てTCP 443に限定します。
 
 TCP 443の許可からは、プライベートアドレス（`10.0.0.0/8`・`172.16.0.0/12`・`192.168.0.0/16`）、リンクローカル（`169.254.0.0/16`）、CGNAT（`100.64.0.0/10`）を除きます。
 公開HTTPSサイト全般への接続を許可する例で、npmやPyPIだけには限定しません。

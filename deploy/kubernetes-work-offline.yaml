@@ -1,0 +1,133 @@
+# Prepares a Kubernetes cluster for the Pods KestreLynx tries the removal of
+# packages in: their namespace and ServiceAccount, the quota of the namespace,
+# the network policy that allows those Pods no connection in or out, the values
+# of the rule every Pod made there has to meet with its binding, and last the
+# rights KestreLynx gets in the namespace. Apply deploy/kubernetes-work.yaml
+# first: the rule itself and the PriorityClass come from there.
+#
+# It is the files of deploy/kubernetes/work-offline joined by
+# scripts/kubernetes_manifest.sh, with the rights placed after the limits. In
+# the repository, change those files and run the script; a downloaded copy can
+# be edited as it is.
+---
+# The namespace of the work Pods that need no network: the ones that have apk
+# work out what a removal of packages would take along. They read two files
+# of an image and print; nothing they do reaches out, and here nothing can.
+#
+# It is applied after deploy/kubernetes/work, whose admission policy and
+# priority class it uses.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kestrelynx-work-offline
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kestrelynx-work
+  namespace: kestrelynx-work-offline
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: kestrelynx-work
+  namespace: kestrelynx-work-offline
+spec:
+  hard:
+    count/pods: "4"
+    count/persistentvolumeclaims: "0"
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    requests.ephemeral-storage: 1Gi
+    limits.cpu: "4"
+    limits.memory: 4Gi
+    limits.ephemeral-storage: 2Gi
+---
+# No Pod of the namespace is reached by anything or reaches anything, DNS
+# included. The policy takes effect where the cluster's network plugin
+# enforces NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kestrelynx-work-offline
+  namespace: kestrelynx-work-offline
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress: []
+---
+# The parameters of the admission policy for this namespace: its work Pods
+# run the official Alpine image and nothing else.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kestrelynx-work-policy
+  namespace: kestrelynx-work-offline
+data:
+  serviceAccount: kestrelynx-work
+  priorityClass: kestrelynx-work
+  receiverRepository: ghcr.io/kitsunetrail/kestrelynx
+  workRepositories: docker.io/library/alpine
+  arch: amd64
+  maxDeadlineSeconds: "4200"
+  maxVolume: 512Mi
+  maxCPU: "4"
+  maxMemory: 4Gi
+  maxEphemeral: 1Gi
+---
+# The admission policy of the work Pods (deploy/kubernetes/work) applied to
+# this namespace with this namespace's own parameters.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kestrelynx-work-offline
+spec:
+  policyName: kestrelynx-work
+  validationActions: [Deny]
+  paramRef:
+    name: kestrelynx-work-policy
+    namespace: kestrelynx-work-offline
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kestrelynx-work-offline
+---
+# What the KestreLynx Pod may do in the namespace: make its work Pods, hand
+# them their input, read what they print and remove them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kestrelynx-work
+  namespace: kestrelynx-work-offline
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/attach"]
+    verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kestrelynx-work
+  namespace: kestrelynx-work-offline
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kestrelynx-work
+subjects:
+  - kind: ServiceAccount
+    name: kestrelynx
+    namespace: kestrelynx

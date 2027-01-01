@@ -44,19 +44,37 @@ USER node
 
 パッケージの削除PRを有効にするには、[Docker](getting-started-docker.md#docker-removal)・[Docker Compose](getting-started-compose.md#compose-removal)・[Kubernetes](getting-started-kubernetes.md#kubernetes-removal)のセットアップの「パッケージの削除PRを有効にする」に従ってください。
 
-### `work-offline/`のマニフェストに書く値 {#work-offline-values}
+### `kubernetes-work-offline.yaml`に書く値 {#work-offline-values}
 
-[作業用Podのマニフェストの準備](remediation-setup-work-pods.md#work-pod-manifests)で`deploy/kubernetes/work/`の値を変えた場合は、`work-offline/`の同じ名前のファイルの同じキーに次の値を指定してください。
+[マニフェストの値を変える場合](remediation-setup-work-pods.md#work-pod-manifests)に従って`kubernetes-work.yaml`の値を変えた場合は、`kubernetes-work.yaml`を適用してから次の手順で試算用Podのマニフェストを適用します。
 
-| `work/`で変えた値 | `work-offline/`に書く値 |
+1. 次のコマンドで`kubernetes-work-offline.yaml`を取得する
+
+    ```bash
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work-offline.yaml
+    ```
+
+2. 下の表に従って`kubernetes-work-offline.yaml`を編集する
+
+3. 次のコマンドで編集したマニフェストを適用する
+
+    ```bash
+    kubectl apply -f kubernetes-work-offline.yaml
+    ```
+
+`kubernetes-work-offline.yaml`の対応するリソースの同じキーに、次の値を指定してください。
+
+| `kubernetes-work.yaml`で変えた値 | `kubernetes-work-offline.yaml`に書く値 |
 | --- | --- |
 | 作業用namespaceの名前 | 変更後の名前に`-offline`を足した名前（全体で63文字以内） |
-| 作業用ServiceAccountの名前・PriorityClassの名前 | `work/`と同じ名前 |
-| KestreLynx本体のServiceAccount名とnamespace・`data.receiverRepository`・`data.arch` | `work/`と同じ値 |
-| `data.workRepositories`（`remediation.worker.registry`でミラーを使う場合） | `remediation.worker.registry`の値に`/library/alpine`を足したリポジトリ名 |
+| 作業用ServiceAccountの名前・PriorityClassの名前 | `kubernetes-work.yaml`と同じ名前 |
+| RoleBinding `kestrelynx-work`に指定したKestreLynx本体のServiceAccount名とnamespace、ConfigMap `kestrelynx-work-policy`の`data.receiverRepository`と`data.arch` | `kubernetes-work.yaml`と同じ値 |
+| ConfigMap `kestrelynx-work-policy`の`data.workRepositories`（`remediation.worker.registry`でミラーを使う場合） | `remediation.worker.registry`の値に`/library/alpine`を足したリポジトリ名 |
 
-`51-validatingadmissionpolicybinding.yaml`の`metadata.name`は`kestrelynx-work-offline`のままにしてください。
-試算用Podは`work/`の`20-priorityclass.yaml`と`50-validatingadmissionpolicy.yaml`で作成したリソースを共用し、`work-offline/40-networkpolicy.yaml`の`spec.egress`は空のリスト`[]`のままにします。
+ValidatingAdmissionPolicyBindingの`metadata.name`は`kestrelynx-work-offline`のままにしてください。
+`kubernetes-work-offline.yaml`のNetworkPolicy `kestrelynx-work-offline`の`spec.egress`は空のリスト`[]`のままにしてください。
+
+試算用Podは、`kubernetes-work.yaml`で作成したPriorityClass（配布時は`kestrelynx-work`）とValidatingAdmissionPolicy `kestrelynx-work`を共用します。
 
 ## 設定 {#removal-settings}
 

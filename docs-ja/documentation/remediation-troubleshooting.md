@@ -175,16 +175,17 @@ Kubernetesで言語パッケージ更新が手動対応または保留になっ�
 | `work_namespace_not_configured`：「Kubernetes での更新には作業用 Pod が要るが、作業用 namespace が設定されていない」 | `remediation.worker.kubernetes.namespace`に作業用namespaceを設定する | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
 | `work_cluster_too_old`：「クラスターが作業用 Pod のポリシーに必要な最低バージョンより古い」 | Kubernetesを1.30以上に更新する | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
 | `work_runtime_class_unsupported`：「作業用 Pod に RuntimeClass が設定されているが、まだ対応していない」 | `remediation.worker.kubernetes.runtime_class`を空にする | [Kubernetesの作業用コンテナ設定](configuration-remediation.md#remediation-worker-kubernetes) |
-| `work_admission_unverified`で、詳細に`the policy allows none of the work images`がある | `52-policy-params.yaml`の`data.receiverRepository`と`data.workRepositories`を実際のリポジトリに合わせる | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
-| `work_admission_unverified`で、詳細に`the policy is not in force`がある | `50-validatingadmissionpolicy.yaml`と`51-validatingadmissionpolicybinding.yaml`を適用し直す | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
+| `work_admission_unverified`で、詳細に`the policy allows none of the work images`がある | ConfigMap `kestrelynx-work-policy`の`data.receiverRepository`と`data.workRepositories`を実際のリポジトリに合わせる | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
+| `work_admission_unverified`で、詳細に`the policy is not in force`がある | ValidatingAdmissionPolicy `kestrelynx-work`とValidatingAdmissionPolicyBinding `kestrelynx-work`を適用し直す | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
 | `work_priority_class_missing`で、詳細に`does not exist`がある | `remediation.worker.kubernetes.priority_class`に設定した名前のPriorityClassを作る | [Kubernetesの作業用コンテナ設定](configuration-remediation.md#remediation-worker-kubernetes) |
-| `work_priority_class_missing`で、詳細に`is not one that never preempts, or is not the one the policy expects`がある | PriorityClassの`preemptionPolicy`を`Never`にし、`52-policy-params.yaml`の`data.priorityClass`を設定した名前に合わせる | [Kubernetesの作業用コンテナ設定](configuration-remediation.md#remediation-worker-kubernetes) |
+| `work_priority_class_missing`で、詳細に`is not one that never preempts, or is not the one the policy expects`がある | PriorityClassの`preemptionPolicy`を`Never`にし、ConfigMap `kestrelynx-work-policy`の`data.priorityClass`を設定した名前に合わせる | [Kubernetesの作業用コンテナ設定](configuration-remediation.md#remediation-worker-kubernetes) |
 | `work_pod_limit`：「作業用 namespace の Pod 数またはクォータが上限で、更新は次回に持ち越した」 | 作業用namespaceのPod数とクォータに空きを作る | [Kubernetesの作業用コンテナ設定](configuration-remediation.md#remediation-worker-kubernetes) |
 | `work_pod_not_started`：「作業用 Pod が時間内に起動しなかった」 | Podのイベントに示された起動を妨げる原因を解消する | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
 | `update_result_invalid`で、詳細に結果ログの欠落がある | 実行ノードの`containerLogMaxSize`を`144Mi`以上にする | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
-| `update_job_failed`で、詳細に`workRepositories of its parameters must list`がある | `52-policy-params.yaml`の`data.workRepositories`に詳細のリポジトリを足す | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
+| `update_job_failed`で、詳細に`workRepositories of its parameters must list`がある | ConfigMap `kestrelynx-work-policy`の`data.workRepositories`に詳細のリポジトリを足す | [作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates) |
 
-表のファイルは`deploy/kubernetes/work/`内にあり、`52-policy-params.yaml`を修正した後は[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)に従って適用し直してください。
+表のリソースは`kubernetes-work.yaml`に含まれています。
+ConfigMap `kestrelynx-work-policy`を修正した後は、[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)に従って編集した`kubernetes-work.yaml`を適用し直してください。
 
 作業用Podは処理が終わると削除されるため、`work_pod_not_started`の原因は更新の実行中に次の手順で確認してください。
 

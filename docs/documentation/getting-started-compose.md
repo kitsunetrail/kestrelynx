@@ -99,12 +99,36 @@ Follow these four steps to register a GitHub App.
 
 If you need to register again, signed in with a different account, or have multiple owners (run the command for each owner), see [Registering a GitHub App](remediation-setup.md#register-github-app).
 
+When registration succeeds, the command lists the features that take effect starting with the next scan near the end of its output.
+With the default settings, it displays the following line.
+
+```text
+From the next cycle, KestreLynx makes fix plans and opens pull requests. No change of the configuration file and no restart is needed.
+```
+
 For each running workload not listed in `remediation.mappings`, KestreLynx automatically selects the fix target from the repositories the app is installed on.
-After the next scan, you can check the fix target for each workload in the logs.
+KestreLynx begins determining the fix targets during the first scan that starts after registration is complete.
+
+To check the fix targets without waiting for the next scan, run the following command in the directory containing `docker-compose.yml` to restart KestreLynx and run the startup scan.
+
+```bash
+docker compose restart
+```
+
+After the scan finishes, run the following command to check the fix target for each workload in the logs.
 
 ```bash
 docker compose logs kestrelynx 2>&1 | grep "automatic fix target"
 ```
+
+In this sample output, KestreLynx determined the fix target for the workload on the first line but could not determine it for the workload on the second line.
+
+```text
+time=2026-06-01T09:02:15.123Z level=INFO msg="automatic fix target" workload=compose/shop/web built_from="example-org/web@main Dockerfile Dockerfile, dependencies in . (node)" deployed_from="example-org/infra@main Compose file docker-compose.yml, service web"
+time=2026-06-01T09:02:15.123Z level=INFO msg="automatic fix target: not decided, write a mapping for the workload in remediation.mappings to set one" workload=compose/shop/worker no_build_source="no workflow of an installed repository pushes its image name with docker/build-push-action" no_deploying_file="no Compose file of an installed repository is at the place its containers name and defines the service with its image"
+```
+
+For help reading the log lines, see [Automatic selection of fix targets](remediation-setup.md#automatic-targets).
 
 Check the PR status on the [“Pull request” line](remediation-results.md#slack-fields) in the notification.
 

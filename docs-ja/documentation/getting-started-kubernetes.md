@@ -247,8 +247,31 @@ GitHub Appを登録すると、`config.yml`の編集もKestreLynxの再起動も
 
 登録をやり直す場合、別のアカウントでサインインしていた場合、所有者が複数ある場合（所有者ごとにコマンドを実行）は、[GitHub Appを登録する](remediation-setup.md#register-github-app)を参照してください。
 
+登録が成功すると、コマンドの出力の末尾付近に、次のスキャンから有効になる機能が表示されます。
+既定の設定では、次のように表示されます。
+
+```text
+From the next cycle, KestreLynx makes fix plans and opens pull requests. No change of the configuration file and no restart is needed.
+```
+
 KestreLynxは、`remediation.mappings`に書かれていない稼働中のワークロードの修正先を、アプリをインストールしたリポジトリから自動で決めます。
-次のスキャンの後に、ワークロードごとの修正先をログで確認できます。
+登録後に始まる最初のスキャンで、修正先の判定を開始します。
+
+次のスキャンを待たずに修正先を確認したい場合は、KestreLynxを再起動し、起動時のスキャンを実行します。
+
+クラスタ内で実行している場合は、次のコマンドで再起動します。
+
+```bash
+kubectl rollout restart -n kestrelynx deployment/kestrelynx
+```
+
+クラスタの外から`docker run`で起動した場合は、Dockerホストで次のコマンドを実行します。
+
+```bash
+docker restart kestrelynx
+```
+
+スキャンが終わったら、ワークロードごとの修正先をログで確認します。
 
 クラスタ内で実行している場合は、次のコマンドで確認します。
 
@@ -261,6 +284,15 @@ kubectl logs -n kestrelynx deployment/kestrelynx | grep "automatic fix target"
 ```bash
 docker logs kestrelynx 2>&1 | grep "automatic fix target"
 ```
+
+次の出力例の1行目は修正先が決まったワークロード、2行目は決まらなかったワークロードのログです。
+
+```text
+time=2026-06-01T09:02:15.123Z level=INFO msg="automatic fix target" workload=deployment/example/web/app built_from="example-org/web@main Dockerfile docker/Dockerfile, dependencies in . (node)" deployed_from="example-org/infra@main manifest apps/web.yaml"
+time=2026-06-01T09:02:15.123Z level=INFO msg="automatic fix target: not decided, write a mapping for the workload in remediation.mappings to set one" workload=deployment/example/worker/app no_build_source="no workflow of an installed repository pushes its image name with docker/build-push-action" no_deploying_file="no manifest of an installed repository defines the workload with its container"
+```
+
+ログの行の読み方は[修正先の決まり方](remediation-setup.md#automatic-targets)を参照してください。
 
 PRの状態は、通知の[「Pull Request」の行](remediation-results.md#slack-fields)で確認してください。
 
@@ -598,48 +630,50 @@ v0.10.0以前のマニフェストで本体を導入した場合や、本体の�
 対象は、apkを使い、Trivyが`alpine`・`wolfi`・`chainguard`と報告するイメージです。
 
 先に[Sensor](#kubernetes-runtime)を有効にし、[GitHub Appを登録](#kubernetes-fix-plans)してください。
-言語パッケージの更新と同じ[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)も必要です（詳細は[対象と前提](remediation-removal.md#removal-requirements)を参照）。
+詳しい条件は[対象と前提](remediation-removal.md#removal-requirements)を参照してください。
 
-apkで削除を試算する作業用Podのnamespaceを準備してから、設定を反映します。
+次の手順で作業用Podを準備し、パッケージの削除PRを有効にします。
 
-1. KestreLynxのリポジトリのルートディレクトリに移動する
+1. 作業用Podの[導入条件](remediation-setup-work-pods.md#work-pod-requirements)を確認する
 
-    手元にない場合は、次のコマンドで取得して移動します。
-
-    ```bash
-    git clone https://github.com/kitsunetrail/kestrelynx.git
-    cd kestrelynx
-    ```
-
-2. `deploy/kubernetes/work-offline/`のマニフェストを次の順で適用する
-
-    `deploy/kubernetes/work/`の値を変えた場合は、適用前に[`work-offline/`のマニフェストに書く値](remediation-removal.md#work-offline-values)を確認し、マニフェストを編集してください。
+2. 次のコマンドで作業用Podのマニフェストを適用する
 
     ```bash
-    kubectl apply -f deploy/kubernetes/work-offline/00-namespace.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/30-resourcequota.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/40-networkpolicy.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/52-policy-params.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/51-validatingadmissionpolicybinding.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/10-rbac.yaml
+    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work.yaml
     ```
 
-3. 作業用のディレクトリに戻り、`config.yml`の既存の設定に、次の例で`# 追加`を付けた2行を加える
+    言語パッケージの更新のために適用済みの場合は、この手順は不要です。
+
+    名前・イメージのリポジトリ・アーキテクチャ（配布時は`amd64`）・アドレス範囲を配置先に合わせて変える場合は、[マニフェストの値を変える場合](remediation-setup-work-pods.md#work-pod-manifests)に従って編集してから適用してください。
+
+3. 次のコマンドでapkで削除を試算するPodのマニフェストを適用する
+
+    ```bash
+    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work-offline.yaml
+    ```
+
+    手順2の`kubernetes-work.yaml`で配布時の値を変えた場合は、[`kubernetes-work-offline.yaml`に書く値](remediation-removal.md#work-offline-values)に従って編集してから適用してください。
+
+4. 次の例で`# 追加`を付けた行のうち、作業用のディレクトリの`config.yml`にまだない行だけを加える
 
     ```yaml
     runtime:
       enabled: true
-    remediation:
-      worker:
-        kubernetes:
-          namespace: kestrelynx-work  # 作業用Podの準備で指定した値
+    remediation:  # 追加（すでにある場合は重ねて書かず、その下に足りない行だけを追加）
+      worker:  # 追加（同上）
+        kubernetes:  # 追加（同上）
+          namespace: kestrelynx-work  # 追加（手順2で適用した作業用namespaceの名前）
       package_removal:  # 追加
-        enabled: true  # 追加
+        enabled: true  # 追加（falseの場合はtrueに変更）
     ```
+
+    同じキーを2回書くと、KestreLynxは`config.yml`を読み込めず、起動しません。
+
+    作業用ServiceAccount名やPriorityClass名を変えた場合は、[設定](remediation-setup-work-pods.md#work-pod-config)に従って`config.yml`の値もそろえてください。
 
     残すパッケージ（`keep`）や観測日数の指定は、[パッケージの削除PRの設定](remediation-removal.md#removal-settings)を参照してください。
 
-4. 作業用のディレクトリで次のコマンドを実行して変更を反映する
+5. 作業用のディレクトリで次のコマンドを実行して変更を反映する
 
     ```bash
     kubectl create secret generic kestrelynx-config \
@@ -650,7 +684,7 @@ apkで削除を試算する作業用Podのnamespaceを準備してから、設�
     kubectl rollout status -n kestrelynx deployment/kestrelynx
     ```
 
-5. SensorがeBPFでイベントを観測できていることを確認する
+6. SensorがeBPFでイベントを観測できていることを確認する
 
     Slackのスキャン通知に[Sensorの警告](slack-warnings-display.md#sensor-warnings)が出ていないこと、またはWebhookの[`runtime.events_status`](webhook-runtime-reference.md#sensor-fields)が`ok`であることを確認してください。
 
@@ -660,7 +694,7 @@ apkで削除を試算する作業用Podのnamespaceを準備してから、設�
     kubectl logs -n kestrelynx-runtime -l app.kubernetes.io/name=kestrelynx-sensor -c sensor --tail=-1 --prefix
     ```
 
-6. Sensorの導入前から動いている対象のコンテナを、Sensorの稼働中に作り直す
+7. Sensorの導入前から動いている対象のコンテナを、Sensorの稼働中に作り直す
 
 対象のすべてのコンテナで起動時から`observation_days`日（既定7日）の観測が続くと、それ以降のスキャンで初めて削除候補が出ます。
 

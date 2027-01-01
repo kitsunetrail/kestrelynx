@@ -17,9 +17,11 @@ Only if you are updating language packages, follow [Mapping the source](remediat
 Prepare work Pods in this order.
 
 1. Check the [requirements](#work-pod-requirements)
-2. Edit the files following [Preparing the manifests](#work-pod-manifests)
-3. Run the commands in [Applying the manifests](#work-pod-apply)
-4. Follow [Configuration](#work-pod-config) to configure the work namespace, then return to the appropriate section of the Kubernetes setup guide
+2. [Apply the manifest](#work-pod-apply)
+
+    Only if you need to change the supplied values, follow [Changing manifest values](#work-pod-manifests) to edit the manifest before applying it.
+
+3. Follow [Configuration](#work-pod-config) to configure the work namespace, then return to the appropriate section of the Kubernetes setup guide
 
     - For language package updates, return to [Enabling remediation plans and pull requests](getting-started-kubernetes.md#kubernetes-fix-plans)
     - For package removal pull requests, return to [Enabling package removal pull requests](getting-started-kubernetes.md#kubernetes-removal)
@@ -41,22 +43,50 @@ Check that the cluster and nodes running work Pods meet these requirements.
 At least `144Mi` is needed because the largest result log is about 94.56 MiB through the API and about 143.69 MiB when stored on a node.
 KestreLynx rejects results that are incomplete because the log was truncated or rotated.
 
-### Preparing the manifests {#work-pod-manifests}
+### Applying the manifests {#work-pod-apply}
 
-Adjust the names, allowed images, and network destinations for work Pods in the supplied manifests.
+Apply the prepared manifests to create the work namespace, its restrictions, and additional permissions for KestreLynx.
 
-1. Go to the root of the KestreLynx repository containing `deploy/kubernetes/work/`
+If you need to change any values, follow [Changing manifest values](#work-pod-manifests) to edit the manifest before applying it.
 
-    If you do not have a local copy, obtain it and enter the directory with these commands.
+To use the supplied values, run the following command to apply `kubernetes-work.yaml` directly.
+It applies the namespace, restrictions, policy parameters, policy and binding, and permissions in that order.
+
+```sh
+kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work.yaml
+```
+
+The work namespace enforces the Pod Security `restricted` profile, and the work ServiceAccount has no permissions or token.
+The supplied ResourceQuota limits the Pod count to 8 and also limits CPU, memory, and ephemeral storage.
+
+Applying the Role and RoleBinding grants KestreLynx the following additional permissions only in the work namespace.
+
+| Resource | Additional operations |
+| --- | --- |
+| `pods` | `create`, `get`, `list`, `delete` |
+| `pods/attach` | `create` and `get` for connections that send input files to the receiving container's standard input |
+| `pods/log` | `get` to collect encrypted results |
+
+The scanning ClusterRole is read-only, and no permissions to operate on other resources, including Secrets, are added.
+See [work Pod execution](remediation-worker-logic.md#kubernetes-work-pods) for Pod safeguards and execution conditions.
+
+### Changing manifest values {#work-pod-manifests}
+
+Follow these steps to edit and apply the manifest if your installation requires different names for the work namespace, work ServiceAccount, or PriorityClass, a different KestreLynx ServiceAccount name or namespace, different image repositories or architecture, or different DNS selectors or address ranges in the NetworkPolicy.
+
+1. Run the following command to download `kubernetes-work.yaml`
 
     ```sh
-    git clone https://github.com/kitsunetrail/kestrelynx.git
-    cd kestrelynx
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work.yaml
     ```
 
-2. Edit the files in `deploy/kubernetes/work/` using the following tables
+2. Edit `kubernetes-work.yaml` using the tables below
 
-All filenames in the tables are relative to `deploy/kubernetes/work/`.
+3. Run the following command to apply the edited manifest
+
+    ```sh
+    kubectl apply -f kubernetes-work.yaml
+    ```
 
 In the supplied manifests, the work namespace, work ServiceAccount, and PriorityClass are all named `kestrelynx-work`.
 
@@ -65,46 +95,46 @@ If you change a name, set all keys in the table for the name you are changing to
 
 The following table lists the keys to change when renaming the work namespace.
 
-| File | Keys |
+| Resource | Keys |
 | --- | --- |
-| `00-namespace.yaml` | Namespace `metadata.name`, ServiceAccount `metadata.namespace` |
-| `10-rbac.yaml` | Role and RoleBinding `metadata.namespace` |
-| `30-resourcequota.yaml` | `metadata.namespace` |
-| `40-networkpolicy.yaml` | `metadata.namespace` |
-| `51-validatingadmissionpolicybinding.yaml` | `spec.paramRef.namespace`, `spec.matchResources.namespaceSelector.matchLabels["kubernetes.io/metadata.name"]` |
-| `52-policy-params.yaml` | `metadata.namespace` |
+| Namespace and ServiceAccount | Namespace `metadata.name`, ServiceAccount `metadata.namespace` |
+| Role and RoleBinding | `metadata.namespace` |
+| ResourceQuota | `metadata.namespace` |
+| NetworkPolicy `kestrelynx-work` | `metadata.namespace` |
+| ValidatingAdmissionPolicyBinding | `spec.paramRef.namespace`, `spec.matchResources.namespaceSelector.matchLabels["kubernetes.io/metadata.name"]` |
+| ConfigMap `kestrelynx-work-policy` | `metadata.namespace` |
 
 The following table lists the keys to change when renaming the work ServiceAccount.
 
-| File | Keys |
+| Resource | Keys |
 | --- | --- |
-| `00-namespace.yaml` | ServiceAccount `metadata.name` |
-| `52-policy-params.yaml` | `data.serviceAccount` |
+| ServiceAccount | `metadata.name` |
+| ConfigMap `kestrelynx-work-policy` | `data.serviceAccount` |
 
 The following table lists the keys to change when renaming the PriorityClass.
 
-| File | Keys |
+| Resource | Keys |
 | --- | --- |
-| `20-priorityclass.yaml` | `metadata.name` |
-| `52-policy-params.yaml` | `data.priorityClass` |
+| PriorityClass | `metadata.name` |
+| ConfigMap `kestrelynx-work-policy` | `data.priorityClass` |
 
-Even when renaming resources, do not change `metadata.name` in `50-validatingadmissionpolicy.yaml` or `51-validatingadmissionpolicybinding.yaml` from `kestrelynx-work`.
+Even when renaming resources, do not change `metadata.name` in the ValidatingAdmissionPolicy or ValidatingAdmissionPolicyBinding from `kestrelynx-work`.
 
 Before creating work Pods, KestreLynx checks that the Pod creation policy named `kestrelynx-work` is enforced.
 Changing `metadata.name` prevents KestreLynx from confirming that the Pod creation policy is enforced, so language-package updates that use work Pods require manual handling (`work_admission_unverified`).
 
-Do not change `preemptionPolicy: Never` in `20-priorityclass.yaml` either.
+Do not change `preemptionPolicy: Never` in the PriorityClass either.
 Changing `preemptionPolicy` makes language-package updates that use work Pods require manual handling (`work_priority_class_missing`).
 
 In the three tables with a "Value in supplied manifests" column, edit the listed keys only for items whose values in the supplied manifests differ from your installation.
 
-In `10-rbac.yaml`, align the KestreLynx ServiceAccount name and namespace with your installation.
+In the RoleBinding `kestrelynx-work`, align the KestreLynx ServiceAccount name and namespace with your installation.
 
 | Value to align | Keys | Value in supplied manifests |
 | --- | --- | --- |
 | KestreLynx ServiceAccount name and namespace | RoleBinding `subjects[0].name` and `subjects[0].namespace` | Name and namespace: `kestrelynx` |
 
-In `52-policy-params.yaml`, align the image repositories and architecture with your installation.
+In the ConfigMap `kestrelynx-work-policy`, align the image repositories and architecture with your installation.
 
 | Value to align | Keys | Value in supplied manifests |
 | --- | --- | --- |
@@ -135,7 +165,7 @@ The failure details show the repository name that needs to be added.
 
 If none of the repositories in `workRepositories` match any of KestreLynx's work images, all language-package updates that use work Pods require manual handling (`work_admission_unverified`).
 
-In `40-networkpolicy.yaml`, align the NetworkPolicy DNS selectors and outbound TCP 443 address ranges with your installation.
+In the NetworkPolicy `kestrelynx-work`, align the DNS selectors and outbound TCP 443 address ranges with your installation.
 
 | Value to align | Keys | Value in supplied manifests |
 | --- | --- | --- |
@@ -147,38 +177,6 @@ The supplied example allows outbound TCP 443 to destinations in `cidr: 0.0.0.0/0
 Include the cluster's Pod, Service, and node address ranges in the exclusions in `except`.
 
 See [Work containers](configuration-remediation.md#remediation-worker) for image source settings and [Work container network](outbound-communication.md#worker-network) for the scope of network restrictions.
-
-### Applying the manifests {#work-pod-apply}
-
-Apply the prepared manifests to create the work namespace, its restrictions, and additional permissions for KestreLynx.
-
-Run these commands in order from the root of the KestreLynx repository.
-They apply the namespace, restrictions, policy parameters, policy and binding, and permissions in that order.
-
-```sh
-kubectl apply -f deploy/kubernetes/work/00-namespace.yaml
-kubectl apply -f deploy/kubernetes/work/20-priorityclass.yaml
-kubectl apply -f deploy/kubernetes/work/30-resourcequota.yaml
-kubectl apply -f deploy/kubernetes/work/40-networkpolicy.yaml
-kubectl apply -f deploy/kubernetes/work/52-policy-params.yaml
-kubectl apply -f deploy/kubernetes/work/50-validatingadmissionpolicy.yaml
-kubectl apply -f deploy/kubernetes/work/51-validatingadmissionpolicybinding.yaml
-kubectl apply -f deploy/kubernetes/work/10-rbac.yaml
-```
-
-The work namespace enforces the Pod Security `restricted` profile, and the work ServiceAccount has no permissions or token.
-The supplied ResourceQuota limits the Pod count to 8 and also limits CPU, memory, and ephemeral storage.
-
-Applying the Role and RoleBinding grants KestreLynx the following additional permissions only in the work namespace.
-
-| Resource | Additional operations |
-| --- | --- |
-| `pods` | `create`, `get`, `list`, `delete` |
-| `pods/attach` | `create` and `get` for connections that send input files to the receiving container's standard input |
-| `pods/log` | `get` to collect encrypted results |
-
-The scanning ClusterRole is read-only, and no permissions to operate on other resources, including Secrets, are added.
-See [work Pod execution](remediation-worker-logic.md#kubernetes-work-pods) for Pod safeguards and execution conditions.
 
 ### Configuration {#work-pod-config}
 

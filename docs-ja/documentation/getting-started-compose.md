@@ -96,14 +96,39 @@ GitHub Appを登録すると、`config.yml`の編集もKestreLynxの再起動も
 2. コマンドが表示したURLをブラウザで開き、GitHubの画面で「Create GitHub App」を押す
 3. 続けて表示されるページの1行の文字列をコピーし、コマンドに貼り付けてEnterキーで送信する
 4. コマンドが表示したインストール用のリンクを開き、KestreLynxに扱わせるリポジトリ（イメージをビルドするリポジトリと、Composeファイルを置いているリポジトリ）を選んでインストールする
+
 登録をやり直す場合、別のアカウントでサインインしていた場合、所有者が複数ある場合（所有者ごとにコマンドを実行）は、[GitHub Appを登録する](remediation-setup.md#register-github-app)を参照してください。
 
+登録が成功すると、コマンドの出力の末尾付近に、次のスキャンから有効になる機能が表示されます。
+既定の設定では、次のように表示されます。
+
+```text
+From the next cycle, KestreLynx makes fix plans and opens pull requests. No change of the configuration file and no restart is needed.
+```
+
 KestreLynxは、`remediation.mappings`に書かれていない稼働中のワークロードの修正先を、アプリをインストールしたリポジトリから自動で決めます。
-次のスキャンの後に、ワークロードごとの修正先をログで確認できます。
+登録後に始まる最初のスキャンで、修正先の判定を開始します。
+
+次のスキャンを待たずに修正先を確認したい場合は、`docker-compose.yml`のあるディレクトリで次のコマンドを実行してKestreLynxを再起動し、起動時のスキャンを実行します。
+
+```bash
+docker compose restart
+```
+
+スキャンが終わったら、次のコマンドでワークロードごとの修正先をログで確認します。
 
 ```bash
 docker compose logs kestrelynx 2>&1 | grep "automatic fix target"
 ```
+
+次の出力例の1行目は修正先が決まったワークロード、2行目は決まらなかったワークロードのログです。
+
+```text
+time=2026-06-01T09:02:15.123Z level=INFO msg="automatic fix target" workload=compose/shop/web built_from="example-org/web@main Dockerfile Dockerfile, dependencies in . (node)" deployed_from="example-org/infra@main Compose file docker-compose.yml, service web"
+time=2026-06-01T09:02:15.123Z level=INFO msg="automatic fix target: not decided, write a mapping for the workload in remediation.mappings to set one" workload=compose/shop/worker no_build_source="no workflow of an installed repository pushes its image name with docker/build-push-action" no_deploying_file="no Compose file of an installed repository is at the place its containers name and defines the service with its image"
+```
+
+ログの行の読み方は[修正先の決まり方](remediation-setup.md#automatic-targets)を参照してください。
 
 PRの状態は、通知の[「Pull Request」の行](remediation-results.md#slack-fields)で確認してください。
 

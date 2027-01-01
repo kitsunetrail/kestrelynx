@@ -17,9 +17,11 @@ Mavenの更新はKestreLynxによる`pom.xml`の編集とTrivyの検査で行う
 作業用Podの準備は、次の順に進めます。
 
 1. [導入条件](#work-pod-requirements)を確認する
-2. [マニフェストの準備](#work-pod-manifests)に従ってファイルを編集する
-3. [マニフェストの適用](#work-pod-apply)のコマンドを実行する
-4. [設定](#work-pod-config)に従って作業用namespaceを設定し、目的に応じてKubernetesのセットアップの次の手順に戻る
+2. [マニフェストを適用する](#work-pod-apply)
+
+    配布時の値を変える場合だけ、[マニフェストの値を変える場合](#work-pod-manifests)に従って適用前に編集します。
+
+3. [設定](#work-pod-config)に従って作業用namespaceを設定し、目的に応じてKubernetesのセットアップの次の手順に戻る
 
     - 言語パッケージの更新を準備する場合は、[修正計画と修正PRを有効にする](getting-started-kubernetes.md#kubernetes-fix-plans)に戻る
     - パッケージの削除PRを準備する場合は、[パッケージの削除PRを有効にする](getting-started-kubernetes.md#kubernetes-removal)に戻る
@@ -41,22 +43,50 @@ Mavenの更新はKestreLynxによる`pom.xml`の編集とTrivyの検査で行う
 `144Mi`以上が必要なのは、最大の結果ログがAPI経由では約94.56 MiB、ノード上の保存時には約143.69 MiBになるためです。
 ログの切り詰めやローテーションで結果が欠けると、KestreLynxはその結果を採用しません。
 
-### マニフェストの準備 {#work-pod-manifests}
+### マニフェストの適用 {#work-pod-apply}
 
-作業用Podの名前・許可するイメージ・通信先を、配布マニフェストで配置先に合わせます。
+用意したマニフェストを適用し、作業用namespaceと制限、KestreLynxに追加する操作権限を作成します。
 
-1. `deploy/kubernetes/work/`があるKestreLynxのリポジトリのルートへ移動する
+値を変える場合は、[マニフェストの値を変える場合](#work-pod-manifests)に従って編集してから適用してください。
 
-    手元にない場合は、次のコマンドで取得して移動します。
+配布時の値を使う場合は、次のコマンドで`kubernetes-work.yaml`をそのまま適用します。
+namespace、制限、ポリシーのパラメータ、ポリシーとbinding、操作権限の順に適用されます。
+
+```sh
+kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work.yaml
+```
+
+作業用namespaceにはPod Securityの`restricted`を適用し、作業用ServiceAccountには権限やトークンを持たせません。
+配布するResourceQuotaはPod数を8に制限し、CPU・メモリ・一時ストレージにも上限を設けます。
+
+RoleとRoleBindingを適用した場合だけ、作業用namespaceに限ってKestreLynxへ次の権限を追加します。
+
+| 対象 | 追加する操作 |
+| --- | --- |
+| `pods` | `create`・`get`・`list`・`delete` |
+| `pods/attach` | 入力ファイルを受信用コンテナの標準入力へ送る接続の`create`・`get` |
+| `pods/log` | 暗号化した結果を回収するための`get` |
+
+スキャン用ClusterRoleは読み取り専用で、Secretを含むほかのリソースの操作権限は追加しません。
+Podの安全策と実行条件は[作業用Podの実行](remediation-worker-logic.md#kubernetes-work-pods)を参照してください。
+
+### マニフェストの値を変える場合 {#work-pod-manifests}
+
+作業用namespace・作業用ServiceAccount・PriorityClassの名前、KestreLynxのServiceAccount名とnamespace、イメージのリポジトリ、アーキテクチャ、NetworkPolicyのDNSの選択条件とアドレス範囲のいずれかが配布時の値と異なる場合は、次の手順でマニフェストを編集して適用します。
+
+1. 次のコマンドで`kubernetes-work.yaml`を取得する
 
     ```sh
-    git clone https://github.com/kitsunetrail/kestrelynx.git
-    cd kestrelynx
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work.yaml
     ```
 
-2. `deploy/kubernetes/work/`内のファイルを、次の表に従って編集する
+2. 下の表に従って`kubernetes-work.yaml`を編集する
 
-表のファイル名は、すべて`deploy/kubernetes/work/`からの相対パスです。
+3. 次のコマンドで編集したマニフェストを適用する
+
+    ```sh
+    kubectl apply -f kubernetes-work.yaml
+    ```
 
 配布マニフェストでは、作業用namespace・作業用ServiceAccount・PriorityClassの名前はいずれも`kestrelynx-work`です。
 
@@ -65,46 +95,46 @@ Mavenの更新はKestreLynxによる`pom.xml`の編集とTrivyの検査で行う
 
 作業用namespaceの名前を変える場合に書き換えるキーは、次のとおりです。
 
-| ファイル | キー |
+| リソース | キー |
 | --- | --- |
-| `00-namespace.yaml` | Namespaceの`metadata.name`、ServiceAccountの`metadata.namespace` |
-| `10-rbac.yaml` | RoleとRoleBindingの`metadata.namespace` |
-| `30-resourcequota.yaml` | `metadata.namespace` |
-| `40-networkpolicy.yaml` | `metadata.namespace` |
-| `51-validatingadmissionpolicybinding.yaml` | `spec.paramRef.namespace`、`spec.matchResources.namespaceSelector.matchLabels["kubernetes.io/metadata.name"]` |
-| `52-policy-params.yaml` | `metadata.namespace` |
+| NamespaceとServiceAccount | Namespaceの`metadata.name`、ServiceAccountの`metadata.namespace` |
+| RoleとRoleBinding | `metadata.namespace` |
+| ResourceQuota | `metadata.namespace` |
+| NetworkPolicy `kestrelynx-work` | `metadata.namespace` |
+| ValidatingAdmissionPolicyBinding | `spec.paramRef.namespace`、`spec.matchResources.namespaceSelector.matchLabels["kubernetes.io/metadata.name"]` |
+| ConfigMap `kestrelynx-work-policy` | `metadata.namespace` |
 
 作業用ServiceAccountの名前を変える場合に書き換えるキーは、次のとおりです。
 
-| ファイル | キー |
+| リソース | キー |
 | --- | --- |
-| `00-namespace.yaml` | ServiceAccountの`metadata.name` |
-| `52-policy-params.yaml` | `data.serviceAccount` |
+| ServiceAccount | `metadata.name` |
+| ConfigMap `kestrelynx-work-policy` | `data.serviceAccount` |
 
 PriorityClassの名前を変える場合に書き換えるキーは、次のとおりです。
 
-| ファイル | キー |
+| リソース | キー |
 | --- | --- |
-| `20-priorityclass.yaml` | `metadata.name` |
-| `52-policy-params.yaml` | `data.priorityClass` |
+| PriorityClass | `metadata.name` |
+| ConfigMap `kestrelynx-work-policy` | `data.priorityClass` |
 
-名前を変える場合も、`50-validatingadmissionpolicy.yaml`と`51-validatingadmissionpolicybinding.yaml`の`metadata.name`は`kestrelynx-work`から変えないでください。
+名前を変える場合も、ValidatingAdmissionPolicyとValidatingAdmissionPolicyBindingの`metadata.name`は`kestrelynx-work`から変えないでください。
 
 KestreLynxは作業用Podを作る前に、`kestrelynx-work`という名前のPod作成規則が有効かを確かめます。
 `metadata.name`を変えると、Pod作成規則が有効かを確かめられず、作業用Podを使う言語パッケージの更新が手動対応になります（`work_admission_unverified`）。
 
-`20-priorityclass.yaml`の`preemptionPolicy: Never`も変えないでください。
+PriorityClassの`preemptionPolicy: Never`も変えないでください。
 `preemptionPolicy`を変えると、作業用Podを使う言語パッケージの更新が手動対応になります（`work_priority_class_missing`）。
 
 「配布時の値」の列がある3つの表では、配布時の値が配置先と異なる項目だけ、記載されたキーを書き換えます。
 
-`10-rbac.yaml`では、KestreLynxのServiceAccount名とnamespaceを配置先に合わせます。
+RoleBinding `kestrelynx-work`では、KestreLynxのServiceAccount名とnamespaceを配置先に合わせます。
 
 | 合わせる値 | キー | 配布時の値 |
 | --- | --- | --- |
 | KestreLynxのServiceAccount名とnamespace | RoleBindingの`subjects[0].name`と`subjects[0].namespace` | 名前・namespaceともに`kestrelynx` |
 
-`52-policy-params.yaml`では、イメージのリポジトリとアーキテクチャを配置先に合わせます。
+ConfigMap `kestrelynx-work-policy`では、イメージのリポジトリとアーキテクチャを配置先に合わせます。
 
 | 合わせる値 | キー | 配布時の値 |
 | --- | --- | --- |
@@ -135,7 +165,7 @@ KestreLynxは作業用Podを作る前に、`kestrelynx-work`という名前のPo
 
 `workRepositories`のどのリポジトリもKestreLynxの作業用イメージと一致しない場合は、作業用Podを使う言語パッケージの更新がすべて手動対応になります（`work_admission_unverified`）。
 
-`40-networkpolicy.yaml`では、NetworkPolicyのDNSの選択条件とTCP443の送信先のアドレス範囲を配置先に合わせます。
+NetworkPolicy `kestrelynx-work`では、DNSの選択条件とTCP443の送信先のアドレス範囲を配置先に合わせます。
 
 | 合わせる値 | キー | 配布時の値 |
 | --- | --- | --- |
@@ -147,38 +177,6 @@ KestreLynxは作業用Podを作る前に、`kestrelynx-work`という名前のPo
 クラスタのPod・Service・ノードのアドレス範囲を、除外する`except`に反映してください。
 
 イメージの取得先の設定は[作業用コンテナ](configuration-remediation.md#remediation-worker)、通信制限の範囲は[作業用コンテナのネットワーク](outbound-communication.md#worker-network)を参照してください。
-
-### マニフェストの適用 {#work-pod-apply}
-
-用意したマニフェストを適用し、作業用namespaceと制限、KestreLynxに追加する操作権限を作成します。
-
-KestreLynxのリポジトリのルートで、次のコマンドを順に実行します。
-namespace、制限、ポリシーのパラメータ、ポリシーとbinding、操作権限の順に適用します。
-
-```sh
-kubectl apply -f deploy/kubernetes/work/00-namespace.yaml
-kubectl apply -f deploy/kubernetes/work/20-priorityclass.yaml
-kubectl apply -f deploy/kubernetes/work/30-resourcequota.yaml
-kubectl apply -f deploy/kubernetes/work/40-networkpolicy.yaml
-kubectl apply -f deploy/kubernetes/work/52-policy-params.yaml
-kubectl apply -f deploy/kubernetes/work/50-validatingadmissionpolicy.yaml
-kubectl apply -f deploy/kubernetes/work/51-validatingadmissionpolicybinding.yaml
-kubectl apply -f deploy/kubernetes/work/10-rbac.yaml
-```
-
-作業用namespaceにはPod Securityの`restricted`を適用し、作業用ServiceAccountには権限やトークンを持たせません。
-配布するResourceQuotaはPod数を8に制限し、CPU・メモリ・一時ストレージにも上限を設けます。
-
-RoleとRoleBindingを適用した場合だけ、作業用namespaceに限ってKestreLynxへ次の権限を追加します。
-
-| 対象 | 追加する操作 |
-| --- | --- |
-| `pods` | `create`・`get`・`list`・`delete` |
-| `pods/attach` | 入力ファイルを受信用コンテナの標準入力へ送る接続の`create`・`get` |
-| `pods/log` | 暗号化した結果を回収するための`get` |
-
-スキャン用ClusterRoleは読み取り専用で、Secretを含むほかのリソースの操作権限は追加しません。
-Podの安全策と実行条件は[作業用Podの実行](remediation-worker-logic.md#kubernetes-work-pods)を参照してください。
 
 ### 設定 {#work-pod-config}
 

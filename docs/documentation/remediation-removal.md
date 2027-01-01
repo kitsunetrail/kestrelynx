@@ -44,19 +44,37 @@ Before enabling package removal PRs, check the image and environment requirement
 
 Follow the “Enabling package removal pull requests” section of the setup guide for [Docker](getting-started-docker.md#docker-removal), [Docker Compose](getting-started-compose.md#compose-removal), or [Kubernetes](getting-started-kubernetes.md#kubernetes-removal).
 
-### Values for the `work-offline/` manifests {#work-offline-values}
+### Values for `kubernetes-work-offline.yaml` {#work-offline-values}
 
-If you changed values in `deploy/kubernetes/work/` when [preparing the work Pod manifests](remediation-setup-work-pods.md#work-pod-manifests), use the following values for the same keys in the files of the same name in `work-offline/`.
+If you changed values in `kubernetes-work.yaml` as described in [Changing manifest values](remediation-setup-work-pods.md#work-pod-manifests), apply `kubernetes-work.yaml` first, then follow these steps to apply the manifest for the simulation Pods.
 
-| Value changed in `work/` | Value to use in `work-offline/` |
+1. Run the following command to download `kubernetes-work-offline.yaml`.
+
+    ```bash
+    curl -fsSLO https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work-offline.yaml
+    ```
+
+2. Edit `kubernetes-work-offline.yaml` using the table below.
+
+3. Run the following command to apply the edited manifest.
+
+    ```bash
+    kubectl apply -f kubernetes-work-offline.yaml
+    ```
+
+Use the following values for the same keys in the corresponding resources in `kubernetes-work-offline.yaml`.
+
+| Value changed in `kubernetes-work.yaml` | Value to use in `kubernetes-work-offline.yaml` |
 | --- | --- |
 | Work namespace name | New name with `-offline` appended (63 characters maximum in total) |
-| Work ServiceAccount name and PriorityClass name | Same names as in `work/` |
-| Main KestreLynx Pod's ServiceAccount name and namespace, `data.receiverRepository`, `data.arch` | Same values as in `work/` |
-| `data.workRepositories` (when using a mirror via `remediation.worker.registry`) | Value of `remediation.worker.registry` followed by `/library/alpine` |
+| Work ServiceAccount name and PriorityClass name | Same names as in `kubernetes-work.yaml` |
+| Main KestreLynx Pod's ServiceAccount name and namespace in the RoleBinding `kestrelynx-work`, `data.receiverRepository` and `data.arch` in the ConfigMap `kestrelynx-work-policy` | Same values as in `kubernetes-work.yaml` |
+| `data.workRepositories` in the ConfigMap `kestrelynx-work-policy` (when using a mirror via `remediation.worker.registry`) | Value of `remediation.worker.registry` followed by `/library/alpine` |
 
-Keep `metadata.name` in `51-validatingadmissionpolicybinding.yaml` set to `kestrelynx-work-offline`.
-The simulation Pods reuse the resources created by `20-priorityclass.yaml` and `50-validatingadmissionpolicy.yaml` in `work/`, and `spec.egress` in `work-offline/40-networkpolicy.yaml` stays an empty list (`[]`).
+Keep `metadata.name` of the ValidatingAdmissionPolicyBinding set to `kestrelynx-work-offline`.
+Keep `spec.egress` of the NetworkPolicy `kestrelynx-work-offline` in `kubernetes-work-offline.yaml` set to an empty list (`[]`).
+
+The simulation Pods share the PriorityClass (`kestrelynx-work` by default) and ValidatingAdmissionPolicy `kestrelynx-work` created by `kubernetes-work.yaml`.
 
 ## Settings {#removal-settings}
 

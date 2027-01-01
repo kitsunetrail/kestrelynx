@@ -247,8 +247,31 @@ Follow these four steps to register a GitHub App.
 
 See [Registering a GitHub App](remediation-setup.md#register-github-app) if you need to register again, if you signed in with a different account, or if the repositories have multiple owners (run the command for each owner).
 
+When registration succeeds, the command lists the features that take effect starting with the next scan near the end of its output.
+With the default settings, it displays the following line.
+
+```text
+From the next cycle, KestreLynx makes fix plans and opens pull requests. No change of the configuration file and no restart is needed.
+```
+
 For each running workload not listed in `remediation.mappings`, KestreLynx automatically selects the fix target from the repositories the app is installed on.
-After the next scan, you can check the fix target for each workload in the logs.
+KestreLynx begins determining the fix targets during the first scan that starts after registration is complete.
+
+To check the fix targets without waiting for the next scan, restart KestreLynx to run the startup scan.
+
+If you run KestreLynx inside the cluster, use the following command to restart it.
+
+```bash
+kubectl rollout restart -n kestrelynx deployment/kestrelynx
+```
+
+If you started KestreLynx outside the cluster with `docker run`, run the following command on the Docker host.
+
+```bash
+docker restart kestrelynx
+```
+
+After the scan finishes, check the fix target for each workload in the logs.
 
 If you run KestreLynx inside the cluster, use the following command.
 
@@ -261,6 +284,15 @@ If you run KestreLynx outside the cluster, run the following command on the Dock
 ```bash
 docker logs kestrelynx 2>&1 | grep "automatic fix target"
 ```
+
+In this sample output, KestreLynx determined the fix target for the workload on the first line but could not determine it for the workload on the second line.
+
+```text
+time=2026-06-01T09:02:15.123Z level=INFO msg="automatic fix target" workload=deployment/example/web/app built_from="example-org/web@main Dockerfile docker/Dockerfile, dependencies in . (node)" deployed_from="example-org/infra@main manifest apps/web.yaml"
+time=2026-06-01T09:02:15.123Z level=INFO msg="automatic fix target: not decided, write a mapping for the workload in remediation.mappings to set one" workload=deployment/example/worker/app no_build_source="no workflow of an installed repository pushes its image name with docker/build-push-action" no_deploying_file="no manifest of an installed repository defines the workload with its container"
+```
+
+For help reading the log lines, see [Automatic selection of fix targets](remediation-setup.md#automatic-targets).
 
 Check the PR status on the [“Pull request” line](remediation-results.md#slack-fields) in the notification.
 
@@ -598,48 +630,50 @@ KestreLynx opens a PR that adds instructions to the Dockerfile to remove vulnera
 This applies to images that use apk and have a Trivy OS family of `alpine`, `wolfi`, or `chainguard`.
 
 First, enable the [Sensor](#kubernetes-runtime) and [register a GitHub App](#kubernetes-fix-plans).
-You also need to complete the same [work Pod setup](remediation-setup-work-pods.md#kubernetes-language-updates) used for language package updates. For details, see [Supported images and requirements](remediation-removal.md#removal-requirements).
+For details, see [Supported images and requirements](remediation-removal.md#removal-requirements).
 
-Prepare the namespace for the work Pods that use apk to simulate removal, then apply the configuration.
+Follow these steps to prepare work Pods and enable package removal PRs.
 
-1. Change to the root directory of the KestreLynx repository.
+1. Check the [requirements](remediation-setup-work-pods.md#work-pod-requirements) for work Pods.
 
-    If you do not have a local copy, run the following commands to clone the repository and enter its root directory.
-
-    ```bash
-    git clone https://github.com/kitsunetrail/kestrelynx.git
-    cd kestrelynx
-    ```
-
-2. Apply the manifests in `deploy/kubernetes/work-offline/` in the following order.
-
-    If you changed values in `deploy/kubernetes/work/`, check [Values for the `work-offline/` manifests](remediation-removal.md#work-offline-values) and edit the manifests before applying them.
+2. Run the following command to apply the work Pod manifest.
 
     ```bash
-    kubectl apply -f deploy/kubernetes/work-offline/00-namespace.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/30-resourcequota.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/40-networkpolicy.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/52-policy-params.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/51-validatingadmissionpolicybinding.yaml
-    kubectl apply -f deploy/kubernetes/work-offline/10-rbac.yaml
+    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work.yaml
     ```
 
-3. Return to the working directory and add the two lines marked `# added` in the following example to the existing settings in `config.yml`.
+    Skip this step if you already applied the manifest for language package updates.
+
+    If you need to change the names, image repositories, architecture (`amd64` by default), or address ranges for your installation, follow [Changing manifest values](remediation-setup-work-pods.md#work-pod-manifests) to edit the manifest before applying it.
+
+3. Run the following command to apply the manifest for the Pods that use apk to simulate removal.
+
+    ```bash
+    kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes-work-offline.yaml
+    ```
+
+    If you changed the supplied values in `kubernetes-work.yaml` from step 2, follow [Values for `kubernetes-work-offline.yaml`](remediation-removal.md#work-offline-values) to edit the manifest before applying it.
+
+4. Of the lines marked `# added` in the following example, add only those missing from `config.yml` in the working directory.
 
     ```yaml
     runtime:
       enabled: true
-    remediation:
-      worker:
-        kubernetes:
-          namespace: kestrelynx-work  # value specified when preparing work Pods
+    remediation:  # added (if present, add only the missing lines under the existing key)
+      worker:  # added (same as above)
+        kubernetes:  # added (same as above)
+          namespace: kestrelynx-work  # added (name of the work namespace applied in step 2)
       package_removal:  # added
-        enabled: true  # added
+        enabled: true  # added (if set to false, change it to true)
     ```
+
+    If you specify the same key twice, KestreLynx cannot read `config.yml` and will not start.
+
+    If you changed the work ServiceAccount or PriorityClass name, follow [Configuration](remediation-setup-work-pods.md#work-pod-config) to update the corresponding values in `config.yml` as well.
 
     See [Package removal PR settings](remediation-removal.md#removal-settings) to specify packages to keep (`keep`) or set the observation period in days.
 
-4. Run the following commands in the working directory to apply the changes.
+5. Run the following commands in the working directory to apply the changes.
 
     ```bash
     kubectl create secret generic kestrelynx-config \
@@ -650,7 +684,7 @@ Prepare the namespace for the work Pods that use apk to simulate removal, then a
     kubectl rollout status -n kestrelynx deployment/kestrelynx
     ```
 
-5. Check that the Sensor can observe events through eBPF.
+6. Check that the Sensor can observe events through eBPF.
 
     Check that the Slack scan notification contains no [Sensor warnings](slack-warnings-display.md#sensor-warnings) or that [`runtime.events_status`](webhook-runtime-reference.md#sensor-fields) is `ok` in the webhook payload.
 
@@ -660,7 +694,7 @@ Prepare the namespace for the work Pods that use apk to simulate removal, then a
     kubectl logs -n kestrelynx-runtime -l app.kubernetes.io/name=kestrelynx-sensor -c sensor --tail=-1 --prefix
     ```
 
-6. While the Sensor is running, recreate any target containers that were already running when you installed the Sensor.
+7. While the Sensor is running, recreate any target containers that were already running when you installed the Sensor.
 
 The first removal candidates can appear at a scan after the Sensor has continuously observed every target container from startup for at least `observation_days` days (7 by default).
 

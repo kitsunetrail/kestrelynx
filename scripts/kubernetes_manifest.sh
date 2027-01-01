@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Writes the two files the setup steps apply by their URL, each the manifests
-# of a directory joined in the order a cluster needs them:
-#   deploy/kubernetes.yaml         from deploy/kubernetes
-#   deploy/kubernetes-sensor.yaml  from deploy/kubernetes/sensor
+# Writes the files the setup steps apply by their URL, each the manifests of a
+# directory joined in the order a cluster needs them:
+#   deploy/kubernetes.yaml               from deploy/kubernetes
+#   deploy/kubernetes-sensor.yaml        from deploy/kubernetes/sensor
+#   deploy/kubernetes-work.yaml          from deploy/kubernetes/work
+#   deploy/kubernetes-work-offline.yaml  from deploy/kubernetes/work-offline
 # Run it after changing any of them. With --check it writes nothing and fails
 # when a file is not what it would write.
 set -euo pipefail
@@ -46,6 +48,51 @@ EOF
   done
 }
 
+build_work() {
+  cat <<'EOF'
+# Prepares a Kubernetes cluster for the Pods KestreLynx updates language
+# packages in: their namespace and ServiceAccount, the PriorityClass, the quota
+# and the network policy of the namespace, the rule every Pod made there has to
+# meet with its values, and last the rights KestreLynx gets in the namespace.
+# Apply it as it is when the names, the image repositories, the architecture
+# (amd64) and the address ranges it carries fit the cluster; otherwise download
+# it and change them first.
+#
+# It is the files of deploy/kubernetes/work joined by
+# scripts/kubernetes_manifest.sh, with the rights placed after the limits. In
+# the repository, change those files and run the script; a downloaded copy can
+# be edited as it is.
+EOF
+  local f
+  for f in 00-namespace 20-priorityclass 30-resourcequota 40-networkpolicy \
+    52-policy-params 50-validatingadmissionpolicy 51-validatingadmissionpolicybinding 10-rbac; do
+    echo '---'
+    cat "deploy/kubernetes/work/$f.yaml"
+  done
+}
+
+build_work_offline() {
+  cat <<'EOF'
+# Prepares a Kubernetes cluster for the Pods KestreLynx tries the removal of
+# packages in: their namespace and ServiceAccount, the quota of the namespace,
+# the network policy that allows those Pods no connection in or out, the values
+# of the rule every Pod made there has to meet with its binding, and last the
+# rights KestreLynx gets in the namespace. Apply deploy/kubernetes-work.yaml
+# first: the rule itself and the PriorityClass come from there.
+#
+# It is the files of deploy/kubernetes/work-offline joined by
+# scripts/kubernetes_manifest.sh, with the rights placed after the limits. In
+# the repository, change those files and run the script; a downloaded copy can
+# be edited as it is.
+EOF
+  local f
+  for f in 00-namespace 30-resourcequota 40-networkpolicy \
+    52-policy-params 51-validatingadmissionpolicybinding 10-rbac; do
+    echo '---'
+    cat "deploy/kubernetes/work-offline/$f.yaml"
+  done
+}
+
 check() {
   local out=$1 fn=$2
   if ! "$fn" | cmp -s - "$out"; then
@@ -58,7 +105,11 @@ if [ "${1:-}" = --check ]; then
   rc=0
   check deploy/kubernetes.yaml build_main || rc=1
   check deploy/kubernetes-sensor.yaml build_sensor || rc=1
+  check deploy/kubernetes-work.yaml build_work || rc=1
+  check deploy/kubernetes-work-offline.yaml build_work_offline || rc=1
   exit $rc
 fi
 build_main >deploy/kubernetes.yaml
 build_sensor >deploy/kubernetes-sensor.yaml
+build_work >deploy/kubernetes-work.yaml
+build_work_offline >deploy/kubernetes-work-offline.yaml

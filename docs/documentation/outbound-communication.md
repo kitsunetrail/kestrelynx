@@ -578,7 +578,7 @@ Docker work containers use bridge networking.
 Destinations are not restricted by a network allowlist.
 
 For Kubernetes work Pods, the user applies a NetworkPolicy.
-The example in `deploy/kubernetes/work/40-networkpolicy.yaml` denies ingress and limits egress to DNS (UDP and TCP port 53) and TCP port 443 to IPv4 addresses outside specified ranges.
+The example NetworkPolicy `kestrelynx-work` in `kubernetes-work.yaml` denies ingress and limits egress to DNS (UDP and TCP port 53) and TCP port 443 to IPv4 addresses outside specified ranges.
 
 The TCP port 443 rule excludes private addresses (`10.0.0.0/8`, `172.16.0.0/12`, and `192.168.0.0/16`), link-local addresses (`169.254.0.0/16`), and CGNAT (`100.64.0.0/10`).
 The example permits public HTTPS sites generally, rather than only npm and PyPI.

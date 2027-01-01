@@ -70,7 +70,7 @@ func authTestRegister(t *testing.T, dir, owner, slug string) {
 	if err := s.SavePending(reg, pemKey); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Promote(owner); err != nil {
+	if err := s.Promote(reg); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -273,5 +273,74 @@ func TestPlanClientsUseTheAppFromTheCycleAfterItIsRegistered(t *testing.T) {
 	// same credentials, in the cycle.
 	if _, err := pc.PullRequests.NewStage(fakeResolver{}); err != nil {
 		t.Errorf("pull request stage: %v", err)
+	}
+}
+
+// The pull requests the registered apps switched on are never written with a
+// token of the configuration: when the registration is gone before the
+// credentials of the cycle read it, the requests of the owner fail where the
+// credentials under them would send the token.
+func TestAppCredentialsNeverSendATokenOfTheConfiguration(t *testing.T) {
+	rc := config.RemediationConfig{
+		StorageDir: t.TempDir(),
+		GitHub:     config.RemediationGitHubConfig{Token: config.Secret(testDefaultCred)},
+	}
+	iss := &notInstalledIssuer{}
+	auth := newGitHubAuthWith(rc, iss)
+	creds := appCredentials{auth.creds}
+	log, _ := authLogger()
+	ctx := context.Background()
+
+	// Registered when the cycle was decided, removed before its requests.
+	authTestRegister(t, rc.StorageDir, "acme", "acme-app")
+	if removed, err := githubAppStore(rc).Remove("acme"); err != nil || !removed {
+		t.Fatalf("Remove = %v, %v", removed, err)
+	}
+	auth.beginCycle(ctx, log)
+	a, err := creds.Authorization(ctx, "acme")
+	var ce *github.CredentialError
+	if !errors.As(err, &ce) || a != "" || !strings.Contains(ce.Reason, "no GitHub App is registered") {
+		t.Fatalf("without a registration: %v, want a credential error and nothing to send", err)
+	}
+	if strings.Contains(err.Error(), testDefaultCred) {
+		t.Error("the error holds the token")
+	}
+	if under, err := auth.creds.Authorization(ctx, "acme"); err != nil || !strings.Contains(under, testDefaultCred) {
+		t.Fatalf("the credentials under them: %v, want the token of the configuration to be chosen", err)
+	}
+	if iss.count() != 0 {
+		t.Errorf("%d installation lookups without a registration", iss.count())
+	}
+
+	// With the registration the owner is sent as the app.
+	authTestRegister(t, rc.StorageDir, "acme", "acme-app")
+	auth.beginCycle(ctx, log)
+	_, err = creds.Authorization(ctx, "acme")
+	if !errors.As(err, &ce) || iss.count() == 0 || !strings.Contains(ce.Reason, "not installed") {
+		t.Fatalf("with a registration: err = %v, installation lookups = %d, want the app to be chosen", err, iss.count())
+	}
+}
+
+// A cycle that has its pull requests on by the registered apps is marked so,
+// and builds its stage over credentials that send as an app only; one that
+// has them written on is not.
+func TestPlanCycleMarksPullRequestsTheAppsSwitchedOn(t *testing.T) {
+	for name, explicit := range map[string]bool{"left out": false, "written on": true} {
+		t.Run(name, func(t *testing.T) {
+			p, _ := cycleSetup(t, func(rc *config.RemediationConfig) {
+				rc.GitHub.Token = config.Secret(testDefaultCred)
+				rc.Limits = config.RemediationLimits{NewPRsPerCycle: 1, OpenPRs: 1}
+				rc.Mappings = append(rc.Mappings, cycleMapping(0, "acme/app"))
+				if explicit {
+					rc.Enabled, rc.EnabledUnset = true, false
+					rc.PullRequests = config.RemediationPullRequestsConfig{Enabled: true}
+				}
+			})
+			authTestRegister(t, p.cfg.Remediation.StorageDir, "acme", "acme-app")
+			_, st := p.choose()
+			if !st.rc.PullRequests.Enabled || st.appsOnly == explicit {
+				t.Fatalf("pull requests %v, by the apps alone %v", st.rc.PullRequests.Enabled, st.appsOnly)
+			}
+		})
 	}
 }

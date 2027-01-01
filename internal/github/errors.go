@@ -47,6 +47,10 @@ var (
 	// ErrBadResponse means a response was malformed or pointed somewhere it
 	// must not (a non-HTTPS URL, another host).
 	ErrBadResponse = errors.New("github: bad response")
+	// ErrTreePathUnusable: a tree holds a YAML file under a path this client
+	// does not keep, so the files it lists would not be all the YAML files
+	// of the repository.
+	ErrTreePathUnusable = errors.New("github: tree holds a YAML file under an unusable path")
 	// ErrForbiddenAddress means a connection was refused because the host is,
 	// or resolves to, a loopback, private, link-local, unspecified, multicast
 	// or carrier-grade NAT address.

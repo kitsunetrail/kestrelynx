@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +19,13 @@ const (
 	maxInstallationListBytes  = 1 << 20
 	maxAppInfoBytes           = 1 << 20
 	maxInstallationTokenBytes = 64 << 10
+	maxOwnerTypeBytes         = 64 << 10
+	maxManifestConvertBytes   = 64 << 10
 )
+
+// manifestCodePattern is the form of the code GitHub hands back after an app
+// is created from a manifest.
+var manifestCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,200}$`)
 
 var (
 	// ErrAppUnauthorized means GitHub answered 401 to a request signed as an
@@ -31,6 +38,12 @@ var (
 	// ErrInstallationSuspended means the app's installation on the owner is
 	// suspended.
 	ErrInstallationSuspended = errors.New("github: app installation is suspended")
+	// ErrAccountNotFound means GitHub has no user or organization of that
+	// name.
+	ErrAccountNotFound = errors.New("github: no such account")
+	// ErrManifestCodeUnusable means the code of an app manifest conversion was
+	// refused: it expired, was already used, or is wrong.
+	ErrManifestCodeUnusable = errors.New("github: the manifest code cannot be used")
 )
 
 // InstallationToken is an installation access token. Its value prints as a
@@ -118,17 +131,36 @@ func (a *AppAPI) doRaw(ctx context.Context, method, path, jwt string, limit int6
 	if jwt == "" {
 		return nil, fmt.Errorf("%w: no JWT", ErrInvalidInput)
 	}
+	return a.send(ctx, method, path, jwt, limit)
+}
+
+// doAnon sends one request with no Authorization header. The text of every
+// error has each of secrets masked, as the URL of a request can hold one.
+func (a *AppAPI) doAnon(ctx context.Context, method, path string, limit int64, secrets ...string) (*response, error) {
+	r, err := a.send(ctx, method, path, "", limit)
+	if err != nil {
+		if t := err.Error(); scrubAll(t, secrets...) != t {
+			err = &redactedError{err: err, text: scrubAll(t, secrets...)}
+		}
+	}
+	return r, err
+}
+
+// send sends the request, signed with jwt when there is one.
+func (a *AppAPI) send(ctx context.Context, method, path, jwt string, limit int64) (*response, error) {
 	ctx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	rawURL := a.base + path
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrBadResponse, err)
+		return nil, fmt.Errorf("%w: the request could not be made", ErrBadResponse)
 	}
 	req.Header.Set("Accept", acceptJSON)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "kestrelynx")
-	req.Header.Set("Authorization", "Bearer "+jwt)
+	if jwt != "" {
+		req.Header.Set("Authorization", "Bearer "+jwt)
+	}
 	resp, err := a.http.Do(req)
 	if err != nil {
 		// url.Error carries the URL, never a header.

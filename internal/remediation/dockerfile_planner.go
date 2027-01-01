@@ -69,13 +69,17 @@ type dfLocated struct {
 // dfGroup is one item to be produced: an edit location shared by workloads,
 // or a set of workloads that share an outcome.
 type dfGroup struct {
-	key       string
-	repo      string
-	branch    string
-	sha       string
-	path      string
-	targets   map[string]bool
-	origin    DockerfileOrigin
+	key     string
+	repo    string
+	branch  string
+	sha     string
+	path    string
+	targets map[string]bool
+	origin  DockerfileOrigin
+	// mapped is set when a workload of the group has a Dockerfile mapping,
+	// written when one of those mappings is written in the configuration.
+	mapped    bool
+	written   bool
 	compose   string
 	files     []SourceFile
 	workloads []*dfWorkload
@@ -398,6 +402,12 @@ func (r *run) dockerfilePart(inputs []ImageInput) {
 		if g.origin != l.origin {
 			g.origin = DockerfileFromBoth
 		}
+		if em := l.w.explicit; em != nil {
+			g.mapped, g.written = true, g.written || !em.Automatic
+		}
+		if cm := l.w.compose; cm != nil {
+			g.mapped, g.written = true, g.written || !cm.Automatic
+		}
 		for _, f := range l.files {
 			if !hasSourceFile(g.files, f) {
 				g.files = append(g.files, f)
@@ -582,7 +592,7 @@ func (r *run) dockerfileItem(g *dfGroup, members []int, own bool, inputs []Image
 	sort.Strings(targets)
 	it.Source = DockerfileSource{
 		Repository: g.repo, BaseBranch: g.branch, CommitSHA: g.sha, Path: g.path, Targets: targets,
-		Origin: g.origin, ComposePath: g.compose, Files: g.files,
+		Origin: g.origin, Automatic: g.mapped && !g.written, ComposePath: g.compose, Files: g.files,
 	}
 	if g.out != nil {
 		set0(&it, g.out.cat, g.out.reason, g.out.detail)

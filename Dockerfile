@@ -35,8 +35,11 @@ ARG KESTRELYNX_VERSION=dev
 # or v0.3.0-5-g9423492. The program compares it with the newest release; a
 # build that leaves it empty does not look newer releases up.
 ARG KESTRELYNX_RELEASE=
+# Where the pages that start and end the creation of a GitHub App are served
+# from; the program has no other way to change it.
+ARG KESTRELYNX_GITHUB_APP_PAGES=https://kestrelynx.dev/github-app/
 RUN CGO_ENABLED=0 go build -trimpath -tags timetzdata \
-    -ldflags="-s -w -X main.version=${KESTRELYNX_VERSION} \
+    -ldflags="-s -w -X main.version=${KESTRELYNX_VERSION} -X main.githubAppPages=${KESTRELYNX_GITHUB_APP_PAGES} \
       -X main.release=${KESTRELYNX_RELEASE} \
       -X github.com/kitsunetrail/kestrelynx/internal/worker.ProgramSHA256Amd64=$(cat /worker/kestrelynx-worker-amd64.sha256) \
       -X github.com/kitsunetrail/kestrelynx/internal/worker.ProgramSHA256Arm64=$(cat /worker/kestrelynx-worker-arm64.sha256)" \

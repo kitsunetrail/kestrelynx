@@ -347,6 +347,16 @@ func TestParseReport_ComposeLabels(t *testing.T) {
 			t.Errorf("%s: %q %q %v", l, scan.ComposeProject, scan.ComposeService, err)
 		}
 	}
+	for l, want := range map[string]bool{
+		`{"com.docker.compose.project":"kltest","com.docker.compose.service":"app"}`: true,
+		`{"com.docker.compose.image.builder":"classic"}`:                             true,
+		`{"com.docker.compose.service":""}`:                                          true,
+		`{"maintainer":"x"}`:                                                         false, `null`: false,
+	} {
+		if scan, err := ParseReport(report(l)); err != nil || scan.ComposeBuilt != want {
+			t.Errorf("%s: built by Compose %v, %v, want %v", l, scan.ComposeBuilt, err, want)
+		}
+	}
 	long := strings.Repeat("a", 300)
 	if scan, _ = ParseReport(report(`{"com.docker.compose.project":"` + long + `"}`)); scan.ComposeProject != "" {
 		t.Error("an oversized label must be ignored")

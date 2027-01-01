@@ -70,6 +70,10 @@ type DockerfileMapping struct {
 	BaseBranch string
 	Path       string // repository-relative, normalized
 	Target     string // the build stage of the running image; "" for the last stage
+	// Automatic is set for a mapping the process decided itself, from what
+	// runs and what the repositories hold; the configuration does not write
+	// it.
+	Automatic bool
 }
 
 // DockerfileSource says where a unit's Dockerfile came from and which FROM of
@@ -83,10 +87,14 @@ type DockerfileSource struct {
 	Path      string `json:"path"`
 	// Targets are the build stages the unit's workloads name, sorted; "" stands
 	// for the last stage.
-	Targets     []string         `json:"targets,omitempty"`
-	Origin      DockerfileOrigin `json:"origin,omitempty"`
-	ComposePath string           `json:"compose_path,omitempty"`
-	Files       []SourceFile     `json:"files,omitempty"`
+	Targets []string         `json:"targets,omitempty"`
+	Origin  DockerfileOrigin `json:"origin,omitempty"`
+	// Automatic is set when Origin names a mapping and no mapping of the
+	// unit is written in the configuration: the process decided every one of
+	// them itself.
+	Automatic   bool         `json:"automatic,omitempty"`
+	ComposePath string       `json:"compose_path,omitempty"`
+	Files       []SourceFile `json:"files,omitempty"`
 	// Stage is the index of the FROM that is edited, StageName its AS name and
 	// Line its line; set once the Dockerfile has been read.
 	Stage *int `json:"stage,omitempty"`

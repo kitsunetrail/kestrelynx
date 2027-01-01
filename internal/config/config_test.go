@@ -885,8 +885,8 @@ func TestParse_RemediationPullRequests(t *testing.T) {
 func TestParse_RemediationPullRequestsRejected(t *testing.T) {
 	tok := "  github:\n    token: ghp_exampletoken\n"
 	for name, tc := range map[string]struct{ body, want string }{
-		"plan off":      {"remediation:\n" + tok + "  pull_requests:\n    enabled: true\n", "requires remediation.enabled"},
-		"kubernetes pr": {"kubernetes:\n  enabled: true\nremediation:\n" + tok + "  pull_requests:\n    enabled: true\n", "remediation.pull_requests.enabled"},
+		"plan off":      {"remediation:\n  enabled: false\n" + tok + "  pull_requests:\n    enabled: true\n", "requires remediation.enabled"},
+		"kubernetes pr": {"kubernetes:\n  enabled: true\nremediation:\n  enabled: false\n" + tok + "  pull_requests:\n    enabled: true\n", "remediation.pull_requests.enabled"},
 	} {
 		_, err := Parse([]byte(minimal + "\n" + tc.body))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

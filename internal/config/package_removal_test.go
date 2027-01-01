@@ -15,6 +15,9 @@ func removalConfig(runtime bool, pullRequests bool, removal string) []byte {
 		y += "\nruntime:\n  enabled: true\n"
 	}
 	y += "\nremediation:\n"
+	if !pullRequests {
+		y += "  enabled: true\n  pull_requests:\n    enabled: false\n"
+	}
 	if pullRequests {
 		y += "  enabled: true\n  pull_requests:\n    enabled: true\n  github:\n    token: ghp_default\n" +
 			"  mappings:\n" + mapping("compose/p/web", "example/app", "main", composeRoute)

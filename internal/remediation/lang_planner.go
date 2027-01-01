@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,9 +21,11 @@ type depUnit struct {
 	branch    string
 	dir       string
 	workloads map[string]bool
-	order     []string        // workload keys in mapping order
-	groups    []*findingGroup // findings of verified scans
-	unpinned  []*findingGroup // findings of scans that did not confirm the running image
+	order     []string               // workload keys in mapping order
+	only      map[string][]Ecosystem // the ecosystems of the workloads whose mapping names some
+	written   bool                   // a mapping of the configuration names the unit
+	groups    []*findingGroup        // findings of verified scans
+	unpinned  []*findingGroup        // findings of scans that did not confirm the running image
 	priority  Priority
 	rank      int // the best position among the planner's inputs of an image that maps to the unit
 	// global are the node findings of verified scans in a global
@@ -120,6 +123,28 @@ func unitsOf(ms []DependencyMapping) []*depUnit {
 		if !u.workloads[m.Workload] {
 			u.workloads[m.Workload] = true
 			u.order = append(u.order, m.Workload)
+			if m.Ecosystems != nil {
+				if u.only == nil {
+					u.only = map[string][]Ecosystem{}
+				}
+				u.only[m.Workload] = m.Ecosystems
+			}
+		}
+		u.written = u.written || !m.Automatic
+	}
+	return out
+}
+
+// resolves returns those of the workloads whose findings of the type the unit
+// may be matched with.
+func (u *depUnit) resolves(ws []string, typ string) []string {
+	if len(u.only) == 0 || ecosystemOf(typ) == "" {
+		return ws
+	}
+	var out []string
+	for _, w := range ws {
+		if only, set := u.only[w]; !set || slices.Contains(only, ecosystemOf(typ)) {
+			out = append(out, w)
 		}
 	}
 	return out
@@ -158,20 +183,28 @@ func (r *run) languagePart(inputs []ImageInput) {
 			// Only a scan that confirmed which image content it saw says
 			// anything about the running image.
 			verified := in.Scan.Pinned && in.Scan.Subject.Resolved
-			if verified {
-				goBinariesOf(rank, in.Scan, u.goBins)
-				jarPackagesOf(rank, in.Scan, u.jarScans)
-				rustBinariesOf(rank, in.Scan, u.rustBins)
-			} else {
-				goBinariesOf(rank, in.Scan, u.goBinsUnpinned)
-				jarPackagesOf(rank, in.Scan, u.jarScansUnpinned)
-				rustBinariesOf(rank, in.Scan, u.rustBinsUnpinned)
+			goBins, jarScans, rustBins := u.goBins, u.jarScans, u.rustBins
+			if !verified {
+				goBins, jarScans, rustBins = u.goBinsUnpinned, u.jarScansUnpinned, u.rustBinsUnpinned
+			}
+			if len(u.resolves(ws, typeGoBinary)) > 0 {
+				goBinariesOf(rank, in.Scan, goBins)
+			}
+			if len(u.resolves(ws, typeJar)) > 0 {
+				jarPackagesOf(rank, in.Scan, jarScans)
+			}
+			if len(u.resolves(ws, typeCargo)) > 0 {
+				rustBinariesOf(rank, in.Scan, rustBins)
 			}
 			// Where a gem's gemspec is decides what it can be matched with, so
 			// it is told per running image, from that scan's own package list.
 			var locator *gemLocator
 			phpSeen := false
 			for _, f := range in.Scan.Findings {
+				ws := u.resolves(ws, f.Type)
+				if len(ws) == 0 {
+					continue
+				}
 				lf := srcFinding{f: f, entity: entity, workloads: ws, rank: rank}
 				switch {
 				case f.Type == typeComposerVendor && verified:
@@ -319,11 +352,16 @@ func (r *run) languageUnits(u *depUnit) []LanguageItem {
 	newItem := func(kind string) LanguageItem {
 		it := LanguageItem{
 			Key:       u.key + "#" + kind,
-			Workloads: append([]string(nil), u.order...),
+			Workloads: append([]string(nil), u.resolves(u.order, kind)...),
 			Source: SourceRecord{
 				Repository: u.repo, BaseBranch: u.branch, Directory: u.dir, CommitSHA: sha,
-				Origin: OriginConfig, Confidence: ConfidenceAsserted,
+				Origin: OriginAutomatic, Confidence: ConfidenceInferred,
 			},
+		}
+		if u.written {
+			// What a person wrote for one of the workloads stands for the
+			// unit.
+			it.Source.Origin, it.Source.Confidence = OriginConfig, ConfidenceAsserted
 		}
 		sort.Strings(it.Workloads)
 		return it
@@ -496,6 +534,19 @@ func (r *run) languageUnits(u *depUnit) []LanguageItem {
 		it.Category, it.Reason = CategoryNotComparable, ReasonScanNotPinned
 		it.Detail = "the scan did not confirm which image content it saw, so its findings are not matched against the source"
 		it.Packages = unitPackages(unpinned, "", "", "")
+		if len(u.only) > 0 {
+			// The item is of several ecosystems, and of the workloads that have
+			// a finding in it.
+			it.Workloads = nil
+			for _, g := range unpinned {
+				for _, from := range g.origins {
+					if !slices.Contains(it.Workloads, from.Workload) {
+						it.Workloads = append(it.Workloads, from.Workload)
+					}
+				}
+			}
+			sort.Strings(it.Workloads)
+		}
 		out = append(out, it)
 	}
 	return out

@@ -99,7 +99,7 @@ func mustSave(t *testing.T, s Store, reg Registration) {
 func mustRegister(t *testing.T, s Store, reg Registration) {
 	t.Helper()
 	mustSave(t, s, reg)
-	must(t, s.Promote(reg.Owner))
+	must(t, s.Promote(reg))
 }
 
 func writeT(t testing.TB, path string, data []byte, perm os.FileMode) {
@@ -154,7 +154,7 @@ func TestLifecycle(t *testing.T) {
 	if _, _, ok, err := s.Lookup("example-user"); err != nil || ok {
 		t.Fatalf("Lookup before Promote = %v, %v", ok, err)
 	}
-	must(t, s.Promote("example-user"))
+	must(t, s.Promote(reg))
 	got, key, ok, err := s.Lookup("example-user")
 	if err != nil || !ok {
 		t.Fatalf("Lookup = %v, %v", ok, err)
@@ -195,7 +195,7 @@ func TestModes(t *testing.T) {
 			check(pend, 0o700)
 			check(filepath.Join(pend, "app.json"), 0o600)
 			check(filepath.Join(pend, "private-key.pem"), 0o600)
-			must(t, s.Promote("alice"))
+			must(t, s.Promote(testReg("alice")))
 			final := filepath.Join(s.Dir, "alice")
 			check(final, 0o700)
 			check(filepath.Join(final, "app.json"), 0o600)
@@ -260,7 +260,7 @@ func TestOwnerCase(t *testing.T) {
 	s := newStore(t)
 	reg := testReg("Example-User")
 	mustSave(t, s, reg)
-	must(t, s.Promote("EXAMPLE-user"))
+	must(t, s.Promote(reg))
 	if !present(t, filepath.Join(s.Dir, "example-user")) {
 		t.Fatal("lower-case directory missing")
 	}
@@ -629,12 +629,12 @@ func TestStaleTempRemoved(t *testing.T) {
 
 func TestPromoteRefusals(t *testing.T) {
 	s := newStore(t)
-	if err := s.Promote("alice"); !errors.Is(err, ErrNotPending) {
+	if err := s.Promote(testReg("alice")); !errors.Is(err, ErrNotPending) {
 		t.Fatalf("err = %v", err)
 	}
 	mustSave(t, s, testReg("alice"))
 	must(t, os.Mkdir(filepath.Join(s.Dir, "alice"), 0o700))
-	if err := s.Promote("alice"); !errors.Is(err, ErrRegistered) {
+	if err := s.Promote(testReg("alice")); !errors.Is(err, ErrRegistered) {
 		t.Fatalf("err = %v", err)
 	}
 	if !present(t, filepath.Join(s.Dir, "alice.pending")) {
@@ -652,7 +652,7 @@ func TestPromoteBrokenPending(t *testing.T) {
 			s := newStore(t)
 			mustSave(t, s, testReg("alice"))
 			alter(filepath.Join(s.Dir, "alice.pending"))
-			if err := s.Promote("alice"); err == nil {
+			if err := s.Promote(testReg("alice")); err == nil {
 				t.Fatal("Promote of a damaged registration succeeded")
 			}
 			if present(t, filepath.Join(s.Dir, "alice")) {
@@ -672,7 +672,7 @@ func TestPromoteRejectsUnsafeModes(t *testing.T) {
 			s := newStore(t)
 			mustSave(t, s, testReg("alice"))
 			alter(filepath.Join(s.Dir, "alice.pending"))
-			if err := s.Promote("alice"); !errors.Is(err, ErrInvalid) {
+			if err := s.Promote(testReg("alice")); !errors.Is(err, ErrInvalid) {
 				t.Fatalf("err = %v", err)
 			}
 			if present(t, filepath.Join(s.Dir, "alice")) {
@@ -799,7 +799,7 @@ func TestLookupFollowsTransitions(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		must(t, s.SavePending(reg, pemData))
 		expect("save", false)
-		must(t, s.Promote("alice"))
+		must(t, s.Promote(reg))
 		expect("promote", true)
 		_, err := s.Remove("alice")
 		must(t, err)
@@ -862,7 +862,7 @@ func TestLookupChurnNeverMixes(t *testing.T) {
 		}{{regA, pemA}, {regB, pemB}} {
 			must(t, s.SavePending(c.reg, c.pem))
 			step("save")
-			must(t, s.Promote("alice"))
+			must(t, s.Promote(c.reg))
 			step("promote")
 			_, err := s.Remove("alice")
 			must(t, err)
@@ -908,7 +908,7 @@ func TestLookupChurnNeverMixes(t *testing.T) {
 			}
 			must(t, s.SavePending(reg, pemData))
 			runtime.Gosched()
-			must(t, s.Promote("alice"))
+			must(t, s.Promote(reg))
 			runtime.Gosched()
 			_, err := s.Remove("alice")
 			must(t, err)
@@ -934,7 +934,7 @@ func TestLookupRereadsWhenLockAppears(t *testing.T) {
 		_, err := s.Remove("alice")
 		must(t, err)
 		must(t, s.SavePending(regB, encodePKCS1(testKey2(t))))
-		must(t, s.Promote("alice"))
+		must(t, s.Promote(regB))
 	}
 	t.Cleanup(func() { afterUnlockedRead = nil })
 
@@ -1005,5 +1005,31 @@ func TestValidOwnerHasNoDot(t *testing.T) {
 		if _, _, _, err := (Store{Dir: t.TempDir()}).Lookup(name); !errors.Is(err, ErrInvalid) {
 			t.Errorf("Lookup(%q) err = %v", name, err)
 		}
+	}
+}
+
+func TestPromoteRefusesAnotherApp(t *testing.T) {
+	s := newStore(t)
+	a := testReg("alice")
+	mustSave(t, s, a)
+	// The owner was unregistered and registered again with another app.
+	_, err := s.Remove("alice")
+	must(t, err)
+	b := a
+	b.AppID, b.Slug = 7, "app-b"
+	mustSave(t, s, b)
+	if err := s.Promote(a); !errors.Is(err, ErrPendingChanged) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, _, ok, err := s.Lookup("alice"); err != nil || ok {
+		t.Fatalf("Lookup = %v, %v", ok, err)
+	}
+	got, _, ok, err := s.Pending("alice")
+	if err != nil || !ok || got != b {
+		t.Fatalf("Pending = %+v, %v, %v", got, ok, err)
+	}
+	must(t, s.Promote(b))
+	if _, _, ok, err := s.Lookup("alice"); err != nil || !ok {
+		t.Fatalf("Lookup after = %v, %v", ok, err)
 	}
 }

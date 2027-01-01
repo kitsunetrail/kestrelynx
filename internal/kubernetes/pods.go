@@ -327,7 +327,8 @@ func declaredOf(specs map[string]specContainer, name string) *inventory.Declared
 // buildContainer converts one running container status into the common
 // inventory vocabulary. The running reference is what the status reports
 // (runningImageOf), the only actual observation; the spec's image travels
-// separately in Declared and is never used as Ref.
+// separately in Declared. nameAsSpecs later gives the container the spec's
+// name where the registry shows it to be a name of the image that runs.
 func (c *Client) buildContainer(namespace, pod string, cs containerStatus, platform inventory.Platform, workload inventory.Workload, declared *inventory.Declared) inventory.Container {
 	img, badImageID := runningImageOf(cs, platform)
 	if badImageID {

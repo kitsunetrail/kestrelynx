@@ -1,6 +1,7 @@
 package main
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/kitsunetrail/kestrelynx/internal/config"
@@ -25,7 +26,7 @@ func TestBuildPlanConfig_Kubernetes(t *testing.T) {
 	}
 	pc := testPlanConfig(cfg)
 	want := remediation.DependencyMapping{Workload: "deployment/shop/api/app", Repository: "ex/app", BaseBranch: "main", Directory: "backend"}
-	if len(pc.Dependencies) != 1 || pc.Dependencies[0] != want {
+	if len(pc.Dependencies) != 1 || !reflect.DeepEqual(pc.Dependencies[0], want) {
 		t.Errorf("dependencies = %+v, want %+v", pc.Dependencies, want)
 	}
 	if pc.NewGitHub == nil || pc.PullRequests != nil || pc.Language != nil {

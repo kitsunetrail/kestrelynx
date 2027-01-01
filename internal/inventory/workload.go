@@ -91,6 +91,26 @@ type Container struct {
 	// started. nil for a container of another runtime. It is a pointer so a
 	// Container stays comparable.
 	Kube *KubeContainer
+	// Compose says where the Compose project of the container was started
+	// from, as its labels do. nil for a container that carries no such
+	// label, and for one of another runtime. It is a pointer so a Container
+	// stays comparable.
+	Compose *ComposeOrigin
+}
+
+// ComposeOrigin is what a container of a Compose project says of the files
+// it was started from. Both are paths of the host that ran Compose, which
+// this process may not see.
+type ComposeOrigin struct {
+	// ConfigFiles are the Compose files of the project, in the order
+	// Compose read them.
+	ConfigFiles []string
+	// WorkingDir is the directory of the project.
+	WorkingDir string
+	// LabelsBuilds is set when the Compose that started the container is one
+	// that puts labels on every image it builds, so that an image without them
+	// was not built by it.
+	LabelsBuilds bool
 }
 
 // KubeContainer carries the Kubernetes-side identity and start settings of one

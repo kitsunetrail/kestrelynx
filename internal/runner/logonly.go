@@ -94,8 +94,8 @@ func imageResults(report analyze.Report) ([]imageResult, severityCounts) {
 // logResults writes the results of a cycle to the log, in place of the
 // notification, for an installation without a notify target: that nothing is
 // sent, the totals, one line for every image with findings, and what the fix
-// plan, its pull requests and the workflows started to rebuild images came to
-// when they are on. diff is nil in full mode, which keeps no record to compare
+// plan, each of its entries, its pull requests and the workflows started to
+// rebuild images came to when they are on. diff is nil in full mode, which keeps no record to compare
 // with.
 func (r Runner) logResults(report analyze.Report, diff *state.Diff, plan planOutcome) {
 	log := r.log()
@@ -136,6 +136,7 @@ func (r Runner) logResults(report analyze.Report, diff *state.Diff, plan planOut
 		return
 	}
 	log.Info("fix plan", "items", len(p.Items), "pull_request_units", len(p.PullRequests))
+	logPlanItems(r, p)
 	for _, u := range p.PullRequests {
 		logPRUnit(r, u)
 	}
@@ -174,6 +175,53 @@ func (r Runner) logResults(report analyze.Report, diff *state.Diff, plan planOut
 	}
 	for _, rp := range p.RebuildProblems {
 		log.Warn("rebuild problem", "reason", string(rp.Reason), "detail", rp.Detail)
+	}
+}
+
+// logPlanItems writes one line for every entry of the fix plan: what it is
+// about, what the plan came to for it, and why.
+func logPlanItems(r Runner, p *remediation.Plan) {
+	log := r.log()
+	outcome := func(attrs []any, category remediation.Category, reason remediation.Reason, candidate *remediation.ImageState, detail string) []any {
+		attrs = append(attrs, "category", string(category))
+		if reason != "" {
+			attrs = append(attrs, "reason", string(reason))
+		}
+		if candidate != nil && candidate.Ref != "" {
+			attrs = append(attrs, "candidate", candidate.Ref)
+		}
+		if detail != "" {
+			attrs = append(attrs, "detail", detail)
+		}
+		return attrs
+	}
+	for _, it := range p.Items {
+		image := it.Current.Ref
+		if image == "" {
+			image = it.Key
+		}
+		log.Info("fix plan item", outcome([]any{"image", image}, it.Category, it.Reason, it.Candidate, it.Detail)...)
+	}
+	for _, it := range p.DockerfileItems {
+		attrs := []any{"repo", it.Source.Repository, "path", it.Source.Path}
+		if it.BaseRef != "" {
+			attrs = append(attrs, "base", it.BaseRef)
+		}
+		log.Info("fix plan dockerfile item", outcome(attrs, it.Category, it.Reason, it.Candidate, it.Detail)...)
+	}
+	for _, it := range p.LanguageItems {
+		attrs := []any{"repo", it.Source.Repository, "directory", it.Source.Directory}
+		if it.Manager != "" {
+			attrs = append(attrs, "manager", string(it.Manager))
+		}
+		log.Info("fix plan dependency item", outcome(attrs, it.Category, it.Reason, nil, it.Detail)...)
+	}
+	for _, it := range p.RemovalItems {
+		attrs := []any{"repo", it.Source.Repository, "path", it.Source.Path}
+		if it.Target != "" {
+			attrs = append(attrs, "stage", it.Target)
+		}
+		log.Info("fix plan removal item", outcome(attrs, it.Category, it.Reason, nil, it.Detail)...)
 	}
 }
 

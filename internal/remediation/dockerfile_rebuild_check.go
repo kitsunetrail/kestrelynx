@@ -141,7 +141,8 @@ func versionlessPath(typ, version, path string) string {
 // placeOf gives the place of a package. An OS package has one by its name
 // alone. A language package needs a path: an empty one or a Target that is only
 // a label ("Python", "Node.js") names no place, and two of them must not compare
-// equal.
+// equal. The result without a place still carries the type and the name, which
+// classifyRebuild takes as the place of a package named without a file.
 func placeOf(typ string, class inventory.PkgClass, name, version, pkgPath, target string) (rebuildPlace, bool) {
 	p := rebuildPlace{typ: typ, class: class, name: name}
 	if class == inventory.ClassOS {
@@ -163,6 +164,14 @@ func placeOf(typ string, class inventory.PkgClass, name, version, pkgPath, targe
 // of the same name elsewhere may be the same one moved.
 func pathsKnown(typ string, class inventory.PkgClass) bool {
 	return class == inventory.ClassOS || typ == typeNodePkg || typ == typePythonPkg || typ == typeJar
+}
+
+// namedWithoutFile reports whether a package is one the scanner names no file
+// of although the packages of its type have one: what a list inside the image
+// names, as the packages pip carries. placeOf gives it no place; its name is
+// one where an image has a single version of that name without a file.
+func namedWithoutFile(typ string, class inventory.PkgClass, pkgPath string) bool {
+	return class != inventory.ClassOS && pkgPath == "" && (typ == typeNodePkg || typ == typePythonPkg || typ == typeJar)
 }
 
 type rebuildPackageKey struct {
@@ -276,8 +285,37 @@ func classifyRebuild(running, base scanner.ImageScan, severities []string, runti
 		class inventory.PkgClass
 		name  string
 	}
-	findingPlace := func(f scanner.Finding) (rebuildPlace, bool) {
-		return placeOf(f.Type, f.Class, f.Package, f.InstalledVer, f.PkgPath, f.Target)
+	// fileless are the versions the running image has of each package named
+	// without a file. One version is one package, which its name places; two
+	// cannot be told apart, and none of them is placed.
+	fileless := map[nameKey][]string{}
+	noteFileless := func(typ string, class inventory.PkgClass, name, version, pkgPath string) {
+		if k := (nameKey{typ, class, name}); namedWithoutFile(typ, class, pkgPath) && !containsString(fileless[k], version) {
+			fileless[k] = append(fileless[k], version)
+		}
+	}
+	for _, rp := range running.Packages {
+		for _, pk := range rp.Packages {
+			noteFileless(rp.Type, rp.Class, pk.Name, pk.Version, pk.PkgPath)
+		}
+	}
+	for _, f := range running.Findings {
+		noteFileless(f.Type, f.Class, f.Package, f.InstalledVer, f.PkgPath)
+	}
+	// placeIn is placeOf, and for a package named without a file the place
+	// its name is. Of the base every such package has it: two versions of one
+	// name show as two versions in one place, which is not judged. Against the
+	// running image the name is a place only while that image has no two
+	// versions of it.
+	placeIn := func(typ string, class inventory.PkgClass, name, version, pkgPath, target string, ofBase bool) (rebuildPlace, bool) {
+		p, ok := placeOf(typ, class, name, version, pkgPath, target)
+		if !ok && namedWithoutFile(typ, class, pkgPath) {
+			ok = ofBase || len(fileless[nameKey{typ, class, name}]) <= 1
+		}
+		return p, ok
+	}
+	findingPlace := func(f scanner.Finding, ofBase bool) (rebuildPlace, bool) {
+		return placeIn(f.Type, f.Class, f.Package, f.InstalledVer, f.PkgPath, f.Target, ofBase)
 	}
 
 	inBase := map[vulnPlace]bool{}
@@ -285,7 +323,7 @@ func classifyRebuild(running, base scanner.ImageScan, severities []string, runti
 		if !inRange(f) || isRuntimeType(f.Type) {
 			continue
 		}
-		if p, ok := findingPlace(f); ok {
+		if p, ok := findingPlace(f, true); ok {
 			inBase[vulnPlace{f.VulnID, p}] = true
 		}
 	}
@@ -297,7 +335,7 @@ func classifyRebuild(running, base scanner.ImageScan, severities []string, runti
 		}
 		for _, pk := range rp.Packages {
 			baseNames[nameKey{rp.Type, rp.Class, pk.Name}] = true
-			if p, ok := placeOf(rp.Type, rp.Class, pk.Name, pk.Version, pk.PkgPath, rp.Target); ok && !containsString(baseVersions[p], pk.Version) {
+			if p, ok := placeIn(rp.Type, rp.Class, pk.Name, pk.Version, pk.PkgPath, rp.Target, true); ok && !containsString(baseVersions[p], pk.Version) {
 				baseVersions[p] = append(baseVersions[p], pk.Version)
 			}
 		}
@@ -337,7 +375,7 @@ func classifyRebuild(running, base scanner.ImageScan, severities []string, runti
 			}
 			continue
 		}
-		place, ok := findingPlace(f)
+		place, ok := findingPlace(f, false)
 		if ok {
 			runningAt[vulnPlace{f.VulnID, place}] = true
 		}
@@ -377,7 +415,10 @@ func classifyRebuild(running, base scanner.ImageScan, severities []string, runti
 		if !inRange(f) || isRuntimeType(f.Type) || !fixedFinding(f) {
 			continue
 		}
-		if p, ok := findingPlace(f); ok && !runningAt[vulnPlace{f.VulnID, p}] {
+		// A finding of the base named without a file is one the running
+		// image does not have only while that image's packages of the name
+		// can be told apart.
+		if p, ok := findingPlace(f, false); ok && !runningAt[vulnPlace{f.VulnID, p}] {
 			onlyInBase.add(rebuildPackageOf(f), f.VulnID)
 		}
 	}

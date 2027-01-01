@@ -64,6 +64,45 @@ type PRMarker struct {
 	// on. Its names make the update key; the reference, tag and digest are
 	// empty, Path is the Dockerfile and Locations hold the build stage.
 	Removal *RemovalRecord `json:"removal,omitempty"`
+	// Public marks the marker of a pull request of a public repository. It
+	// names nothing of what runs where: no locations, reference, fix targets,
+	// affected workloads, language record or removal record. Its target and
+	// update keys cannot be computed again from what it holds and are taken as
+	// they are written; the attempt key still is computed from the update key
+	// and the commit.
+	Public bool `json:"public,omitempty"`
+}
+
+// publicMarker is what a marker of a public repository is written as: the
+// fields a PRMarker with Public set may hold, and no other.
+type publicMarker struct {
+	V               int          `json:"v"`
+	Public          bool         `json:"public"`
+	Kind            string       `json:"kind,omitempty"`
+	RepoID          int64        `json:"repo_id"`
+	BaseBranch      string       `json:"base_branch"`
+	Path            string       `json:"path"`
+	CandidateTag    string       `json:"candidate_tag,omitempty"`
+	CandidateDigest string       `json:"candidate_digest,omitempty"`
+	BaseSHA         string       `json:"base_sha"`
+	HeadSHA         string       `json:"head_sha"`
+	InputBlobSHA    string       `json:"input_blob_sha"`
+	Changes         []FileChange `json:"changes"`
+	TargetKey       string       `json:"target_key"`
+	UpdateKey       string       `json:"update_key"`
+	AttemptKey      string       `json:"attempt_key"`
+}
+
+// forPublic is the marker as a pull request of a public repository carries
+// it. It copies the fields that are written and leaves m as it is.
+func (m PRMarker) forPublic() publicMarker {
+	return publicMarker{
+		V: m.V, Public: true, Kind: m.Kind, RepoID: m.RepoID, BaseBranch: m.BaseBranch, Path: m.Path,
+		CandidateTag: m.CandidateTag, CandidateDigest: m.CandidateDigest,
+		BaseSHA: m.BaseSHA, HeadSHA: m.HeadSHA, InputBlobSHA: m.InputBlobSHA,
+		Changes:   append([]FileChange(nil), m.Changes...),
+		TargetKey: m.TargetKey, UpdateKey: m.UpdateKey, AttemptKey: m.AttemptKey,
+	}
 }
 
 // supersedeMarker is the marker of a supersede comment.
@@ -157,8 +196,8 @@ func parsePRMarker(body string) (PRMarker, error) {
 			has = true
 		}
 	}
-	if has != kindHasAffected(m.Kind) {
-		return PRMarker{}, errors.New("the marker is malformed: the set of affected workloads belongs to a Kubernetes update only, which needs one")
+	if has != (kindHasAffected(m.Kind) && !m.Public) {
+		return PRMarker{}, errors.New("the marker is malformed: the set of affected workloads belongs to a Kubernetes update of a repository that is not public only, which needs one")
 	}
 	if err := m.wellFormed(); err != nil {
 		return PRMarker{}, fmt.Errorf("the marker is malformed: %v", err)
@@ -167,6 +206,9 @@ func parsePRMarker(body string) (PRMarker, error) {
 }
 
 func (m PRMarker) wellFormed() error {
+	if m.Public {
+		return m.publicWellFormed()
+	}
 	switch {
 	case m.Kind != "" && m.Kind != prKindDockerfile && m.Kind != prKindLanguage && m.Kind != prKindRemoval && !kindHasAffected(m.Kind):
 		return fmt.Errorf("unknown kind %q", m.Kind)
@@ -210,6 +252,40 @@ func (m PRMarker) wellFormed() error {
 	}
 	if m.Removal != nil {
 		return m.Removal.wellFormed()
+	}
+	return nil
+}
+
+// publicWellFormed checks the marker of a pull request of a public
+// repository: it holds what such a marker is written with and nothing else.
+func (m PRMarker) publicWellFormed() error {
+	image := m.Kind != prKindLanguage && m.Kind != prKindRemoval
+	switch {
+	case m.Kind != "" && m.Kind != prKindDockerfile && m.Kind != prKindLanguage && m.Kind != prKindRemoval && !kindHasAffected(m.Kind):
+		return fmt.Errorf("unknown kind %q", m.Kind)
+	case len(m.Locations) > 0 || m.CurrentRef != "" || len(m.FixTargets) > 0 || len(m.Affected) > 0 || m.Lang != nil || m.Removal != nil:
+		return errors.New("a marker of a public repository holds something only another marker holds")
+	case m.RepoID <= 0:
+		return errors.New("no repository ID")
+	case !github.ValidBranch(m.BaseBranch):
+		return errors.New("invalid base branch")
+	case !github.ValidPath(m.Path, false):
+		return errors.New("invalid path")
+	case image && (m.CandidateTag == "" || m.CandidateDigest == ""):
+		return errors.New("no candidate tag or digest")
+	case !image && (m.CandidateTag != "" || m.CandidateDigest != ""):
+		return errors.New("a language update or a removal of packages names no candidate tag or digest")
+	case !isSHA(m.BaseSHA) || !isSHA(m.HeadSHA) || !isSHA(m.InputBlobSHA):
+		return errors.New("a commit or blob SHA is malformed")
+	case len(m.Changes) == 0:
+		return errors.New("no changes")
+	case !isKey(m.TargetKey) || !isKey(m.UpdateKey) || !isKey(m.AttemptKey):
+		return errors.New("a key is missing or malformed")
+	}
+	for _, c := range m.Changes {
+		if !github.ValidPath(c.Path, false) || !isSHA(c.BlobSHA) || (c.Mode != "100644" && c.Mode != "100755") {
+			return errors.New("a change is malformed")
+		}
 	}
 	return nil
 }
@@ -285,6 +361,13 @@ func (m PRMarker) verify(repoID int64) error {
 	if m.RepoID != repoID {
 		return fmt.Errorf("the marker names repository ID %d, the repository is %d", m.RepoID, repoID)
 	}
+	if m.Public {
+		// What the target and update keys are made of is not in the marker.
+		if AttemptKey(m.UpdateKey, m.BaseSHA, m.InputBlobSHA, m.Changes) != m.AttemptKey {
+			return errMarkerMismatch
+		}
+		return nil
+	}
 	tk := TargetKeyOf(kindOf(m.Kind), m.RepoID, m.BaseBranch, m.Path, m.Locations)
 	var uk string
 	if m.Lang != nil {
@@ -337,6 +420,14 @@ func supersededByIn(body string) int {
 		}
 	}
 	return 0
+}
+
+// isKey reports whether s has the form of a target, update or attempt key.
+func isKey(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	return bytes.IndexFunc([]byte(s), func(r rune) bool { return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') }) < 0
 }
 
 func isSHA(s string) bool {

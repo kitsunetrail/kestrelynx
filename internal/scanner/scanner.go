@@ -197,6 +197,10 @@ type ImageScan struct {
 	// only if its publisher built it with Compose.
 	ComposeProject string
 	ComposeService string
+	// ComposeBuilt is set when the image carries any of the labels Docker
+	// Compose (2.12 and later) puts on an image it builds. Its classic builder
+	// writes neither of the two above, only the one that names the builder.
+	ComposeBuilt bool
 
 	// DiffIDs is Metadata.DiffIDs, the image's filesystem layer IDs from the
 	// bottom layer up, verbatim; nil when the report carried none.
@@ -738,6 +742,10 @@ func ParseReport(data []byte) (ImageScan, error) {
 		},
 	}
 	if l := r.Metadata.ImageConfig.Config.Labels; l != nil {
+		for _, name := range []string{"com.docker.compose.project", "com.docker.compose.service", "com.docker.compose.image.builder"} {
+			_, has := l[name]
+			scan.ComposeBuilt = scan.ComposeBuilt || has
+		}
 		if v := l["com.docker.compose.project"]; len(v) <= 256 {
 			scan.ComposeProject = v
 		}

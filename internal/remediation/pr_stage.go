@@ -603,7 +603,11 @@ func (r *prRun) finish(units []*composeUnit, views []PRUnit) PRStageResult {
 		default:
 			continue
 		}
-		rec := r.recordByUpdateKey(v.UpdateKey)
+		rs := r.byKey[strings.ToLower(units[i].repo)]
+		if rs == nil {
+			continue
+		}
+		rec := r.recordByUpdateKey(rs.info.ID, v.UpdateKey)
 		if rec == nil {
 			continue
 		}
@@ -676,9 +680,12 @@ func unitView(u *composeUnit) PRUnit {
 	return v
 }
 
-// recordByUpdateKey returns the record of an update: an open one first,
-// then a merged one, then any.
-func (r *prRun) recordByUpdateKey(key string) *PRRecord {
+// recordByUpdateKey returns the record of an update of a repository: an open
+// one first, then a merged one, then any. The key of an update is made of
+// the repository's ID, so a record of another repository under the same key
+// is not this update's; a marker of a public repository gives its key as
+// written, and nothing checked that it was made for this repository.
+func (r *prRun) recordByUpdateKey(repoID int64, key string) *PRRecord {
 	var best *PRRecord
 	rank := func(s PRState) int {
 		switch s {
@@ -691,7 +698,7 @@ func (r *prRun) recordByUpdateKey(key string) *PRRecord {
 	}
 	for i := range r.file.PRs {
 		rec := &r.file.PRs[i]
-		if rec.UpdateKey == key && (best == nil || rank(rec.State) > rank(best.State)) {
+		if rec.RepoID == repoID && rec.UpdateKey == key && (best == nil || rank(rec.State) > rank(best.State)) {
 			best = rec
 		}
 	}
@@ -741,6 +748,41 @@ type unitCtx struct {
 	v         *PRUnit
 	targetKey string
 	updateKey string
+	// fileRepo is, for a tag update of a public repository, the image
+	// repository as the edited file names it.
+	fileRepo string
+}
+
+// public reports whether what is written for the unit can be read by anyone:
+// the repository is not private. Nothing written to such a repository (the
+// branch name, the commit message, the title and body of the pull request, a
+// comment) names what runs where.
+func (c *unitCtx) public() bool {
+	return !c.rs.info.Private
+}
+
+// titleRepo is the image repository the title and the commit message of a tag
+// update name: the one the edited file names in a public repository, else the
+// one of the running reference.
+func (c *unitCtx) titleRepo(running string) string {
+	if c.fileRepo != "" {
+		return c.fileRepo
+	}
+	return running
+}
+
+// imageRepo is the image repository a tag update names in the file it edits,
+// "" for a change that is not a tag update of an image.
+func (ch prChange) imageRepo() string {
+	switch {
+	case len(ch.compose) > 0:
+		return repoOfRef(ch.compose[0].Old)
+	case len(ch.manifest) > 0:
+		return repoOfRef(ch.manifest[0].Old)
+	case ch.kustomize.Repository != "":
+		return ch.kustomize.Repository
+	}
+	return ch.helm.Repository
 }
 
 func (c *unitCtx) set(status PRUnitStatus, reason Reason, detail string) {
@@ -852,7 +894,7 @@ func (r *prRun) processUnit(plan Plan, u *composeUnit) PRUnit {
 	}
 	v.TargetKey, v.UpdateKey = c.targetKey, c.updateKey
 
-	if rec := r.recordByUpdateKey(c.updateKey); rec != nil {
+	if rec := r.recordByUpdateKey(c.rs.info.ID, c.updateKey); rec != nil {
 		r.addInputFingerprint(c, rec)
 		switch rec.State {
 		case PRStateOpen:
@@ -979,23 +1021,34 @@ func (r *prRun) createPull(c *unitCtx, imageRepo string) {
 		changes = append(changes, FileChange{Path: f.Path, Mode: f.Mode, BlobSHA: f.BlobSHA})
 	}
 	mode, newBlob := changes[0].Mode, changes[0].BlobSHA
+	// The display part of the branch name is made of the services or the
+	// workloads; in a public repository, of the path of the edited file.
+	names := u.services
+	var kubeNames []string
+	if u.kube != nil {
+		kubeNames = u.kubeBranchNames()
+	}
+	if c.public() {
+		names, kubeNames = []string{u.path}, []string{u.path}
+		c.fileRepo = change.imageRepo()
+	}
 	attemptKey := AttemptKey(c.updateKey, base, inputSHA, changes)
 	var branch string
 	switch {
 	case u.lang != nil:
-		branch, err = LanguageBranchName(u.services, string(u.lang.manager), attemptKey)
+		branch, err = LanguageBranchName(names, string(u.lang.manager), attemptKey)
 	case u.rm != nil:
-		branch, err = RemovalBranchName(u.services, attemptKey)
+		branch, err = RemovalBranchName(names, attemptKey)
 	case u.df != nil:
-		branch, err = DockerfileBranchName(u.services, u.candidate.Tag, attemptKey)
+		branch, err = DockerfileBranchName(names, u.candidate.Tag, attemptKey)
 	case u.kube != nil && u.kube.kustomize != nil && u.kube.kustomize.route == routeHelmValues:
-		branch, err = HelmBranchName(u.kubeBranchNames(), u.candidate.Tag, attemptKey)
+		branch, err = HelmBranchName(kubeNames, u.candidate.Tag, attemptKey)
 	case u.kube != nil && u.kube.kustomize != nil:
-		branch, err = KustomizeBranchName(u.kubeBranchNames(), u.candidate.Tag, attemptKey)
+		branch, err = KustomizeBranchName(kubeNames, u.candidate.Tag, attemptKey)
 	case u.kube != nil:
-		branch, err = KubernetesBranchName(u.kubeBranchNames(), u.candidate.Tag, attemptKey)
+		branch, err = KubernetesBranchName(kubeNames, u.candidate.Tag, attemptKey)
 	default:
-		branch, err = BranchName(u.services, u.candidate.Tag, attemptKey)
+		branch, err = BranchName(names, u.candidate.Tag, attemptKey)
 	}
 	if err != nil {
 		c.set(PRStatusFailed, ReasonGitHubError, err.Error())
@@ -1333,7 +1386,7 @@ func (r *prRun) buildCommit(c *unitCtx, a *AttemptRecord, baseTree string, conte
 	case kindOf(a.Kind) == prKindDockerfile:
 		title = dockerfileUnitTitle(repoOfRef(a.CurrentRef), a.CandidateTag, a.Path)
 	default:
-		title = composeUnitTitle(repoOfRef(a.CurrentRef), a.CandidateTag, a.Path)
+		title = composeUnitTitle(c.titleRepo(repoOfRef(a.CurrentRef)), a.CandidateTag, a.Path)
 	}
 	commit, ok := step(OpCreateCommit, "create a commit of tree "+tree+" on "+a.BaseSHA, func() (string, error) {
 		return gh.CreateCommit(r.ctx, rs.name, title, tree, []string{a.BaseSHA})
@@ -1451,7 +1504,7 @@ func (r *prRun) openPull(c *unitCtx, a *AttemptRecord, imageRepo string, change 
 	if pulls = r.branchPulls(rs, pulls, a.Branch); len(pulls) > 0 {
 		r.settleAttemptPulls(rs, a, pulls)
 		r.save()
-		if rec := r.recordByUpdateKey(c.updateKey); rec != nil && a.Status == AttemptPRCreated {
+		if rec := r.recordByUpdateKey(c.rs.info.ID, c.updateKey); rec != nil && a.Status == AttemptPRCreated {
 			c.set(PRStatusOpen, "", "")
 			if rec.State != PRStateOpen {
 				c.set(PRStatusSuppressed, "", fmt.Sprintf("pull request #%d was %s", rec.Number, rec.State))
@@ -1494,7 +1547,22 @@ func (r *prRun) openPull(c *unitCtx, a *AttemptRecord, imageRepo string, change 
 		marker.FixTargets = []FixTarget{}
 	}
 	var body, title string
-	if c.u.lang != nil {
+	if c.public() {
+		// Anyone can read the pull request: its body is the short one that is
+		// made of the files, the registry and the findings only, and its marker
+		// the one that names nothing of what runs.
+		switch {
+		case c.u.lang != nil:
+			title = c.u.lang.title
+		case c.u.rm != nil:
+			title = removalUnitTitle(len(c.u.rm.record.Removed), a.Path)
+		case c.u.df != nil:
+			title = dockerfileUnitTitle(imageRepo, a.CandidateTag, a.Path)
+		default:
+			title = composeUnitTitle(c.titleRepo(imageRepo), a.CandidateTag, a.Path)
+		}
+		body, err = buildPublicPRBody(publicBodyOf(c, a, change, encodeMarker(marker.forPublic()), r.s.cfg.Language))
+	} else if c.u.lang != nil {
 		body, err = buildLanguagePRBody(languageBodyInput{
 			Repo: rs.name, BaseBranch: a.BaseBranch, BaseSHA: a.BaseSHA, LockPath: a.Path, Root: c.u.lang.root,
 			Item: c.u.lang.item, Record: c.u.lang.record, Files: a.fileChanges(), Workloads: c.u.workloads,
@@ -1530,7 +1598,7 @@ func (r *prRun) openPull(c *unitCtx, a *AttemptRecord, imageRepo string, change 
 	} else if c.u.df != nil {
 		body, err = buildDockerfilePRBody(dockerfileBodyInput{
 			Repo: rs.name, BaseBranch: a.BaseBranch, BaseSHA: a.BaseSHA, Path: a.Path, Current: a.CurrentRef,
-			Workloads: c.u.workloads, Management: ManagementOf(c.plan, c.u.workloads), Stage: c.u.df.stage, Change: change.dockerfile, CandidateTag: a.CandidateTag, Evidence: a.Evidence,
+			Workloads: c.u.workloads, Automatic: c.u.df.automatic, Management: ManagementOf(c.plan, c.u.workloads), Stage: c.u.df.stage, Change: change.dockerfile, CandidateTag: a.CandidateTag, Evidence: a.Evidence,
 			UpdateKey: a.UpdateKey, AttemptKey: a.AttemptKey, Marker: encodeMarker(marker), Language: r.s.cfg.Language,
 		})
 		title = dockerfileUnitTitle(imageRepo, a.CandidateTag, a.Path)

@@ -22,6 +22,9 @@ type ComposeMapping struct {
 	// Path is the Compose file, ComposeService the service in it.
 	Path           string
 	ComposeService string
+	// Automatic is set for a mapping the process decided itself, from the
+	// repositories it was given access to.
+	Automatic bool
 }
 
 // composeUnit is one update unit: the mapped services of one Compose file

@@ -20,6 +20,9 @@ type dockerfileUnitData struct {
 	// were read at and their blobs.
 	commit string
 	files  []SourceFile
+	// automatic is set when no mapping of the configuration names the
+	// Dockerfile.
+	automatic bool
 	// fixTargets and evidence are fixed when the unit is built from the plan.
 	fixTargets []FixTarget
 	evidence   *VerificationSummary
@@ -58,7 +61,7 @@ func buildDockerfileUnits(plan Plan) []*composeUnit {
 		u.candidate = &c
 		u.df = &dockerfileUnitData{
 			targets: append([]string(nil), it.Source.Targets...), stage: *it.Source.Stage, stageName: it.Source.StageName,
-			platform: it.Source.Platform, commit: it.Source.CommitSHA,
+			platform: it.Source.Platform, commit: it.Source.CommitSHA, automatic: it.Source.Automatic,
 		}
 		for _, f := range it.Source.Files {
 			// Only files of the repository that is written to can be compared

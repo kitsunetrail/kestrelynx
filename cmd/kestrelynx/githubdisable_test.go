@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +10,17 @@ import (
 
 	"github.com/kitsunetrail/kestrelynx/internal/config"
 )
+
+// logEmit writes what turnOffWithoutGitHubCredentials has to say to log.
+func logEmit(log *slog.Logger) func(slog.Level, string, ...any) {
+	return func(level slog.Level, msg string, args ...any) { log.Log(context.Background(), level, msg, args...) }
+}
+
+// turnOff runs turnOffWithoutGitHubCredentials as a cycle does whose pull
+// requests the configuration switches on.
+func turnOff(c *config.Config, log *slog.Logger) {
+	turnOffWithoutGitHubCredentials(&c.Remediation, githubAppStore(c.Remediation), logEmit(log), false)
+}
 
 // disableConfig is a remediation configuration with pull requests, package
 // removal and rebuild workflows on for the repositories given, one mapping
@@ -23,6 +36,7 @@ func disableConfig(t *testing.T, repos []string, rebuild ...string) config.Confi
 	}
 	for i, r := range repos {
 		m := config.RemediationMapping{
+			Entry:    i,
 			Workload: "compose/p/s" + string(rune('a'+i)), Repository: r, BaseBranch: "main",
 			Dockerfile: &config.RemediationDockerfileSource{Path: "Dockerfile"},
 		}
@@ -124,7 +138,7 @@ func TestTurnOffWithoutGitHubCredentials(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := tc.build(t)
 			log, buf := authLogger()
-			turnOffWithoutGitHubCredentials(&c, log)
+			turnOff(&c, log)
 			if got := flagsOf(c); got != tc.want {
 				t.Errorf("flags = %+v, want %+v\n%s", got, tc.want, buf)
 			}
@@ -141,13 +155,13 @@ func TestTurnOffWithoutGitHubCredentials(t *testing.T) {
 func TestTurnOffWithoutCredentialsSaysWhatToDo(t *testing.T) {
 	c := disableConfig(t, []string{"acme/app", "acme/other", "beta/app"}, "beta/app")
 	log, buf := authLogger()
-	turnOffWithoutGitHubCredentials(&c, log)
+	turnOff(&c, log)
 	out := buf.String()
 	pr := lineWith(out, "pull requests and package removal are turned off")
 	for _, want := range []string{
 		`owners="acme, beta"`,
 		"remediation.mappings[0].repository (acme/app)", "remediation.mappings[1].repository (acme/other)", "remediation.mappings[2].repository (beta/app)",
-		"kestrelynx github register acme", "kestrelynx github register beta", "restart KestreLynx", "to turn them back on",
+		"kestrelynx github register acme", "kestrelynx github register beta", "they are on again from the cycle after that",
 	} {
 		if !strings.Contains(pr, want) {
 			t.Errorf("the pull request warning lacks %q:\n%s", want, pr)
@@ -167,7 +181,7 @@ func TestTurnOffKeepsAnUnreadableRegistrationOnAndSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	log, buf := authLogger()
-	turnOffWithoutGitHubCredentials(&c, log)
+	turnOff(&c, log)
 	if got := flagsOf(c); got != (flags{pr: true, removal: true, rebuild: true}) {
 		t.Errorf("flags = %+v, want everything kept", got)
 	}
@@ -192,7 +206,7 @@ func TestTurnOffDoesNotLookWhenRemediationIsOff(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "missing")
 	c.Remediation.StorageDir = dir
 	log, buf := authLogger()
-	turnOffWithoutGitHubCredentials(&c, log)
+	turnOff(&c, log)
 	if buf.Len() != 0 || !c.Remediation.PullRequests.Enabled {
 		t.Errorf("something was done: %q", buf.String())
 	}
@@ -208,7 +222,7 @@ func TestPlanConfigAfterTurningOffBuildsNeitherStage(t *testing.T) {
 		t.Fatalf("the stages are not built to begin with: PullRequests = %v, Rebuilds = %v", before.PullRequests, before.Rebuilds)
 	}
 	log, _ := authLogger()
-	turnOffWithoutGitHubCredentials(&c, log)
+	turnOff(&c, log)
 	pc := buildPlanConfig(c, newGitHubAuth(c.Remediation))
 	if pc.PullRequests != nil || pc.Rebuilds != nil {
 		t.Errorf("PullRequests = %v, Rebuilds = %v, want neither", pc.PullRequests, pc.Rebuilds)
@@ -235,7 +249,7 @@ func TestTurnOffReadsTheRegistrationOfEveryMappedOwner(t *testing.T) {
 		c.Remediation.PackageRemoval.Enabled = false
 		breakRegistration(t, c, "acme")
 		log, buf := authLogger()
-		turnOffWithoutGitHubCredentials(&c, log)
+		turnOff(&c, log)
 		e := lineWith(buf.String(), "level=ERROR")
 		if strings.Count(buf.String(), "level=ERROR") != 1 || !strings.Contains(e, "owner=acme") || !strings.Contains(e, "kestrelynx github unregister acme") {
 			t.Errorf("log:\n%s", buf)
@@ -248,7 +262,7 @@ func TestTurnOffReadsTheRegistrationOfEveryMappedOwner(t *testing.T) {
 		authTestRegister(t, c.Remediation.StorageDir, "acme", "acme-app")
 		breakRegistration(t, c, "beta")
 		log, buf := authLogger()
-		turnOffWithoutGitHubCredentials(&c, log)
+		turnOff(&c, log)
 		if strings.Count(buf.String(), "level=ERROR") != 1 || !strings.Contains(lineWith(buf.String(), "level=ERROR"), "owner=beta") {
 			t.Errorf("log:\n%s", buf)
 		}
@@ -265,7 +279,7 @@ func TestTurnOffTurnsOffTheRebuildOfEveryOwnerWhenOneLacks(t *testing.T) {
 	c.Remediation.GitHub.Tokens = []config.RemediationGitHubToken{{Owner: "acme", Token: "t-acme"}}
 	authTestRegister(t, c.Remediation.StorageDir, "beta", "beta-app")
 	log, buf := authLogger()
-	turnOffWithoutGitHubCredentials(&c, log)
+	turnOff(&c, log)
 	for i, m := range c.Remediation.Mappings {
 		if m.RebuildWorkflow != "" {
 			t.Errorf("mapping %d (%s) still names a workflow", i, m.Repository)
@@ -290,14 +304,119 @@ func TestTurnOffDoesNotReadAStorageDirectoryItCannotReadWhenRemediationIsOff(t *
 		t.Fatal(err)
 	}
 	log, buf := authLogger()
-	turnOffWithoutGitHubCredentials(&c, log)
+	turnOff(&c, log)
 	if buf.Len() != 0 {
 		t.Errorf("the log:\n%s", buf)
 	}
 	// With remediation on the same directory is looked at, and says so.
 	c.Remediation.Enabled = true
-	turnOffWithoutGitHubCredentials(&c, log)
+	turnOff(&c, log)
 	if !strings.Contains(buf.String(), "level=ERROR") {
 		t.Errorf("the directory was not looked at:\n%s", buf)
+	}
+}
+
+// A cycle whose pull requests are on because the switch is left out writes
+// with apps only: a token of the configuration does not let it.
+func TestTurnOffWithTheSwitchLeftOutNeedsAnAppForEveryMappedOwner(t *testing.T) {
+	const tok = "ghp_disable_test_secret_value"
+	build := func(t *testing.T) config.Config {
+		c := disableConfig(t, []string{"acme/app", "beta/app"})
+		c.Remediation.GitHub.Token = config.Secret(tok)
+		authTestRegister(t, c.Remediation.StorageDir, "acme", "acme-app")
+		return c
+	}
+	t.Run("a token does not count", func(t *testing.T) {
+		c := build(t)
+		log, buf := authLogger()
+		turnOffWithoutGitHubCredentials(&c.Remediation, githubAppStore(c.Remediation), logEmit(log), true)
+		if got := flagsOf(c); got.pr || got.removal {
+			t.Errorf("flags = %+v, want pull requests and package removal off", got)
+		}
+		w := lineWith(buf.String(), "are left off for this cycle")
+		for _, want := range []string{"owners=beta", "remediation.mappings[1].repository (beta/app)", "kestrelynx github register beta", "set remediation.pull_requests.enabled to true"} {
+			if !strings.Contains(w, want) {
+				t.Errorf("the warning lacks %q: %s", want, w)
+			}
+		}
+		if strings.Contains(w, "acme") || strings.Contains(buf.String(), tok) {
+			t.Errorf("the warning: %s", buf)
+		}
+	})
+	t.Run("the same configuration with the switch written", func(t *testing.T) {
+		c := build(t)
+		log, buf := authLogger()
+		turnOff(&c, log)
+		if got := flagsOf(c); !got.pr || !got.removal || buf.Len() != 0 {
+			t.Errorf("flags = %+v, log %q; want everything kept and nothing said", got, buf)
+		}
+	})
+	t.Run("an app for every mapped owner", func(t *testing.T) {
+		c := build(t)
+		authTestRegister(t, c.Remediation.StorageDir, "beta", "beta-app")
+		log, buf := authLogger()
+		turnOffWithoutGitHubCredentials(&c.Remediation, githubAppStore(c.Remediation), logEmit(log), true)
+		if got := flagsOf(c); !got.pr || !got.removal || buf.Len() != 0 {
+			t.Errorf("flags = %+v, log %q; want everything kept and nothing said", got, buf)
+		}
+	})
+	t.Run("a rebuild workflow is started with a token all the same", func(t *testing.T) {
+		c := disableConfig(t, []string{"acme/app"}, "acme/app")
+		c.Remediation.GitHub.Token = config.Secret(tok)
+		log, _ := authLogger()
+		turnOffWithoutGitHubCredentials(&c.Remediation, githubAppStore(c.Remediation), logEmit(log), true)
+		if got := flagsOf(c); got.pr || !got.rebuild {
+			t.Errorf("flags = %+v, want the rebuild kept and pull requests off", got)
+		}
+	})
+}
+
+// What is turned off is turned off in the cycle's copy: the configuration
+// the copy was made from keeps its workflows and its switch.
+func TestTurnOffLeavesTheConfigurationOfTheFileAlone(t *testing.T) {
+	c := disableConfig(t, []string{"acme/app"}, "acme/app")
+	c.Remediation.Rebuild.Enabled = true
+	rc := c.Remediation
+	log, buf := authLogger()
+	turnOffWithoutGitHubCredentials(&rc, githubAppStore(rc), logEmit(log), false)
+	if rc.PullRequests.Enabled || rc.Mappings[0].RebuildWorkflow != "" || rc.Rebuild.Enabled {
+		t.Errorf("the copy keeps what has no credential: %+v", rc.Mappings)
+	}
+	if c.Remediation.Mappings[0].RebuildWorkflow != "build.yml" || !c.Remediation.Rebuild.Enabled {
+		t.Errorf("the configuration was changed: %+v", c.Remediation.Mappings)
+	}
+	if w := lineWith(buf.String(), "the rebuild workflows are turned off"); !strings.Contains(w, "remediation.mappings[0].repository (acme/app)") {
+		t.Errorf("the warning does not name the mapping: %s", w)
+	}
+}
+
+// The rebuild switch names no repository: alone it lacks no credential and
+// stays on. It goes off with the workflows of a mapped owner that lacks one,
+// and stays on once that owner has an app.
+func TestTurnOffRebuildSwitch(t *testing.T) {
+	c := disableConfig(t, nil)
+	c.Remediation.PullRequests.Enabled = false
+	c.Remediation.PackageRemoval.Enabled = false
+	c.Remediation.Rebuild.Enabled = true
+	log, buf := authLogger()
+	turnOff(&c, log)
+	if !c.Remediation.Rebuild.Enabled || buf.Len() != 0 {
+		t.Errorf("the switch alone: %v, log:\n%s", c.Remediation.Rebuild.Enabled, buf)
+	}
+
+	c = disableConfig(t, []string{"acme/app"}, "acme/app")
+	c.Remediation.PullRequests.Enabled = false
+	c.Remediation.PackageRemoval.Enabled = false
+	c.Remediation.Rebuild.Enabled = true
+	mapped := c.Remediation.Mappings
+	turnOff(&c, log)
+	if c.Remediation.Rebuild.Enabled || !strings.Contains(buf.String(), "kestrelynx github register acme") {
+		t.Errorf("switch = %v, log:\n%s", c.Remediation.Rebuild.Enabled, buf)
+	}
+	authTestRegister(t, c.Remediation.StorageDir, "acme", "acme-app")
+	c.Remediation.Mappings, c.Remediation.Rebuild.Enabled = mapped, true
+	turnOff(&c, log)
+	if !c.Remediation.Rebuild.Enabled || c.Remediation.Mappings[0].RebuildWorkflow != "build.yml" {
+		t.Errorf("the rebuilds of a registered owner were turned off: %+v", c.Remediation.Mappings)
 	}
 }

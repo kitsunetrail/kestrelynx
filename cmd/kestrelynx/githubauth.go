@@ -28,6 +28,13 @@ const (
 // storage directory.
 const githubAuthDirName = "github-apps"
 
+// githubAppStore is where the app registrations of a remediation
+// configuration are kept: the process and the github subcommands read and
+// write the same directory.
+func githubAppStore(rc config.RemediationConfig) githubapp.Store {
+	return githubapp.Store{Dir: filepath.Join(rc.StorageDir, githubAuthDirName)}
+}
+
 // githubAuth is the one credential choice of the process: the registered app
 // of an owner when it has one, and otherwise the tokens of the configuration.
 // Every GitHub client is built over creds, and the writers that ask who they
@@ -36,11 +43,16 @@ type githubAuth struct {
 	creds  *githubapp.Credentials
 	logins *github.Logins
 
-	tokens   config.RemediationGitHubConfig
-	mappings []config.RemediationMapping
+	tokens config.RemediationGitHubConfig
 
-	// pullRequests is whether the pull request stage is on in this process.
+	// mappings and pullRequests are those of the cycle that runs: what the
+	// cycle reads and whether its pull request stage is on. They are set
+	// between cycles, by the goroutine that runs them.
+	mappings     []config.RemediationMapping
 	pullRequests bool
+	// appOwners are the owners whose installed repositories the cycle reads
+	// for fix targets, lower case.
+	appOwners []string
 
 	mu      sync.Mutex
 	last    map[string]authChoice // by owner, as the previous cycle saw it; nil before the first
@@ -65,7 +77,7 @@ func newGitHubAuthWith(rc config.RemediationConfig, issuer githubapp.Issuer) *gi
 	fallback := github.StaticCredentials(github.Token(rc.GitHub.Token.Value()), ownerTokens(rc.GitHub))
 	a := &githubAuth{
 		creds: githubapp.NewCredentials(githubapp.CredentialsOptions{
-			Store:    githubapp.Store{Dir: filepath.Join(rc.StorageDir, githubAuthDirName)},
+			Store:    githubAppStore(rc),
 			Fallback: fallback,
 			Issuer:   issuer,
 		}),
@@ -75,6 +87,47 @@ func newGitHubAuthWith(rc config.RemediationConfig, issuer githubapp.Issuer) *gi
 	}
 	a.pullRequests = rc.PullRequests.Enabled
 	return a
+}
+
+// appCredentials send a request only as a registered GitHub App: an owner
+// without one gets an error where the credentials under it would send a token
+// of the configuration, or nothing. They write the pull requests of a cycle
+// that has them on because of the registered apps alone. The tokens of the
+// configuration were not given for those, whatever becomes of a registration
+// between the decision of the cycle and its requests.
+type appCredentials struct{ *githubapp.Credentials }
+
+func (c appCredentials) Authorization(ctx context.Context, owner string) (string, error) {
+	if _, ok, err := c.Credentials.Registration(owner); err == nil && !ok {
+		return "", &github.CredentialError{Owner: owner, Reason: "no GitHub App is registered for the owner, and without remediation.pull_requests.enabled set to true pull requests are opened as a GitHub App only"}
+	}
+	return c.Credentials.Authorization(ctx, owner)
+}
+
+// setCycle tells the credentials what the cycle about to start reads and
+// whether it opens pull requests; beginCycle reports and checks by it.
+func (a *githubAuth) setCycle(mappings []config.RemediationMapping, pullRequests bool, appOwners []string) {
+	a.mappings = mappings
+	a.pullRequests = pullRequests
+	a.appOwners = appOwners
+}
+
+// cycleOwners returns the owners the cycle sends requests to: those of the
+// mapped repositories and those whose installed repositories it reads.
+func (a *githubAuth) cycleOwners() []string {
+	out := mappingOwners(a.mappings)
+	seen := map[string]bool{}
+	for _, o := range out {
+		seen[o] = true
+	}
+	for _, o := range a.appOwners {
+		if o = strings.ToLower(o); o != "" && !seen[o] {
+			seen[o] = true
+			out = append(out, o)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // mappingOwners returns the owners of the mapped repositories, lower case,
@@ -142,7 +195,7 @@ func (a *githubAuth) beginCycle(ctx context.Context, log *slog.Logger) {
 	current := map[string]authChoice{}
 	var appOwners []string
 	a.mu.Lock()
-	for _, owner := range mappingOwners(a.mappings) {
+	for _, owner := range a.cycleOwners() {
 		c := a.choose(owner)
 		current[owner] = c
 		if c.kind == authApp {
@@ -194,6 +247,10 @@ var permissionLabels = map[string]string{
 // read of the repository.
 func (a *githubAuth) requiredPermissions(owner string) map[string]string {
 	reads, rebuilds := false, false
+	for _, o := range a.appOwners {
+		// The repositories the app is installed on are read for fix targets.
+		reads = reads || strings.EqualFold(o, owner)
+	}
 	for _, m := range dependencyMappings(a.mappings) {
 		reads = reads || strings.EqualFold(ownerOfRepo(m.Repository), owner)
 	}

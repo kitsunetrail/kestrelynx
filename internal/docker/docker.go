@@ -16,9 +16,12 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/kitsunetrail/kestrelynx/internal/inventory"
 )
@@ -219,6 +222,67 @@ func workloadFromLabels(labels map[string]string) inventory.Workload {
 	return inventory.Workload{Kind: inventory.WorkloadCompose, Group: project, Name: service}
 }
 
+// Labels Compose sets on the containers of a project: the files it read,
+// separated by commas, and the directory of the project.
+const (
+	composeConfigFilesLabel = "com.docker.compose.project.config_files"
+	composeWorkingDirLabel  = "com.docker.compose.project.working_dir"
+	composeVersionLabel     = "com.docker.compose.version"
+)
+
+// Bounds of what is kept of those labels.
+const (
+	maxComposeConfigFiles = 16
+	maxComposePathBytes   = 1024
+)
+
+// composeOriginFromLabels reads where the Compose project of a container was
+// started from. Both labels have to be there and to hold absolute paths
+// without control characters; anything else is treated as no label at all,
+// never cut or repaired.
+func composeOriginFromLabels(labels map[string]string) *inventory.ComposeOrigin {
+	dir, list := labels[composeWorkingDirLabel], labels[composeConfigFilesLabel]
+	if !validHostPath(dir) || list == "" {
+		return nil
+	}
+	files := strings.Split(list, ",")
+	if len(files) > maxComposeConfigFiles {
+		return nil
+	}
+	for _, f := range files {
+		if !validHostPath(f) {
+			return nil
+		}
+	}
+	return &inventory.ComposeOrigin{ConfigFiles: files, WorkingDir: dir, LabelsBuilds: labelsBuilds(labels[composeVersionLabel])}
+}
+
+var composeVersionRE = regexp.MustCompile(`^v?([0-9]{1,4})\.([0-9]{1,4})\.[0-9]`)
+
+// labelsBuilds reports whether the Compose of a version puts its labels on the
+// images it builds, with either of its builders: 2.12.0 and later do.
+func labelsBuilds(version string) bool {
+	m := composeVersionRE.FindStringSubmatch(version)
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return major > 2 || major == 2 && minor >= 12
+}
+
+func validHostPath(p string) bool {
+	if p == "" || len(p) > maxComposePathBytes || !strings.HasPrefix(p, "/") || !utf8.ValidString(p) {
+		return false
+	}
+	for _, r := range p {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // containerName picks the display name for a container out of Docker's
 // Names array. Each element carries exactly one leading "/", stripped here;
 // Docker also lists legacy container-link aliases as "/parent/alias", which
@@ -366,13 +430,17 @@ func (c *Client) listContainers(ctx context.Context) ([]inventory.Container, err
 			c.log().Warn("container id failed validation", "ref", ct.Image, "raw_id", ct.ID)
 			id = ""
 		}
-		containers = append(containers, inventory.Container{
+		ctr := inventory.Container{
 			ID:              id,
 			Name:            containerName(ct.Names),
 			Workload:        workloadFromLabels(ct.Labels),
 			Image:           img,
 			RuntimeExcluded: ct.Labels[runtimeExcludeLabel] == "true",
-		})
+		}
+		if ctr.Workload.Kind == inventory.WorkloadCompose {
+			ctr.Compose = composeOriginFromLabels(ct.Labels)
+		}
+		containers = append(containers, ctr)
 	}
 
 	sort.Slice(containers, func(i, j int) bool {

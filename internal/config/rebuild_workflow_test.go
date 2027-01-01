@@ -82,7 +82,7 @@ func TestParse_RebuildWorkflowInvalid(t *testing.T) {
 			mapping("compose/p/web", "ex/app", "main", wf(`"build\n.yml"`))), "rebuild_workflow"},
 		"a URL-reserved character": {rebuildSection(rebuildOn, mapping("compose/p/web", "ex/app", "main", wf(`"build?x.yml"`))), "rebuild_workflow"},
 		"a workflow ID":            {rebuildSection(rebuildOn, mapping("compose/p/web", "ex/app", "main", wf("12345"))), "rebuild_workflow"},
-		"remediation off": {rebuildSection("  github:\n    token: ghp_default\n",
+		"remediation off": {rebuildSection("  enabled: false\n  github:\n    token: ghp_default\n",
 			mapping("compose/p/web", "ex/app", "main", wf("build.yml"))), "rebuild_workflow requires remediation.enabled"},
 	} {
 		_, err := Parse(tc.doc)

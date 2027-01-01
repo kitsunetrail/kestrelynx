@@ -155,3 +155,28 @@ func TestAgreeDockerfileLocation(t *testing.T) {
 		t.Errorf("both without a stage: %v", prob)
 	}
 }
+
+// A detail does not repeat a value of a build section: it may be an address,
+// which may hold credentials, and the detail is sent and logged.
+func TestDeriveComposeDockerfileDoesNotRepeatAnAddress(t *testing.T) {
+	const secret = "s3cr3t-value"
+	for name, build := range map[string]string{
+		"remote context":                  "    build: https://user:" + secret + "@example.com/repo.git\n",
+		"remote context in long form":     "    build:\n      context: https://user:" + secret + "@example.com/repo.git\n",
+		"an address with a variable":      "    build: https://${USER}:" + secret + "@example.com/repo.git\n",
+		"an address with whitespace":      "    build: \" https://user:" + secret + "@example.com/repo.git\"\n",
+		"a git address with a variable":   "    build: " + secret + "@example.com:${REPO}\n",
+		"a variable before a token":       "    build:\n      context: \"${ARCHIVE_URL}?token=" + secret + "\"\n",
+		"whitespace around a token":       "    build: \" archive?token=" + secret + "\"\n",
+		"a dockerfile that is an address": "    build:\n      context: .\n      dockerfile: \" https://user:" + secret + "@example.com/Dockerfile\"\n",
+	} {
+		_, prob := DeriveComposeDockerfile([]byte(svcFile(build)), "compose.yml", "web")
+		if prob == nil {
+			t.Errorf("%s: no problem", name)
+			continue
+		}
+		if strings.Contains(prob.Detail, secret) || strings.Contains(prob.Detail, "example.com") {
+			t.Errorf("%s: the detail repeats the address: %s", name, prob.Detail)
+		}
+	}
+}

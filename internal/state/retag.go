@@ -68,6 +68,46 @@ func entityConfirmed(o analyze.ImageObservation) bool {
 	return true
 }
 
+// entityNames returns the sorted, de-duplicated image entities the containers
+// run, each written as its digest and platform, or nil when any container's
+// image is not identified: what a reference ran is then not known in full.
+func entityNames(containers []inventory.Container) []string {
+	set := map[string]bool{}
+	for _, c := range containers {
+		key, ok := inventory.EntityKeyOf(c.Image)
+		if !ok {
+			return nil
+		}
+		set[key.Digest.String()+" "+key.Platform.OS+"/"+key.Platform.Architecture+"/"+key.Platform.Variant] = true
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return sortedIDs(set)
+}
+
+// renamed reports whether o is the reference old under another name: its
+// containers all run the one image entity that old was recorded with, and
+// one of them carries old as the other name of its image (the one its
+// runtime reports, or the one its Pod spec gives). Nothing was replaced then,
+// the workload is only named differently than last cycle, so its history
+// follows whether or not this cycle's scan settled anything: had the name
+// stayed, a failed scan would have held the record as it was. A container
+// that goes by one name alone (a replica on a node that reports the name of
+// the spec) does not speak against it, the entity being the same.
+func renamed(was ImageMeta, o analyze.ImageObservation, old string) bool {
+	is := entityNames(o.Containers)
+	if len(is) != 1 || len(was.Entities) != 1 || is[0] != was.Entities[0] {
+		return false
+	}
+	for _, c := range o.Containers {
+		if c.Image.OtherRef == old {
+			return true
+		}
+	}
+	return false
+}
+
 // pairRefChanges finds the references that a workload replaced by another
 // reference of the same repository. A pair (O, N) needs all of:
 //   - O was recorded last cycle and is not observed at all this cycle, N is
@@ -78,9 +118,10 @@ func entityConfirmed(o analyze.ImageObservation) bool {
 //   - the match is one to one: for each shared workload key, O is the only
 //     vanished and N the only appeared reference carrying it, and neither O
 //     nor N takes part in any other candidate pair
-//   - N's entity is confirmed this cycle and N has no history of its own;
-//     this is judged last, so a candidate that fails it still counts
-//     against the uniqueness of the others
+//   - N has no history of its own, and either N's entity is confirmed this
+//     cycle or N is only another name of what O named (see renamed); this is
+//     judged last, so a candidate that fails it still counts against the
+//     uniqueness of the others
 func pairRefChanges(prev State, obs []analyze.ImageObservation) []RefChange {
 	observed := map[string]bool{}
 	for _, o := range obs {
@@ -171,7 +212,7 @@ func pairRefChanges(prev State, obs []analyze.ImageObservation) []RefChange {
 		}
 		// Eligibility is judged only after uniqueness, on the full candidate
 		// set: a sibling that failed to scan still makes the match ambiguous.
-		if !entityConfirmed(byRef[c.Ref]) || hasHistory(prev, c.Ref) {
+		if hasHistory(prev, c.Ref) || (!entityConfirmed(byRef[c.Ref]) && !renamed(prev.Images[c.PreviousRef], byRef[c.Ref], c.PreviousRef)) {
 			continue
 		}
 		out = append(out, c)

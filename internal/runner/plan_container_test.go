@@ -215,3 +215,32 @@ func TestPlanContainer_NoWarningWithoutContainerMappings(t *testing.T) {
 		t.Errorf("log = %q", buf.String())
 	}
 }
+
+// A process that builds the plan configuration of every cycle anew keeps what
+// was reported in the memory it gives each of them.
+func TestPlanContainer_ComposeNameWarningWithAPlanPerCycle(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	containers := []inventory.Container{{
+		Name:     "shop-web-1",
+		Workload: inventory.Workload{Kind: inventory.WorkloadCompose, Group: "shop", Name: "web"},
+	}}
+	plan := func(mem *PlanMemory) *PlanConfig {
+		return &PlanConfig{Memory: mem, Dockerfiles: []remediation.DockerfileMapping{
+			{Workload: "container/shop-web-1", Repository: "ex/web", BaseBranch: "main", Path: "Dockerfile"},
+		}}
+	}
+	warnings := func() int { return strings.Count(buf.String(), "names a container of a Compose service") }
+	mem := &PlanMemory{}
+	for i := 0; i < 2; i++ {
+		Runner{Log: log, Plan: plan(mem)}.warnComposeNames(containers)
+	}
+	if warnings() != 1 {
+		t.Fatalf("%d warnings over two cycles that share a memory, want one:\n%s", warnings(), buf.String())
+	}
+	// Without a shared memory each configuration knows only its own cycles.
+	Runner{Log: log, Plan: plan(nil)}.warnComposeNames(containers)
+	if warnings() != 2 {
+		t.Errorf("%d warnings, want two:\n%s", warnings(), buf.String())
+	}
+}

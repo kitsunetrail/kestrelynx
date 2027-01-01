@@ -1,7 +1,7 @@
 // Command kestrelynx regularly scans images used by running Docker and Kubernetes
 // containers with Trivy and sends changes since the last scan and priorities
 // based on severity, CISA KEV, and EPSS to Slack, email, or a webhook.
-// For Docker and Compose, remediation plans and pull requests (experimental)
+// For Docker and Compose, remediation plans and pull requests
 // support remediation from comparing update candidates to creating GitHub pull
 // requests, with both features disabled by default. Users handle merging,
 // rebuilding, and deployment. See docs/ for more detail.
@@ -75,12 +75,18 @@ func main() {
 		os.Exit(runReceiveCommand())
 	}
 
+	// `kestrelynx github ...` registers and unregisters GitHub Apps (see
+	// githubcmd.go); it too is dispatched before the default flag set parses.
+	if githubCommandRequested(os.Args[1:]) {
+		os.Exit(runGitHubCommand(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+
 	configPath := flag.String("config", "/etc/kestrelynx/config.yml", "path to config file")
 	flag.Parse()
 
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	cfg, err := config.Load(*configPath, config.Environment{Kubernetes: scansClusterByDefault(os.Getenv, dockerSocket)})
+	cfg, err := config.Load(*configPath, configEnvironment(os.Getenv, dockerSocket))
 	if err != nil {
 		log.Error("load config", "err", err)
 		os.Exit(1)
@@ -99,10 +105,6 @@ func main() {
 	if cfg.NoFile {
 		log.Warn("no config file was found: its path holds an empty directory, which Docker makes when the file does not exist on the host. Every setting takes its default. To set anything, remove that directory, write the file and create the container again", "path", *configPath)
 	}
-
-	// What has nothing to write to GitHub with is turned off before anything
-	// is built from the configuration.
-	turnOffWithoutGitHubCredentials(&cfg, log)
 
 	// Without a notify target the scans, and the pull requests when they are
 	// on, run as they do with one, and the runner writes the results to the
@@ -209,85 +211,17 @@ func main() {
 		removeManagedSensor(dockerSocket, log)
 	}
 
-	if cfg.Remediation.Enabled {
-		for _, w := range cfg.MappingsOutsideScope() {
-			log.Warn("a remediation mapping names a workload outside kubernetes.namespaces and has no effect", "workload", w)
+	// The fix plan of each cycle is decided when the cycle starts: a plan the
+	// configuration switches on runs in every cycle, and one it leaves out
+	// runs in the cycles that find a registered GitHub App. Written as false,
+	// no cycle has one.
+	if cfg.Remediation.Enabled || cfg.Remediation.EnabledUnset {
+		plans := &planSetup{
+			cfg: cfg, log: log, store: githubAppStore(cfg.Remediation),
+			runtimeAdvisors: runtimeAdvisors, unscored: unscored, imageReader: imageReader,
 		}
-		// The runtime table of the work containers: the one of the build, or
-		// a newer one an earlier run fetched. The published table is looked
-		// up now, before anything is made from the table, and at the start of
-		// every cycle, before the plan reads the table.
-		tables := newRuntimeTables(cfg, log)
-		tables.Refresh(context.Background())
-		r.BeforeCycle = append(r.BeforeCycle, func(ctx context.Context) { tables.Refresh(ctx) })
-		// The credentials of GitHub start every cycle before anything of the
-		// cycle reads or writes there.
-		ghAuth := newGitHubAuth(cfg.Remediation)
-		r.BeforeCycle = append([]func(context.Context){func(ctx context.Context) { ghAuth.beginCycle(ctx, log) }}, r.BeforeCycle...)
-		r.Plan = buildPlanConfig(cfg, ghAuth)
-		r.Plan.Scanner = withImageFiles(withUnscored(withRuntimes(r.Plan.Scanner.(scanner.Trivy), runtimeAdvisors), unscored), imageReader)
-		r.Plan.RunningScanner = withImageFiles(withUnscored(withRuntimes(r.Plan.RunningScanner.(scanner.Trivy), runtimeAdvisors), unscored), imageReader)
-		if unscored != nil {
-			r.Plan.Unscored = unscored
-		}
-		r.Plan.Runtimes = runtimeAdvisors
-		// The work containers of Docker serve every stage that runs jobs and
-		// are set up by the first that needs them.
-		workSetup := dockerJobsOnce(cfg, log)
-		if cfg.Remediation.PullRequests.Enabled && len(r.Plan.Dependencies) > 0 {
-			if cfg.Kubernetes.Enabled {
-				r.Plan.Language = withMavenUpdater(cfg, kubernetesLanguageConfig(cfg, log))
-			} else {
-				r.Plan.Language = withMavenUpdater(cfg, buildLanguageConfigOn(cfg, log, workSetup))
-			}
-		}
-		if pr := cfg.Remediation.PackageRemoval; pr.Enabled && imageReader != nil {
-			// Config validation has made sure of pull requests and of the
-			// Sensor's evidence. apk runs where the other jobs do: in the
-			// work containers of a Docker host, or in work Pods of a
-			// namespace without network on a cluster.
-			apkSetup := dockerApkJobs(workSetup)
-			if cfg.Kubernetes.Enabled {
-				apkSetup = kubernetesApkJobsOnce(cfg, log)
-			}
-			r.Plan.Removal = &runner.RemovalConfig{
-				ObservationDays: pr.ObservationDays, Keep: pr.Keep, Files: imageReader,
-				Simulator: newApkSimulator(apkSetup),
-			}
-			if cfg.Kubernetes.Enabled {
-				if _, problem := apkSetup(); problem != nil {
-					log.Warn("package removal: apk cannot be run, so no removal is proposed", "reason", problem.reason, "detail", problem.detail, "err", problem.err)
-				}
-			} else if jobs, problem := workSetup(); problem != nil {
-				log.Warn("package removal: apk cannot be run, so no removal is proposed", "reason", problem.reason, "detail", problem.detail, "err", problem.err)
-			} else if r.Plan.Language == nil || r.Plan.Language.BeforeCycle == nil {
-				// The update stage, when it runs, brings the clients up to
-				// date with the runtime table at the start of a cycle.
-				r.BeforeCycle = append(r.BeforeCycle, jobs.work.beforeCycle)
-			}
-			if r.Plan.PullRequests != nil {
-				store := r.Plan.PullRequests.Store
-				r.Plan.Removal.Proposals = func() []remediation.RemovalProposal { return remediation.RemovalProposals(store) }
-			}
-			log.Info("package removal: enabled", "observation_days", pr.ObservationDays, "keep", len(pr.Keep))
-		}
-		l := cfg.Remediation.Limits
-		log.Info("fix plan enabled",
-			"candidate_scans_per_cycle", l.CandidateScansPerCycle,
-			"baseline_rescans_per_cycle", l.BaselineRescansPerCycle,
-			"registry_requests_per_cycle", l.RegistryRequestsPerCycle,
-			"tag_pages_per_repository", l.TagPagesPerRepository,
-			"cycle_timeout", l.CycleTimeout,
-			"storage_dir", cfg.Remediation.StorageDir,
-			"mappings", len(cfg.Remediation.Mappings),
-			"registry_logins", len(cfg.Registries),
-			"github_token_set", cfg.Remediation.GitHub.Token != "",
-			"github_owner_tokens", len(cfg.Remediation.GitHub.Tokens),
-			"pull_requests", cfg.Remediation.PullRequests.Enabled,
-			"new_prs_per_cycle", l.NewPRsPerCycle,
-			"open_prs", l.OpenPRs,
-			"dependency_jobs_per_cycle", l.DependencyJobsPerCycle,
-			"job_timeout", l.JobTimeout)
+		plans.start()
+		r.PlanFor = plans.forCycle
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -349,9 +283,14 @@ func dependencyMappings(ms []config.RemediationMapping) []remediation.Dependency
 		if !ok {
 			continue
 		}
+		var ecosystems []remediation.Ecosystem
+		for _, e := range m.Dependencies.Ecosystems {
+			ecosystems = append(ecosystems, remediation.Ecosystem(e))
+		}
 		out = append(out, remediation.DependencyMapping{
 			Workload: m.Workload, Project: project, Service: service,
-			Repository: m.Repository, BaseBranch: m.BaseBranch, Directory: m.Dependencies.Directory,
+			Repository: m.Repository, BaseBranch: m.BaseBranch, Directory: m.Dependencies.Directory, Ecosystems: ecosystems,
+			Automatic: m.Entry == config.AutomaticEntry,
 		})
 	}
 	return out
@@ -372,6 +311,7 @@ func composeMappings(ms []config.RemediationMapping) []remediation.ComposeMappin
 		out = append(out, remediation.ComposeMapping{
 			Workload: m.Workload, Project: project, Service: service,
 			Repository: m.Repository, BaseBranch: m.BaseBranch, Path: m.Compose.Path, ComposeService: m.Compose.Service,
+			Automatic: m.Entry == config.AutomaticEntry,
 		})
 	}
 	return out
@@ -392,6 +332,7 @@ func dockerfileMappings(ms []config.RemediationMapping) []remediation.Dockerfile
 		out = append(out, remediation.DockerfileMapping{
 			Workload: m.Workload, Project: project, Service: service,
 			Repository: m.Repository, BaseBranch: m.BaseBranch, Path: m.Dockerfile.Path, Target: m.Dockerfile.Target,
+			Automatic: m.Entry == config.AutomaticEntry,
 		})
 	}
 	return out
@@ -409,19 +350,23 @@ func rebuildMappings(ms []config.RemediationMapping) []remediation.RebuildMappin
 		out = append(out, remediation.RebuildMapping{
 			Workload: m.Workload, Repository: m.Repository, BaseBranch: m.BaseBranch,
 			Path: m.Dockerfile.Path, Target: m.Dockerfile.Target, Workflow: m.RebuildWorkflow,
+			NotReady: remediation.Reason(m.RebuildNotReady), Found: m.Entry == config.AutomaticEntry,
 		})
 	}
 	return out
 }
 
 // buildRebuildConfig assembles the stage that starts the workflows the
-// mappings name, nil when none does. It has a write client of its own, so it
+// mappings name, nil when no mapping names one and remediation.rebuild.enabled
+// is not set. A cycle whose mappings name none, while rebuilds are switched on
+// for the fix targets decided from what runs, starts nothing and still follows
+// the requests the earlier cycles made. It has a write client of its own, so it
 // works with pull requests off, and the only write that client is used for is
 // starting a workflow. Each cycle gets its own client with its own request
 // budget; all clients share the one credential choice passed in.
 func buildRebuildConfig(rc config.RemediationConfig, creds github.Credentials) *runner.RebuildConfig {
 	mappings := rebuildMappings(rc.Mappings)
-	if len(mappings) == 0 {
+	if len(mappings) == 0 && !rc.Rebuild.Enabled {
 		return nil
 	}
 	store := remediation.RebuildStore{Dir: rc.StorageDir}
@@ -757,6 +702,12 @@ func useTimezone(s config.ScheduleConfig) {
 	}
 }
 
+// configEnvironment is what a configuration file is read with: the facts of
+// the process that decide the keys the file may leave out.
+func configEnvironment(getenv func(string) string, socket string) config.Environment {
+	return config.Environment{Kubernetes: scansClusterByDefault(getenv, socket)}
+}
+
 // scansClusterByDefault reports whether a config file that leaves
 // kubernetes.enabled out is to scan a Kubernetes cluster: the process runs in
 // a Pod, which is given the address of the API server in these two variables,
@@ -828,6 +779,11 @@ func buildLister(cfg config.Config, log *slog.Logger) (runner.ContainerLister, i
 		if err != nil {
 			return nil, "", "", fmt.Errorf("kubernetes: %w", err)
 		}
+		// A node that holds one image under several tags reports any one of
+		// them. The registry says whether the tag a Pod spec names is the
+		// image that runs, with the logins the scans use.
+		auth, _ := cfg.RegistryCredentials()
+		client.Resolver = registry.New(registry.Options{Auth: auth})
 		return client, inventory.KindKubernetes, scanner.SourceRemote, nil
 	}
 

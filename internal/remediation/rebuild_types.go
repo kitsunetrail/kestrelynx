@@ -29,6 +29,17 @@ type RebuildMapping struct {
 	Target     string
 	// Workflow is the file name of the workflow under .github/workflows.
 	Workflow string
+	// NotReady, when set, is what the workflow lacks to be started: it is
+	// reported for the unit and no request is made. Only a workflow that was
+	// found from what runs has one; a workflow the user named is started as it
+	// is.
+	NotReady Reason
+	// Found says the workflow was found from what runs, not written by the
+	// user in the configuration file. A unit of found mappings only is started
+	// while the workflow file declares the input that turns the build cache
+	// off; a unit with a mapping the user wrote is started as it is, whatever
+	// the others of it lack.
+	Found bool
 }
 
 // Reasons of the rebuild part.
@@ -36,6 +47,13 @@ const (
 	// ReasonRebuildNoDispatchTrigger: the workflow has no workflow_dispatch
 	// trigger.
 	ReasonRebuildNoDispatchTrigger Reason = "rebuild_no_dispatch_trigger"
+	// ReasonRebuildNoCacheInput: the workflow_dispatch trigger of a workflow
+	// that was found from what runs does not declare the input that turns the
+	// build cache off, which is how such a workflow is given to be started.
+	ReasonRebuildNoCacheInput Reason = "rebuild_no_cache_input"
+	// ReasonRebuildNoBasePull: the build step of a workflow that was found
+	// from what runs is not written to pull the base image anew.
+	ReasonRebuildNoBasePull Reason = "rebuild_no_base_pull"
 	// ReasonRebuildUnexpectedInput: the workflow does not declare an input the
 	// request carried.
 	ReasonRebuildUnexpectedInput Reason = "rebuild_unexpected_input"

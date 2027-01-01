@@ -15,6 +15,14 @@ type RunningImage struct {
 	Config   Digest      // Kind == DigestConfig, or DigestUnknown when unresolved.
 	Registry RegistryRef // runtime-resolved registry reference; zero value on Docker.
 	Platform Platform
+	// OtherRef is the other name of the container's image where the runtime
+	// and the workload's declaration name it differently (Kubernetes only):
+	// the name the runtime reports when Ref is the declared one, and the
+	// name the declaration gives when Ref is the runtime's. "" when there is
+	// one name. It identifies nothing: it only ties what is kept under one
+	// of the two names to the other, so that a change of which one is used
+	// is not taken for a change of the image.
+	OtherRef string
 }
 
 // ContentID is the derived accessor existing callers use: the OCI image

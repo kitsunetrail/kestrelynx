@@ -132,3 +132,28 @@ func RepositoryKey(ref string) (string, bool) {
 	}
 	return host + "/" + strings.Join(parts, "/"), true
 }
+
+// SameReference reports whether two references name the same image: the same
+// repository after normalisation (so "nginx" and "docker.io/library/nginx"
+// agree), the same tag (an absent tag is "latest" when there is no digest) and
+// the same digest.
+func SameReference(a, b string) bool {
+	ak, ok := RepositoryKey(a)
+	if !ok {
+		return false
+	}
+	bk, ok := RepositoryKey(b)
+	if !ok || ak != bk {
+		return false
+	}
+	norm := func(ref string) (tag, digest string) {
+		tag, digest = TagOf(ref), DigestOf(ref)
+		if tag == "" && digest == "" {
+			tag = "latest"
+		}
+		return tag, digest
+	}
+	at, ad := norm(a)
+	bt, bd := norm(b)
+	return at == bt && ad == bd
+}

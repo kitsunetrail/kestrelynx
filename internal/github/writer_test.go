@@ -690,6 +690,8 @@ func TestWriteTimeoutAfterSendingIsOutcomeUnknown(t *testing.T) {
 		select {
 		case <-release:
 		case <-r.Context().Done():
+			// An answer sent now could still arrive before the timeout is seen.
+			panic(http.ErrAbortHandler)
 		}
 	}), Options{Timeout: 100 * time.Millisecond})
 	err := w.CreateIssueComment(context.Background(), "example/app", 1, "x")

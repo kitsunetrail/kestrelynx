@@ -97,7 +97,9 @@ func validateMappings(ms []RemediationMapping, kubernetes bool) error {
 	editPoints := editPointIndex{set: map[editPoint][]string{}, of: map[string]editPoint{}, at: map[string]string{}}
 	kustBranch := map[string]kustBranchEntry{}
 
-	for i, m := range ms {
+	for _, m := range ms {
+		// i is the position the messages name; nothing is indexed with it.
+		i := m.Entry
 		at := fmt.Sprintf("remediation.mappings[%d]", i)
 		var kw KubernetesWorkload
 		var keyErr error

@@ -26,8 +26,10 @@ type removalText struct {
 	More                           string
 
 	NoteHead, NoteInUse, NoteBroken, NoteDiffers string
-	NoteNowAdded, NoteNowPurged, NoteNoLonger    string
-	NoteFoot                                     string
+	// NoteBrokenReason is NoteBroken without the detail of the reason.
+	NoteBrokenReason                          string
+	NoteNowAdded, NoteNowPurged, NoteNoLonger string
+	NoteFoot                                  string
 }
 
 var enRemovalText = removalText{
@@ -71,14 +73,15 @@ var enRemovalText = removalText{
 	Keep:     "To keep a package out of these proposals, name it under `remediation.package_removal.keep` in the KestreLynx configuration:\n\n```yaml\nremediation:\n  package_removal:\n    keep:\n      - <package name>\n```\n",
 	More:     "and %d more",
 
-	NoteHead:      "KestreLynx checked this removal again on what runs now.",
-	NoteInUse:     "A container that runs the image was seen to use packages this pull request removes: %s. Merging it may break the workload.",
-	NoteBroken:    "It found a reason for which it would not propose this removal now (%s): %s",
-	NoteDiffers:   "Worked out again, the removal is not the one this pull request proposes.",
-	NoteNowAdded:  "The instructions it would add now:\n\n",
-	NoteNowPurged: "- Also purged now: %s\n",
-	NoteNoLonger:  "- No longer purged: %s\n",
-	NoteFoot:      "This pull request was not changed or closed. Its description says what was confirmed when it was opened.",
+	NoteHead:         "KestreLynx checked this removal again on what runs now.",
+	NoteInUse:        "A container that runs the image was seen to use packages this pull request removes: %s. Merging it may break the workload.",
+	NoteBroken:       "It found a reason for which it would not propose this removal now (%s): %s",
+	NoteBrokenReason: "It found a reason for which it would not propose this removal now: %s",
+	NoteDiffers:      "Worked out again, the removal is not the one this pull request proposes.",
+	NoteNowAdded:     "The instructions it would add now:\n\n",
+	NoteNowPurged:    "- Also purged now: %s\n",
+	NoteNoLonger:     "- No longer purged: %s\n",
+	NoteFoot:         "This pull request was not changed or closed. Its description says what was confirmed when it was opened.",
 }
 
 var jaRemovalText = removalText{
@@ -122,14 +125,15 @@ var jaRemovalText = removalText{
 	Keep:     "パッケージをこの提案の対象から外すには、KestreLynx の設定の `remediation.package_removal.keep` に名前を書く。\n\n```yaml\nremediation:\n  package_removal:\n    keep:\n      - <パッケージ名>\n```\n",
 	More:     "ほか %d 件",
 
-	NoteHead:      "KestreLynx が、今動いているものでこの削除を確かめ直した。",
-	NoteInUse:     "このイメージを動かすコンテナで、この Pull Request が削除するパッケージの使用を観測した: %s。マージするとワークロードが動かなくなるおそれがある。",
-	NoteBroken:    "今ならこの削除を提案しない理由が見つかった(%s): %s",
-	NoteDiffers:   "求め直した結果は、この Pull Request の提案と同じではない。",
-	NoteNowAdded:  "今なら足す命令:\n\n",
-	NoteNowPurged: "- 今は追加で削除されるパッケージ: %s\n",
-	NoteNoLonger:  "- 今は削除されないパッケージ: %s\n",
-	NoteFoot:      "この Pull Request は変更もクローズもしていない。説明は、作成時に確かめた内容の記録である。",
+	NoteHead:         "KestreLynx が、今動いているものでこの削除を確かめ直した。",
+	NoteInUse:        "このイメージを動かすコンテナで、この Pull Request が削除するパッケージの使用を観測した: %s。マージするとワークロードが動かなくなるおそれがある。",
+	NoteBroken:       "今ならこの削除を提案しない理由が見つかった(%s): %s",
+	NoteBrokenReason: "今ならこの削除を提案しない理由が見つかった: %s",
+	NoteDiffers:      "求め直した結果は、この Pull Request の提案と同じではない。",
+	NoteNowAdded:     "今なら足す命令:\n\n",
+	NoteNowPurged:    "- 今は追加で削除されるパッケージ: %s\n",
+	NoteNoLonger:     "- 今は削除されないパッケージ: %s\n",
+	NoteFoot:         "この Pull Request は変更もクローズもしていない。説明は、作成時に確かめた内容の記録である。",
 }
 
 func removalTextFor(l BodyLanguage) *removalText {
@@ -198,7 +202,7 @@ func buildRemovalPRBody(in removalBodyInput) (string, error) {
 	fmt.Fprintf(&b, rt.Workloads, codeListIn(t, in.Workloads, maxListedNames))
 	keep := 0
 	if anyStandalone(in.Workloads) {
-		b.WriteString(t.SourceNote)
+		b.WriteString(t.sourceNote(it.Source.Automatic))
 		keep = utf8.RuneCountInString(b.String())
 	}
 
@@ -288,6 +292,16 @@ func buildRemovalPRBody(in removalBodyInput) (string, error) {
 	return assembleBodyKeeping(b.String(), in.Marker, t.CutNote, keep)
 }
 
+// publicRemovalCheck is a check as the comment on a pull request of a public
+// repository says it: the outcome, the reason, the packages seen in use and
+// what the removal would be now. The detail of a reason may name a container
+// and is left out. What is said twice is told by the same check, so the
+// fingerprint of the comment is made of this one too.
+func publicRemovalCheck(ch RemovalCheck) RemovalCheck {
+	ch.Detail = ""
+	return ch
+}
+
 // removalCheckComment is the comment that says what checking an open pull
 // request of a removal again found. Names and instructions come from the
 // image and the source and are written as code.
@@ -300,7 +314,11 @@ func removalCheckComment(l BodyLanguage, ch RemovalCheck) string {
 		fmt.Fprintf(&b, rt.NoteInUse, codeListIn(t, ch.InUse, maxListedNames))
 		b.WriteString("\n")
 	case RemovalCheckBroken:
-		fmt.Fprintf(&b, rt.NoteBroken, mdCode(string(ch.Reason)), mdCode(ch.Detail))
+		if ch.Detail == "" {
+			fmt.Fprintf(&b, rt.NoteBrokenReason, mdCode(string(ch.Reason)))
+		} else {
+			fmt.Fprintf(&b, rt.NoteBroken, mdCode(string(ch.Reason)), mdCode(ch.Detail))
+		}
 		b.WriteString("\n")
 	case RemovalCheckDiffers:
 		b.WriteString(rt.NoteDiffers + "\n\n")

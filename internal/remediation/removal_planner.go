@@ -23,6 +23,9 @@ type rmUnit struct {
 	stage     int
 	stageName string
 	origin    DockerfileOrigin
+	// mapped and written are those of a Dockerfile unit.
+	mapped    bool
+	written   bool
 	compose   string
 	files     []SourceFile
 	content   []byte
@@ -287,6 +290,12 @@ func (r *run) removalPart(inputs []ImageInput) {
 			if !hasSourceFile(u.files, f) {
 				u.files = append(u.files, f)
 			}
+		}
+		if em := w.explicit; em != nil {
+			u.mapped, u.written = true, u.written || !em.Automatic
+		}
+		if cm := w.compose; cm != nil {
+			u.mapped, u.written = true, u.written || !cm.Automatic
 		}
 		u.workloads = append(u.workloads, w.key)
 		for _, idx := range w.members {
@@ -575,7 +584,7 @@ func (r *run) removalItem(u *rmUnit, inputs []ImageInput, claims map[int]int, no
 	stage := u.stage
 	it := RemovalItem{
 		Key: u.key, Workloads: u.workloads, Target: u.target, ObservationDays: cfg.ObservationDays,
-		Source: DockerfileSource{Repository: u.repo, BaseBranch: u.branch, CommitSHA: u.sha, Path: u.path, Origin: u.origin,
+		Source: DockerfileSource{Repository: u.repo, BaseBranch: u.branch, CommitSHA: u.sha, Path: u.path, Origin: u.origin, Automatic: u.mapped && !u.written,
 			ComposePath: u.compose, Files: u.files, Stage: &stage, StageName: u.stageName},
 	}
 	set := func(o *planOutcome) RemovalItem {

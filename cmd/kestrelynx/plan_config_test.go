@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func TestDependencyMappings(t *testing.T) {
 		t.Fatalf("mappings = %+v, want only the valid dependencies mapping", got)
 	}
 	want := remediation.DependencyMapping{Workload: "compose/shop/api", Project: "shop", Service: "api", Repository: "ex/app", BaseBranch: "release", Directory: "backend"}
-	if got[0] != want {
+	if !reflect.DeepEqual(got[0], want) {
 		t.Errorf("mapping = %+v, want %+v", got[0], want)
 	}
 	cfg := config.Config{
@@ -274,7 +275,7 @@ func TestBuildPlanConfigSplitsAMappingWithSeveralSources(t *testing.T) {
 		t.Errorf("Dockerfile mapping = %+v, want %+v", pc.Dockerfiles[0], wantDF)
 	}
 	wantDep := remediation.DependencyMapping{Workload: "compose/shop/web", Project: "shop", Service: "web", Repository: "ex/app", BaseBranch: "release", Directory: "."}
-	if pc.Dependencies[0] != wantDep {
+	if !reflect.DeepEqual(pc.Dependencies[0], wantDep) {
 		t.Errorf("dependencies mapping = %+v, want %+v", pc.Dependencies[0], wantDep)
 	}
 	if pc.Composes[0].Path != "c.yml" || pc.Composes[0].Repository != "ex/app" {
@@ -392,6 +393,37 @@ func TestBuildPlanConfig_Rebuilds(t *testing.T) {
 	cfg.Remediation.Mappings = []config.RemediationMapping{ms[0], ms[2]}
 	if pc := testPlanConfig(cfg); pc.Rebuilds != nil {
 		t.Errorf("a rebuild stage without a workflow: %+v", pc.Rebuilds)
+	}
+
+	// Rebuilds switched on for the fix targets decided from what runs keep the
+	// stage in the cycles that decide none, so that the earlier requests are
+	// followed.
+	cfg.Remediation.Rebuild.Enabled = true
+	if pc := testPlanConfig(cfg); pc.Rebuilds == nil || pc.Rebuilds.NewStage == nil {
+		t.Errorf("no rebuild stage with rebuilds switched on: %+v", pc.Rebuilds)
+	}
+}
+
+func TestRebuildMappingsCarriesWhatTheWorkflowLacks(t *testing.T) {
+	df := &config.RemediationDockerfileSource{Path: "Dockerfile"}
+	got := rebuildMappings([]config.RemediationMapping{
+		{Entry: config.AutomaticEntry, Workload: "compose/shop/api", Repository: "ex/app", BaseBranch: "main",
+			Dockerfile: df, RebuildWorkflow: "build.yml", RebuildNotReady: "rebuild_no_cache_input"},
+		{Entry: 1, Workload: "compose/shop/web", Repository: "ex/app", BaseBranch: "main", Dockerfile: df, RebuildWorkflow: "build.yml"},
+	})
+	if len(got) != 2 || got[0].NotReady != remediation.ReasonRebuildNoCacheInput || !got[0].Found || got[1].NotReady != "" || got[1].Found {
+		t.Errorf("mappings = %+v", got)
+	}
+}
+
+func TestBuildRebuildConfigOfTheSwitch(t *testing.T) {
+	rc := config.RemediationConfig{Enabled: true, StorageDir: t.TempDir()}
+	if got := buildRebuildConfig(rc, newGitHubAuth(rc).creds); got != nil {
+		t.Errorf("a stage without a mapping and with rebuilds off: %+v", got)
+	}
+	rc.Rebuild.Enabled = true
+	if got := buildRebuildConfig(rc, newGitHubAuth(rc).creds); got == nil || got.NewStage == nil {
+		t.Errorf("no stage with rebuilds switched on: %+v", got)
 	}
 }
 

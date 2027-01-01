@@ -559,3 +559,87 @@ func TestRefChange_KubernetesSameRepoMainAndSidecar(t *testing.T) {
 		}
 	})
 }
+
+// A container that is only named differently than last cycle (the name its
+// runtime reports against the name its Pod spec gives) keeps its history
+// whether or not the scan under the new name succeeded. It is the same image
+// entity under both names that makes it one: a workload that moved to another
+// image is judged as any other reference change.
+func TestRefChange_KubernetesOtherNameOfTheSameContainer(t *testing.T) {
+	a, b := repo+":sha-A", repo+":sha-B"
+	failed := func(ref string, hex byte) scanner.ImageScan {
+		s := k8sScan(ref, hex, k8sPlatform, false)
+		s.Err = errString("pull failed")
+		return s
+	}
+	under := func(ref, other string, hex byte, pod string) inventory.Container {
+		c := k8sCtr(ref, hex, k8sPlatform, pod, "app")
+		c.Image.OtherRef = other
+		return c
+	}
+	for _, tc := range []struct {
+		name       string
+		was, is    string
+		now        []inventory.Container
+		entity     byte
+		wantPaired bool
+	}{
+		{"the spec's name is taken up", a, b, []inventory.Container{under(b, a, 'a', "web-1")}, 'a', true},
+		{"the runtime's name is gone back to", b, a, []inventory.Container{under(a, b, 'a', "web-1")}, 'a', true},
+		{"a replica that goes by the one name", a, b, []inventory.Container{under(b, a, 'a', "web-1"), under(b, "", 'a', "web-2")}, 'a', true},
+		{"another reference without the other name", a, b, []inventory.Container{under(b, "", 'a', "web-1")}, 'a', false},
+		{"another reference with a third name", a, b, []inventory.Container{under(b, repo+":sha-C", 'a', "web-1")}, 'a', false},
+		{"another image that the old name is given to as well", a, b, []inventory.Container{under(b, a, 'b', "web-2")}, 'b', false},
+	} {
+		_, st1 := Compute(empty(), buildAt(day1,
+			[]scanner.ImageScan{k8sScan(tc.was, 'a', k8sPlatform, true, k8sFinding(tc.was))},
+			under(tc.was, "", 'a', "web-1")))
+		d, st2 := Compute(st1, buildAt(day2, []scanner.ImageScan{failed(tc.is, tc.entity)}, tc.now...))
+		if !tc.wantPaired {
+			if len(d.RefChanges) != 0 || len(d.Resolved) != 1 {
+				t.Errorf("%s: want no pair and the old reference resolved, got %+v", tc.name, d)
+			}
+			continue
+		}
+		wantKinds(t, tc.name+": ref changes", refChangePairs(d), tc.was+" -> "+tc.is)
+		if len(d.Changes) != 0 || len(d.Resolved) != 0 {
+			t.Errorf("%s: want 0 new / 0 resolved, got %+v", tc.name, d)
+		}
+		if !st2.Findings[key(tc.is, "openssl")].FirstSeen.Equal(day1) {
+			t.Errorf("%s: history not held under the new name: %+v", tc.name, st2.Findings)
+		}
+		// The next successful scan goes on from the record.
+		d, st3 := Compute(st2, buildAt(day2.Add(24*time.Hour),
+			[]scanner.ImageScan{k8sScan(tc.is, 'a', k8sPlatform, true, k8sFinding(tc.is))},
+			tc.now...))
+		if len(d.Changes) != 0 || len(d.Resolved) != 0 || !st3.Findings[key(tc.is, "openssl")].FirstSeen.Equal(day1) {
+			t.Errorf("%s: after the scan succeeded: %+v / %+v", tc.name, d, st3.Findings)
+		}
+	}
+}
+
+// A state written before the entities of a reference were recorded names
+// none: another name is not recognised from it, and the cycle records them.
+func TestRefChange_KubernetesOtherNameNeedsTheRecordedEntity(t *testing.T) {
+	a, b := repo+":sha-A", repo+":sha-B"
+	_, st1 := Compute(empty(), buildAt(day1,
+		[]scanner.ImageScan{k8sScan(a, 'a', k8sPlatform, true, k8sFinding(a))},
+		k8sCtr(a, 'a', k8sPlatform, "web-1", "app")))
+	if got := st1.Images[a].Entities; len(got) != 1 || !strings.HasPrefix(got[0], digestOf('a')+" linux/amd64/") {
+		t.Fatalf("entities recorded = %v", got)
+	}
+	old := st1.Images[a]
+	old.Entities = nil
+	st1.Images[a] = old
+	c := k8sCtr(b, 'a', k8sPlatform, "web-1", "app")
+	c.Image.OtherRef = a
+	s := k8sScan(b, 'a', k8sPlatform, false)
+	s.Err = errString("pull failed")
+	d, st2 := Compute(st1, buildAt(day2, []scanner.ImageScan{s}, c))
+	if len(d.RefChanges) != 0 || len(d.Resolved) != 1 {
+		t.Errorf("want no pair and the old reference resolved, got %+v", d)
+	}
+	if got := st2.Images[b].Entities; len(got) != 1 {
+		t.Errorf("entities of the new reference = %v", got)
+	}
+}

@@ -1415,3 +1415,135 @@ func TestRebuildStage_UpgradeRequestIsFollowedUp(t *testing.T) {
 		}
 	}
 }
+
+// A workflow that is not prepared to be started is reported with what it
+// lacks, and nothing is asked of GitHub for it.
+func TestRebuildStage_WorkflowNotReadyIsNotStarted(t *testing.T) {
+	for _, reason := range []Reason{ReasonRebuildNoDispatchTrigger, ReasonRebuildNoCacheInput, ReasonRebuildNoBasePull} {
+		f := newRBFixture(t)
+		f.gh.wfContent, f.gh.wfFound = []byte(rbDeclaresNoCache), true
+		plan, origins, ms := rbStandard()
+		ms[0].Found, ms[0].NotReady = true, reason
+		u := only(t, f.runCtx(context.Background(), plan, origins, ms))
+		if u.Status != RebuildSkipped || u.Reason != reason || u.Covered || u.RecordID != "" || !strings.Contains(u.Detail, "build.yml") {
+			t.Errorf("%s: unit %+v", reason, u)
+		}
+		if f.gh.refs != 0 || len(f.gh.wfReads) != 0 || len(f.gh.dispatched) != 0 || len(f.records()) != 0 {
+			t.Errorf("%s: refs %d, files read %v, dispatched %v, records %+v", reason, f.gh.refs, f.gh.wfReads, f.gh.dispatched, f.records())
+		}
+	}
+}
+
+func TestRebuildStage_WorkflowNotReadyLeavesTheOtherUnits(t *testing.T) {
+	f := newRBFixture(t)
+	plan := Plan{DockerfileItems: []DockerfileItem{
+		rbItem("df1", rbEntity("ghcr.io/ex/app:1", 'a', "app", '1', rbGone("CVE-A", "libc"))),
+		rbItem("df2", rbEntity("ghcr.io/ex/worker:1", 'b', "worker", '1', rbGone("CVE-B", "zlib"))),
+	}}
+	origins := map[string]ImageOrigin{rbOriginKey("ghcr.io/ex/app:1", 'a'): ImageFromRegistry, rbOriginKey("ghcr.io/ex/worker:1", 'b'): ImageFromRegistry}
+	notReady := rbMapping("compose/p/app", "build.yml")
+	notReady.Found, notReady.NotReady = true, ReasonRebuildNoBasePull
+	ms := []RebuildMapping{notReady, rbMapping("compose/p/worker", "worker.yml")}
+
+	res := f.runCtx(context.Background(), plan, origins, ms)
+	units := map[string]RebuildUnit{}
+	for _, u := range res.Units {
+		units[u.Key] = u
+	}
+	if u := units["ex/app:build.yml@main"]; u.Status != RebuildSkipped || u.Reason != ReasonRebuildNoBasePull {
+		t.Errorf("not ready: %+v", u)
+	}
+	if u := units["ex/app:worker.yml@main"]; u.Status != RebuildTriggered || u.Reason != "" {
+		t.Errorf("prepared: %+v", u)
+	}
+	if !reflect.DeepEqual(f.gh.dispatched, []string{"ex/app worker.yml main 0"}) || f.gh.refs != 1 {
+		t.Errorf("dispatched %v, refs %d", f.gh.dispatched, f.gh.refs)
+	}
+}
+
+// A unit with a workflow the user named is started as before, whatever a
+// mapping that was found for the same workflow lacks.
+func TestRebuildStage_NamedWorkflowIsStartedWhateverAFoundMappingLacks(t *testing.T) {
+	found := rbMapping("compose/p/app", "build.yml")
+	found.Found, found.NotReady = true, ReasonRebuildNoCacheInput
+	named := rbMapping("compose/p/worker", "build.yml")
+	for name, ms := range map[string][]RebuildMapping{"found first": {found, named}, "named first": {named, found}} {
+		f := newRBFixture(t)
+		plan := Plan{DockerfileItems: []DockerfileItem{
+			rbItem("df1", rbEntity("ghcr.io/ex/app:1", 'a', "app", '1', rbGone("CVE-A", "libc"))),
+			rbItem("df2", rbEntity("ghcr.io/ex/worker:1", 'b', "worker", '1', rbGone("CVE-B", "zlib"))),
+		}}
+		origins := map[string]ImageOrigin{rbOriginKey("ghcr.io/ex/app:1", 'a'): ImageFromRegistry, rbOriginKey("ghcr.io/ex/worker:1", 'b'): ImageFromRegistry}
+		u := only(t, f.runCtx(context.Background(), plan, origins, ms))
+		if u.Status != RebuildTriggered || u.Reason != "" || len(u.Workloads) != 2 {
+			t.Errorf("%s: unit %+v", name, u)
+		}
+		if !reflect.DeepEqual(f.gh.dispatched, []string{"ex/app build.yml main 0"}) {
+			t.Errorf("%s: dispatched %v", name, f.gh.dispatched)
+		}
+	}
+}
+
+// A unit of found mappings only is not started when one of them lacks
+// something, whichever comes first.
+func TestRebuildStage_FoundMappingsOfOneUnitAreNotStartedWhenOneLacks(t *testing.T) {
+	lacks := rbMapping("compose/p/app", "build.yml")
+	lacks.Found, lacks.NotReady = true, ReasonRebuildNoBasePull
+	ready := rbMapping("compose/p/worker", "build.yml")
+	ready.Found = true
+	for name, ms := range map[string][]RebuildMapping{"lacking first": {lacks, ready}, "ready first": {ready, lacks}} {
+		f := newRBFixture(t)
+		f.gh.wfContent, f.gh.wfFound = []byte(rbDeclaresNoCache), true
+		plan := Plan{DockerfileItems: []DockerfileItem{
+			rbItem("df1", rbEntity("ghcr.io/ex/app:1", 'a', "app", '1', rbGone("CVE-A", "libc"))),
+			rbItem("df2", rbEntity("ghcr.io/ex/worker:1", 'b', "worker", '1', rbGone("CVE-B", "zlib"))),
+		}}
+		origins := map[string]ImageOrigin{rbOriginKey("ghcr.io/ex/app:1", 'a'): ImageFromRegistry, rbOriginKey("ghcr.io/ex/worker:1", 'b'): ImageFromRegistry}
+		u := only(t, f.runCtx(context.Background(), plan, origins, ms))
+		if u.Status != RebuildSkipped || u.Reason != ReasonRebuildNoBasePull || len(f.gh.dispatched) != 0 {
+			t.Errorf("%s: unit %+v, dispatched %v", name, u, f.gh.dispatched)
+		}
+	}
+}
+
+// A workflow that was found from what runs is started only while its file at
+// the commit that is started declares the input, also when the request would
+// not carry it.
+func TestRebuildStage_FoundWorkflowIsReadAgainBeforeItIsStarted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		content string
+		found   bool
+		status  RebuildStatus
+		reason  Reason
+		sent    []string
+	}{
+		"declares the input": {rbDeclaresNoCache, true, RebuildTriggered, "", []string{"ex/app build.yml main 0"}},
+		"no longer declares": {"on:\n  workflow_dispatch:\n", true, RebuildSkipped, ReasonRebuildNoCacheInput, nil},
+		"file is gone":       {"", false, RebuildSkipped, ReasonRebuildNoCacheInput, nil},
+	} {
+		f := newRBFixture(t)
+		f.gh.wfContent, f.gh.wfFound = []byte(tc.content), tc.found
+		plan, origins, ms := rbStandard()
+		ms[0].Found = true
+		u := only(t, f.runCtx(context.Background(), plan, origins, ms))
+		if u.Status != tc.status || u.Reason != tc.reason {
+			t.Errorf("%s: unit %+v", name, u)
+		}
+		if !reflect.DeepEqual(f.gh.dispatched, tc.sent) || len(f.gh.wfReads) != 1 || len(f.records()) != len(tc.sent) {
+			t.Errorf("%s: dispatched %v, files read %v, records %+v", name, f.gh.dispatched, f.gh.wfReads, f.records())
+		}
+	}
+}
+
+// An earlier request that stands for the unit is what is reported, also when
+// the workflow is no longer prepared.
+func TestRebuildStage_EarlierRequestIsReportedOverWorkflowNotReady(t *testing.T) {
+	f := newRBFixture(t)
+	f.seed(RebuildRecord{Pairs: []RebuildPair{rbPair("df1", '1')}, Covered: true, RequestedAt: f.now.Add(-time.Hour), Request: RebuildRequestAccepted, RunID: 7})
+	plan, origins, ms := rbStandard()
+	ms[0].Found, ms[0].NotReady = true, ReasonRebuildNoCacheInput
+	u := only(t, f.runCtx(context.Background(), plan, origins, ms))
+	if u.Status != RebuildTriggered || u.Reason != "" || u.RunID != 7 || u.RecordID == "" || len(f.gh.dispatched) != 0 {
+		t.Errorf("unit %+v, dispatched %v", u, f.gh.dispatched)
+	}
+}

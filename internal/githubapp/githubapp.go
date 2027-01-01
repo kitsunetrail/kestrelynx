@@ -24,6 +24,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -53,6 +54,9 @@ var (
 	ErrRegistered = errors.New("a GitHub App is already registered for this owner")
 	// ErrPending means a registration for the owner is already waiting.
 	ErrPending = errors.New("a GitHub App registration is already pending for this owner")
+	// ErrPendingChanged means the pending registration is of another app than
+	// the one that was to be made final.
+	ErrPendingChanged = errors.New("the pending GitHub App registration is of another app")
 	// ErrNotPending means no registration is waiting for the owner.
 	ErrNotPending = errors.New("no GitHub App registration is pending for this owner")
 )
@@ -209,6 +213,99 @@ func (s Store) Any() (bool, error) {
 		}
 	}
 	return len(entries) > maxAnyEntries, nil
+}
+
+// Registered returns the registered apps, by owner name. Unlike Any it reads
+// every registration, and it answers only what it could read: a directory
+// that cannot be listed, one with more entries than maxAnyEntries, an entry
+// named like an owner that is a symbolic link, and a registration that
+// cannot be read are errors, never an app. A registration waiting for the
+// installation check is not returned. A missing base directory holds none.
+//
+// The lock Lookup takes is held from the listing to the last registration
+// read, so the answer is the state of one moment: a registration or a removal
+// that runs meanwhile is seen whole or not at all.
+func (s Store) Registered() ([]Registration, error) {
+	dir, err := s.path()
+	if err != nil {
+		return nil, err
+	}
+	if isDir, err := lstatDir(dir); err != nil || !isDir {
+		return nil, err
+	}
+	names, release, err := s.ownerNames(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	var out []Registration
+	for _, name := range names {
+		reg, _, ok, err := s.Lookup(name)
+		if err != nil {
+			return nil, fmt.Errorf("registration of %s: %w", name, err)
+		}
+		if !ok {
+			// Lookup found no registration under the name.
+			continue
+		}
+		out = append(out, reg)
+	}
+	return out, nil
+}
+
+// ownerNames lists the entries of dir named like an owner, in order, under
+// the lock Lookup takes; release gives the lock back. An entry named like an
+// owner that is not a directory is an error: Lookup does not read it as a
+// registration either.
+func (s Store) ownerNames(dir string) (names []string, release func(), err error) {
+	base, err := openDir(nil, dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, func() {}, nil
+		}
+		return nil, nil, fmt.Errorf("open %s: %w", dir, err)
+	}
+	defer base.Close()
+
+	release = func() {}
+	lockPath := filepath.Join(dir, lockName)
+	lf, err := openRead(base, lockName)
+	switch {
+	case err == nil:
+		if err := flock(lf, false); err != nil {
+			lf.Close()
+			return nil, nil, fmt.Errorf("lock %s: %w", lockPath, err)
+		}
+		// Closing the file gives the lock back.
+		release = func() { lf.Close() }
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, nil, fmt.Errorf("open %s: %w", lockPath, err)
+	}
+	entries, err := base.ReadDir(maxAnyEntries + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		release()
+		return nil, nil, fmt.Errorf("read %s: %w", dir, err)
+	}
+	if len(entries) > maxAnyEntries {
+		release()
+		return nil, nil, fmt.Errorf("%s holds more than %d entries", dir, maxAnyEntries)
+	}
+	for _, e := range entries {
+		if !github.ValidOwner(e.Name()) {
+			continue
+		}
+		switch {
+		case e.Type()&fs.ModeSymlink != 0:
+			release()
+			return nil, nil, fmt.Errorf("%s is a symbolic link", filepath.Join(dir, e.Name()))
+		case !e.IsDir():
+			release()
+			return nil, nil, fmt.Errorf("%s is not a directory", filepath.Join(dir, e.Name()))
+		}
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return names, release, nil
 }
 
 // Pending reads the registration of owner waiting for the installation check,
@@ -622,10 +719,14 @@ func (s Store) SavePending(reg Registration, pemData []byte) error {
 	return nil
 }
 
-// Promote turns the pending registration of owner into a registered one. The
-// pending files are checked as Lookup checks them first, so a damaged one is
-// not registered.
-func (s Store) Promote(owner string) error {
+// Promote turns the pending registration of reg.Owner into a registered one,
+// when the pending registration is the app reg names: it holds the lock while
+// it reads the pending files, and a pending entry of another app (the owner
+// was unregistered and registered again meanwhile) is refused with
+// ErrPendingChanged. The pending files are checked as Lookup checks them
+// first, so a damaged one is not registered.
+func (s Store) Promote(reg Registration) error {
+	owner := reg.Owner
 	name, err := checkOwner(owner)
 	if err != nil {
 		return err
@@ -651,13 +752,17 @@ func (s Store) Promote(owner string) error {
 	if err != nil {
 		return fmt.Errorf("open %s: %w", pendingPath, err)
 	}
+	var pending Registration
 	err = checkEntryModes(d, pendingPath)
 	if err == nil {
-		_, _, err = readEntry(d, pendingPath, owner)
+		pending, _, err = readEntry(d, pendingPath, owner)
 	}
 	d.Close()
 	if err != nil {
 		return err
+	}
+	if pending.AppID != reg.AppID {
+		return ErrPendingChanged
 	}
 	if err := rename(ses.base, pendingName, name); err != nil {
 		return fmt.Errorf("register %s: %w", pendingPath, err)

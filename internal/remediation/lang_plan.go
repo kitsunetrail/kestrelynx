@@ -165,6 +165,48 @@ type DependencyMapping struct {
 	Repository string
 	BaseBranch string
 	Directory  string // "." for the repository root
+	// Automatic is set for a mapping the process decided itself; the
+	// configuration does not hold it.
+	Automatic bool
+	// Ecosystems are the kinds of packages the files of the directory resolve
+	// for the workload, nil for every kind. The packages of another kind are
+	// planned as if the workload had no mapping.
+	Ecosystems []Ecosystem
+}
+
+// Ecosystem is a kind of language packages.
+type Ecosystem string
+
+const (
+	EcosystemNode   Ecosystem = "node"
+	EcosystemPython Ecosystem = "python"
+	EcosystemGo     Ecosystem = "go"
+	EcosystemJava   Ecosystem = "java"
+	EcosystemRust   Ecosystem = "rust"
+	EcosystemRuby   Ecosystem = "ruby"
+	EcosystemPHP    Ecosystem = "php"
+)
+
+// ecosystemOf returns the ecosystem of a scanner result type, "" for a type
+// that is none of a language that is planned.
+func ecosystemOf(typ string) Ecosystem {
+	switch {
+	case typ == typeNodePkg:
+		return EcosystemNode
+	case typ == typePythonPkg:
+		return EcosystemPython
+	case typ == typeGoBinary:
+		return EcosystemGo
+	case typ == typeJar:
+		return EcosystemJava
+	case isRustType(typ):
+		return EcosystemRust
+	case typ == typeGemspec:
+		return EcosystemRuby
+	case typ == typeComposerVendor:
+		return EcosystemPHP
+	}
+	return ""
 }
 
 // GitHubReader is the part of the read-only GitHub client the planner uses.

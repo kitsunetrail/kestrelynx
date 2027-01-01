@@ -83,6 +83,13 @@ type Client struct {
 	namespaces    []string
 	backoffBase   time.Duration
 	Log           *slog.Logger
+
+	// Resolver, when set, is asked what the image a Pod spec names is in its
+	// registry, for the containers whose status reports the image under
+	// another name. Nil leaves every container under the name its status
+	// reports.
+	Resolver  ImageResolver
+	specNames specNames
 }
 
 func (c *Client) log() *slog.Logger {
@@ -211,6 +218,7 @@ func (c *Client) RunningContainers(ctx context.Context) ([]inventory.Container, 
 		return nil, err
 	}
 	containers := c.mapContainers(l.pods, l.platformByNode, l.nodeUIDByNode, l.rsByKey, l.jobByKey)
+	c.nameAsSpecs(ctx, containers)
 	sortContainers(containers)
 	return containers, nil
 }
@@ -225,6 +233,7 @@ func (c *Client) Observe(ctx context.Context) ([]inventory.Container, []remediat
 		return nil, nil, err
 	}
 	containers := c.mapContainers(l.pods, l.platformByNode, l.nodeUIDByNode, l.rsByKey, l.jobByKey)
+	c.nameAsSpecs(ctx, containers)
 	sortContainers(containers)
 	return containers, bindingsOf(l, time.Now().UTC()), nil
 }

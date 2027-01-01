@@ -214,12 +214,24 @@ runtime:
 #     password: example-password
 #     token_hosts: []
 
-# Fix plan (experimental). Available in Docker and Kubernetes modes.
+# Fix plan. Available in Docker and Kubernetes modes.
 # Kubernetes plans show published-image and Dockerfile base updates, floating-tag re-pull guidance,
 # and language-package candidates.
 #
-# Plans, pull requests and workflow dispatches are disabled by default. Plans select candidates
-# for published images, Dockerfile base images and npm/pnpm/pip/uv/Go/Maven/Gradle/Cargo packages.
+# Register a GitHub App with kestrelynx github register <owner> to enable
+# fix plans and pull requests from the next scan. No configuration change
+# or restart is needed. KestreLynx checks registrations before each scan.
+# Removing a registration also takes effect from the next scan.
+#
+# Install the app on the repositories that build your images and those
+# that contain your Compose files or Kubernetes manifests.
+# For running workloads without a manual mapping, KestreLynx looks for
+# fix targets in those repositories. Check the "automatic fix target"
+# log lines after the scan. Write mappings for targets it could not
+# determine, public repositories and repositories accessed by token.
+#
+# Plans select candidates for published images, Dockerfile base images
+# and npm/pnpm/pip/uv/Go/Maven/Gradle/Cargo packages.
 #
 # Image scans are compared under the same databases and settings; results
 # appear in a separate Slack message and the generic webhook's remediation object.
@@ -230,11 +242,12 @@ runtime:
 # Planning alone does not write to GitHub or use work containers; it saves local
 # records and scan caches.
 #
-# To start rebuilds, set rebuild_workflow on individual Dockerfile mappings.
-# This requires remediation.enabled but works with pull_requests.enabled
-# set to false. It is off by default. Starting a workflow writes to GitHub.
-# KestreLynx starts the entire workflow on the mapping's base_branch. Choose
-# a workflow whose build, publication and deployment steps you want to run.
+# For automatically determined fix targets, set rebuild.enabled to true
+# to start build workflows that are ready for rebuilds.
+# For a manual mapping, set rebuild_workflow alongside dockerfile.
+# Rebuilds work even with pull_requests.enabled set to false.
+# Starting a workflow writes to GitHub and runs the entire workflow,
+# including any publication and deployment steps.
 # In later cycles KestreLynx checks the run result when GitHub returned a
 # run ID and checks the running images for the findings the rebuild was
 # expected to fix.
@@ -254,29 +267,62 @@ runtime:
 # With remediation disabled, scans and notifications are unchanged.
 #
 # remediation:
+#   # Omit enabled to run fix plans on scans that find a registered GitHub
+#   # App. Set true to run plans on every scan, or false to disable them
+#   # even with a registered app.
+#   # Explicitly enabling pull requests, rebuilds or package removal, or
+#   # specifying rebuild_workflow, also enables plans when enabled is omitted.
+#   # These settings cannot be combined with enabled: false.
 #   enabled: true
 #   # Create PRs for checked changes: Compose or plain Kubernetes manifest image tags,
 #   # Kustomize images[].newTag, Helm values image tags,
 #   # Dockerfile FROM tags, or language dependency files. Image tag updates
-#   # stay in the same major/minor series; language updates can cross major
-#   # versions. Requires remediation.enabled, source mappings and a GitHub
-#   # token for every mapped repository, from github.tokens or github.token.
+#   # stay in the same major/minor series. Language updates can cross major
+#   # versions.
+#   # Omit pull_requests.enabled to enable PRs on scans that find a
+#   # registered GitHub App. In this case, only registered apps can write
+#   # PRs. Tokens from this file are never used for those writes.
+#   # Set true to allow PRs with a registered app or a configured token.
+#   # Set false to disable PRs even with a registered app.
 #   # No automatic merge or deployment; existing branches are not rewritten.
 #   # PR creation can start the repository's pull_request CI.
 #   # Language updates run in disposable Docker containers or configured Kubernetes Pods, with their
 #   # output and before/after dependency-file scans checked by KestreLynx.
-#   # PR creation itself runs neither application tests nor image rebuilds. Off by default.
+#   # PR creation itself runs neither application tests nor image rebuilds.
 #   pull_requests:
 #     enabled: false
-#   # Propose removing vulnerable apk packages whose use the Sensor did not
-#   # observe. Requires remediation.enabled, remediation.pull_requests.enabled,
-#   # runtime.enabled, and a workload mapped to its Dockerfile.
+#   # Set rebuild.enabled to true to start build workflows that KestreLynx
+#   # finds for automatically determined fix targets. Defaults to false.
+#   # Prepare the workflow on the repository's default branch:
+#   # - Add workflow_dispatch under on.
+#   # - Declare an optional no_cache input under on.workflow_dispatch.inputs.
+#   #   Omit type or set it to boolean or string.
+#   # - Set pull: true under with in each docker/build-push-action step
+#   #   that builds the image.
+#   # All three are required even if the build does not use a cache.
+#   # If the build uses a cache, bypass it when no_cache is true.
+#   # Starting the workflow runs all its steps, including deployment.
+#   # Restart KestreLynx after changing this file. Workflows prepared later
+#   # are eligible from the next scan without another edit or restart.
+#   # Check built_from in the "automatic fix target" log lines for
+#   # "rebuilt by" or "not rebuilt by" followed by what is missing.
+#   rebuild:
+#     enabled: true
+#   # Set package_removal.enabled to true to propose removing vulnerable
+#   # apk packages whose use the Sensor did not observe.
+#   # Requires runtime.enabled: true and a Dockerfile for the workload.
+#   # Omit pull_requests.enabled to use registered GitHub Apps, or set
+#   # it to true to allow tokens as well. Setting it to false is invalid
+#   # when package removal is enabled.
 #   package_removal:
 #     enabled: false
 #     # Minimum days of continuous observation from each container's startup (1-90).
 #     observation_days: 7
 #     # Keep these apk packages. Specify up to 256 distinct names, e.g. [curl].
 #     keep: []
+#   # Register a GitHub App for each repository owner with
+#   # kestrelynx github register <owner>.
+#   # Tokens are needed only for owners without a registered GitHub App.
 #   # GitHub tokens. token is the default for owners not listed in tokens;
 #   # existing configurations using only token continue to work.
 #   # A fine-grained token can access repositories of only one owner, so
@@ -284,24 +330,38 @@ runtime:
 #   # Each tokens entry requires owner (a GitHub user or organization name)
 #   # and a nonempty token. Owner matching is case-insensitive; duplicates
 #   # are errors. Tokens must not contain whitespace or control characters.
-#   # Each repository with rebuild_workflow needs its owner's token or
-#   # the default token, even when pull requests are disabled. A missing
-#   # token is a startup error. Grant Contents: Read and Actions: Read and
-#   # write on the target repositories. Keep the permissions for pull
-#   # requests if you also enable them. Actions: Read and write also allows
-#   # cancelling and rerunning workflows. The only write KestreLynx makes
-#   # for rebuilds is to start the specified workflow.
-#   # With pull_requests enabled, every mapped repository needs its owner's
-#   # token or the default token; a missing token causes a startup error
-#   # identifying the affected mapping and owner. Each token needs Contents:
-#   # Read and write and Pull requests: Read and write, limited to its target
-#   # repositories. For planning alone, Contents: Read is enough for
-#   # private repositories; repositories with neither token are read
-#   # anonymously, which works only for public repositories.
+#   # Every owner in a manual mapping with rebuild_workflow needs a
+#   # registered GitHub App, an owner token or the default token, even
+#   # when pull requests are disabled. Missing credentials stop all
+#   # rebuilds for that cycle, including those for automatically
+#   # determined fix targets.
+#   # Grant Contents: Read and Actions: Read and write on the target
+#   # repositories. Keep the permissions for pull requests if you also
+#   # enable them. Actions: Read and write also allows cancelling and
+#   # rerunning workflows. The only write KestreLynx makes for rebuilds
+#   # is to start the specified workflow.
+#   #
+#   # When pull_requests.enabled is omitted, every owner in the manual
+#   # workload mappings needs a registered GitHub App for PRs.
+#   # With pull_requests.enabled set to true, an owner token or the
+#   # default token can also be used for owners without a registered app.
+#   # Grant PR tokens Contents: Read and write and Pull requests: Read
+#   # and write, limited to their target repositories.
+#   #
+#   # KestreLynx checks credentials before each scan. While any required
+#   # owner lacks credentials, it disables the affected feature for all
+#   # mappings. Disabling PRs also disables package removal. Plans continue.
+#   # A warning lists the owners and the action to take. The same warning
+#   # appears once while the condition persists.
+#   # Register the missing apps to restore the feature on the next scan
+#   # without restarting. Restart after editing tokens in this file.
+#   #
+#   # For planning alone, Contents: Read is enough for private repositories.
+#   # Public repositories can be read anonymously.
 #   # Each request sends only the target repository owner's token, or the
 #   # default if no owner entry matches, to api.github.com over HTTPS.
 #   # Redirects to other hosts are rejected.
-#   # The startup log field github_owner_tokens counts configured owner tokens.
+#   # The "fix plan enabled" log field github_owner_tokens counts configured owner tokens.
 #   # Keep the file readable by its owner only.
 #   # Replace the example token values before use.
 #   github:
@@ -318,14 +378,18 @@ runtime:
 #   # also stored here. Losing these records can cause another request
 #   # for the same rebuild.
 #   storage_dir: /var/lib/kestrelynx/remediation
-#   # Where each running workload's source lives. Read and validated at
-#   # startup. Each entry sets one or more source types: compose (the Compose
+#   # Write a workload mapping when KestreLynx cannot determine the fix
+#   # target automatically or when using a token instead of a GitHub App.
+#   # For workloads and repositories named in manual mappings, only the
+#   # sources specified in those mappings are used. Restart after editing
+#   # this file to apply the mappings.
+#   # Each workload mapping sets one or more source types: compose (the Compose
 #   # file and service that deploy it), dependencies (the directory holding
 #   # its lockfiles), dockerfile (the Dockerfile that builds its image),
 #   # manifest (the Kubernetes manifest file), kustomize (an images entry in
 #   # a kustomization file), or helm_values (an image key in a Helm values file).
 #   # Sources within an entry share its repository and base_branch.
-#   # An entry with no sources is a configuration error.
+#   # Each mapping must include a workload and at least one source.
 #   # Each entry sets at most one of compose, manifest, kustomize and helm_values,
 #   # since each of these determines the image tag.
 #   # Each source type can appear only once per workload across all entries.
@@ -475,8 +539,11 @@ runtime:
 #   # and suggests rebuilding with `docker compose build --pull` for Compose or
 #   # `docker build --pull` for container/ mappings, showing both when shared.
 #   #
-#   # To start a rebuild, explicitly set dockerfile in the same mapping
+#   # For a manual mapping, explicitly set dockerfile in the same entry
 #   # as rebuild_workflow, even if Compose identifies the Dockerfile.
+#   # This works independently of rebuild.enabled. KestreLynx does not
+#   # apply the three readiness checks for automatically determined
+#   # fix targets to a workflow specified in a manual mapping.
 #   # The mapping may also set compose. Use an image built by the workflow
 #   # and pulled from a registry.
 #   #

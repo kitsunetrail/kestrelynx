@@ -25,10 +25,10 @@ func (r Runner) warnComposeNames(containers []inventory.Container) {
 	if pc == nil {
 		return
 	}
-	if pc.composeNames == nil {
-		pc.composeNames = &composeNameWarnings{shown: map[string]string{}}
+	w := &pc.remembered().composeNames
+	if w.shown == nil {
+		w.shown = map[string]string{}
 	}
-	w := pc.composeNames
 
 	byName := map[string]string{}
 	for _, c := range containers {

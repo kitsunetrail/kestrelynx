@@ -196,9 +196,12 @@ func composeBuildString(n *yaml.Node, what string) (string, *DockerfileProblem) 
 	case n.Style&yaml.TaggedStyle != 0 || n.Tag != "!!str":
 		return "", dockerfileProblem(ReasonComposeNotString, "%s is not a plain string", what)
 	case strings.Contains(n.Value, "$"):
-		return "", dockerfileProblem(ReasonComposeVariable, "%s %q contains a variable", what, n.Value)
+		// The value is not repeated, here and below: it may be an address,
+		// which may hold credentials, and a detail is sent in notifications
+		// and written to the log.
+		return "", dockerfileProblem(ReasonComposeVariable, "%s contains a variable", what)
 	case strings.TrimSpace(n.Value) == "" || strings.TrimSpace(n.Value) != n.Value:
-		return "", dockerfileProblem(ReasonComposeBuildPath, "%s %q is empty or has surrounding whitespace", what, n.Value)
+		return "", dockerfileProblem(ReasonComposeBuildPath, "%s is empty or has surrounding whitespace", what)
 	}
 	for _, r := range n.Value {
 		if unicode.IsControl(r) {
@@ -214,7 +217,8 @@ func composeBuildString(n *yaml.Node, what string) (string, *DockerfileProblem) 
 func composeBuildContextDir(composeDir, ctx string) (string, *DockerfileProblem) {
 	lower := strings.ToLower(ctx)
 	if strings.Contains(ctx, "://") || strings.HasPrefix(lower, "git@") || strings.HasPrefix(lower, "github.com/") {
-		return "", dockerfileProblem(ReasonComposeBuildRemote, "the build context %q is remote", ctx)
+		// The address is not repeated: it may hold credentials.
+		return "", dockerfileProblem(ReasonComposeBuildRemote, "the build context is remote")
 	}
 	return resolveRepoPath(composeDir, ctx, "the build context")
 }

@@ -48,3 +48,9 @@ func signJWT(appID int64, key *rsa.PrivateKey, now time.Time) (string, time.Time
 	}
 	return signing + "." + enc.EncodeToString(sig), exp, nil
 }
+
+// JWT returns an RS256 JWT that identifies the app appID to GitHub, signed
+// with the key, and the time it expires.
+func (k Key) JWT(appID int64, now time.Time) (string, time.Time, error) {
+	return signJWT(appID, k.RSA(), now)
+}

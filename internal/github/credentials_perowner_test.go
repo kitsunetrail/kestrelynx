@@ -46,10 +46,11 @@ func pxRegister(t *testing.T, dir, owner string) {
 	}
 	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})
 	s := githubapp.Store{Dir: dir}
-	if err := s.SavePending(githubapp.Registration{AppID: 7, Slug: "px-app", Owner: owner, OwnerType: githubapp.OwnerTypeOrganization}, pemKey); err != nil {
+	reg := githubapp.Registration{AppID: 7, Slug: "px-app", Owner: owner, OwnerType: githubapp.OwnerTypeOrganization}
+	if err := s.SavePending(reg, pemKey); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Promote(owner); err != nil {
+	if err := s.Promote(reg); err != nil {
 		t.Fatal(err)
 	}
 }

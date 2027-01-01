@@ -154,30 +154,9 @@ func pullAdvice(declared []DeclaredInstance, ref ImageRef) []PullAdvice {
 	return out
 }
 
-// sameReference reports whether two references name the same image: the same
-// repository after normalisation (so "nginx" and "docker.io/library/nginx"
-// agree), the same tag (an absent tag is "latest" when there is no digest) and
-// the same digest.
-func sameReference(a, b string) bool {
-	ak, ok := inventory.RepositoryKey(a)
-	if !ok {
-		return false
-	}
-	bk, ok := inventory.RepositoryKey(b)
-	if !ok || ak != bk {
-		return false
-	}
-	norm := func(ref string) (tag, digest string) {
-		tag, digest = inventory.TagOf(ref), inventory.DigestOf(ref)
-		if tag == "" && digest == "" {
-			tag = "latest"
-		}
-		return tag, digest
-	}
-	at, ad := norm(a)
-	bt, bd := norm(b)
-	return at == bt && ad == bd
-}
+// sameReference reports whether two references name the same image, as
+// inventory.SameReference says.
+func sameReference(a, b string) bool { return inventory.SameReference(a, b) }
 
 // declaredCheck compares what the definitions of an image's running
 // containers declare with the reference they run under. It passes when there

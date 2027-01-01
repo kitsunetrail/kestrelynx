@@ -90,7 +90,7 @@ func buildLanguagePRBody(in languageBodyInput) (string, error) {
 	fmt.Fprintf(&b, t.LWorkloads, codeListIn(t, in.Workloads, maxListedNames))
 	keep := 0
 	if anyStandalone(in.Workloads) {
-		b.WriteString(t.SourceNote)
+		b.WriteString(t.sourceNote(it.Source.Origin == OriginAutomatic))
 		keep = utf8.RuneCountInString(b.String())
 	}
 	var paths []string

@@ -69,8 +69,10 @@ type prText struct {
 	DigestNote       string
 
 	// SourceNote follows the workloads in Dockerfile and language bodies that
-	// name a container started outside Compose.
-	SourceNote string
+	// name a container started outside Compose. SourceNoteAutomatic stands in
+	// its place when no mapping of the configuration names the repository.
+	SourceNote          string
+	SourceNoteAutomatic string
 
 	// Compose bodies.
 	CWhat, CRunning, CServices, CWorkloads, CAlso, CChange string
@@ -154,6 +156,25 @@ type prText struct {
 	LComposerSeveralLine, LComposerPlannedRemaining, LComposerPlannedLine                                                       string
 	LComposerSourceLock, LComposerSourceScanned                                                                                 string
 	RelDirect, RelTransitive, RelMixed, RelUnknown                                                                              string
+
+	// The short body of a pull request of a public repository.
+	PHeadWhat, PHeadVulns, PHeadScan string
+	PFile                            string // %[1]s path, %[2]s branch, %[3]s commit
+	PChange                          string // %[1]s place, %[2]s old, %[3]s new
+	PCandidate                       string // %[1]s tag, %[2]s digest
+	PAdded                           string
+	PPackage                         string // %[1]s name, %[2]s from, %[3]s to
+	PPackageRemoved                  string // %[1]s name, %[2]s from
+	PResolved, PRemaining            string // %d
+	PObserved                        string // %d days
+}
+
+// sourceNote is the note on the workloads started outside Compose.
+func (t *prText) sourceNote(automatic bool) string {
+	if automatic {
+		return t.SourceNoteAutomatic
+	}
+	return t.SourceNote
 }
 
 // textFor returns the wording of l; any unknown value falls back to English,
@@ -228,19 +249,20 @@ var enPRText = prText{
 	CTargets:    "- Findings this update targets (fixed findings of the running image)\n  - Resolved: %[1]d\n  - Remaining: %[2]d\n",
 	COther:      "- Other findings of the running image, outside this update's targets (such as findings with no fixed version)\n  - No longer reported for the candidate image: %[1]d\n  - Remaining in the candidate image: %[2]d\n- Findings introduced by the candidate image: %[3]d\n",
 
-	DWhat:          "KestreLynx proposes a newer tag for the base image of %[1]s in %[2]s.\n\n",
-	DBaseNow:       "- Base image now: %s\n",
-	DEdited:        "- Edited: the FROM of stage %[1]d, line %[2]d\n",
-	DWorkloads:     "- Workloads built from it: %s\n",
-	SourceNote:     "- The link between a `container/` workload and this repository comes from the mappings in the configuration and was not checked by KestreLynx\n",
-	DChange:        "- FROM on line %[1]d: %[2]s to %[3]s\n",
-	DRunning:       "- Running image: %s\n",
-	DCurrentBase:   "- Current base image: %s\n",
-	DCandidateBase: "- Candidate base image: %s\n",
-	DVerRec:        "- Verification record\n  - Plan generated at: %[1]s\n  - Scan of the current base: %[2]s\n  - Scan of the candidate base: %[3]s\n",
-	DTargets:       "- Fixable findings in the base image\n  - Resolved: %[1]d\n  - Remaining: %[2]d\n",
-	DOther:         "- Other findings of the compared base images\n  - Remaining in the candidate base image: %[1]d\n  - Introduced by the candidate base image: %[2]d\n",
-	DScanned:       "Both base images were scanned under these conditions:",
+	DWhat:               "KestreLynx proposes a newer tag for the base image of %[1]s in %[2]s.\n\n",
+	DBaseNow:            "- Base image now: %s\n",
+	DEdited:             "- Edited: the FROM of stage %[1]d, line %[2]d\n",
+	DWorkloads:          "- Workloads built from it: %s\n",
+	SourceNote:          "- The link between a `container/` workload and this repository comes from the mappings in the configuration and was not checked by KestreLynx\n",
+	SourceNoteAutomatic: "- The link between a `container/` workload and this repository was worked out by KestreLynx from the name of the image a workflow of this repository pushes\n",
+	DChange:             "- FROM on line %[1]d: %[2]s to %[3]s\n",
+	DRunning:            "- Running image: %s\n",
+	DCurrentBase:        "- Current base image: %s\n",
+	DCandidateBase:      "- Candidate base image: %s\n",
+	DVerRec:             "- Verification record\n  - Plan generated at: %[1]s\n  - Scan of the current base: %[2]s\n  - Scan of the candidate base: %[3]s\n",
+	DTargets:            "- Fixable findings in the base image\n  - Resolved: %[1]d\n  - Remaining: %[2]d\n",
+	DOther:              "- Other findings of the compared base images\n  - Remaining in the candidate base image: %[1]d\n  - Introduced by the candidate base image: %[2]d\n",
+	DScanned:            "Both base images were scanned under these conditions:",
 
 	HeadPremises:     "What this change relies on",
 	HeadDeploy:       "After merging",
@@ -469,6 +491,19 @@ var enPRText = prText{
 	RelTransitive:             "transitive dependency",
 	RelMixed:                  "direct and transitive dependency",
 	RelUnknown:                "relation not known",
+
+	PHeadWhat:       "What this changes",
+	PHeadVulns:      "Vulnerabilities",
+	PHeadScan:       "Scan",
+	PFile:           "- File: %[1]s (branch %[2]s at %[3]s)\n",
+	PChange:         "- %[1]s: %[2]s → %[3]s\n",
+	PCandidate:      "- Candidate: %[1]s (%[2]s)\n",
+	PAdded:          "Adds these instructions:\n\n",
+	PPackage:        "- %[1]s: %[2]s → %[3]s\n",
+	PPackageRemoved: "- %[1]s: %[2]s → removed\n",
+	PResolved:       "Resolved by this change (%d):\n\n",
+	PRemaining:      "\nRemaining after this change (%d):\n\n",
+	PObserved:       "\nThe packages this change removes were not seen in use during at least %d days of observation.\n",
 }
 
 var jaPRText = prText{
@@ -534,19 +569,20 @@ var jaPRText = prText{
 	CTargets:    "- この更新が対象とする所見 (稼働中のイメージの修正可能な所見)\n  - 解消: %[1]d 件\n  - 残存: %[2]d 件\n",
 	COther:      "- 稼働中のイメージのその他の所見 (この更新の対象外。修正版の報告がないものなど)\n  - 候補のイメージで検出されなくなるもの: %[1]d 件\n  - 候補のイメージに残るもの: %[2]d 件\n- 候補のイメージで新たに入る所見: %[3]d 件\n",
 
-	DWhat:          "KestreLynx は、%[2]s の %[1]s にあるベースイメージについて、新しいタグを提案します。\n\n",
-	DBaseNow:       "- 現在のベースイメージ: %s\n",
-	DEdited:        "- 編集した箇所: ステージ %[1]d の FROM (%[2]d 行目)\n",
-	DWorkloads:     "- このイメージから作られるワークロード: %s\n",
-	SourceNote:     "- `container/` のワークロードとこのリポジトリとの対応は、設定の対応付けによるもので、KestreLynx は確かめていない\n",
-	DChange:        "- %[1]d 行目の FROM: %[2]s から %[3]s へ\n",
-	DRunning:       "- 稼働中のイメージ: %s\n",
-	DCurrentBase:   "- 現在のベースイメージ: %s\n",
-	DCandidateBase: "- 候補のベースイメージ: %s\n",
-	DVerRec:        "- 確認の記録\n  - 計画の生成時刻: %[1]s\n  - 現在のベースのスキャン: %[2]s\n  - 候補のベースのスキャン: %[3]s\n",
-	DTargets:       "- ベースイメージにある修正可能な所見\n  - 解消: %[1]d 件\n  - 残存: %[2]d 件\n",
-	DOther:         "- 比較した両ベースイメージのその他の所見\n  - 候補のベースイメージに残るもの: %[1]d 件\n  - 候補のベースイメージで新たに入るもの: %[2]d 件\n",
-	DScanned:       "両方のベースイメージを次の条件でスキャンしました。",
+	DWhat:               "KestreLynx は、%[2]s の %[1]s にあるベースイメージについて、新しいタグを提案します。\n\n",
+	DBaseNow:            "- 現在のベースイメージ: %s\n",
+	DEdited:             "- 編集した箇所: ステージ %[1]d の FROM (%[2]d 行目)\n",
+	DWorkloads:          "- このイメージから作られるワークロード: %s\n",
+	SourceNote:          "- `container/` のワークロードとこのリポジトリとの対応は、設定の対応付けによるもので、KestreLynx は確かめていない\n",
+	SourceNoteAutomatic: "- `container/` のワークロードとこのリポジトリとの対応は、このリポジトリの workflow が push するイメージの名前から KestreLynx が決めた\n",
+	DChange:             "- %[1]d 行目の FROM: %[2]s から %[3]s へ\n",
+	DRunning:            "- 稼働中のイメージ: %s\n",
+	DCurrentBase:        "- 現在のベースイメージ: %s\n",
+	DCandidateBase:      "- 候補のベースイメージ: %s\n",
+	DVerRec:             "- 確認の記録\n  - 計画の生成時刻: %[1]s\n  - 現在のベースのスキャン: %[2]s\n  - 候補のベースのスキャン: %[3]s\n",
+	DTargets:            "- ベースイメージにある修正可能な所見\n  - 解消: %[1]d 件\n  - 残存: %[2]d 件\n",
+	DOther:              "- 比較した両ベースイメージのその他の所見\n  - 候補のベースイメージに残るもの: %[1]d 件\n  - 候補のベースイメージで新たに入るもの: %[2]d 件\n",
+	DScanned:            "両方のベースイメージを次の条件でスキャンしました。",
 
 	HeadPremises:     "この変更の前提",
 	HeadDeploy:       "マージ後",
@@ -775,4 +811,17 @@ var jaPRText = prText{
 	RelTransitive:             "間接依存",
 	RelMixed:                  "直接依存かつ間接依存",
 	RelUnknown:                "関係は不明",
+
+	PHeadWhat:       "変更内容",
+	PHeadVulns:      "脆弱性",
+	PHeadScan:       "スキャン",
+	PFile:           "- ファイル: %[1]s (ブランチ %[2]s、コミット %[3]s)\n",
+	PChange:         "- %[1]s: %[2]s → %[3]s\n",
+	PCandidate:      "- 候補: %[1]s (%[2]s)\n",
+	PAdded:          "次の命令を追加します。\n\n",
+	PPackage:        "- %[1]s: %[2]s → %[3]s\n",
+	PPackageRemoved: "- %[1]s: %[2]s → 削除\n",
+	PResolved:       "この変更で解消するもの (%d 件):\n\n",
+	PRemaining:      "\nこの変更の後も残るもの (%d 件):\n\n",
+	PObserved:       "\n削除するパッケージの使用は、%d 日以上の観測のあいだ記録されませんでした。\n",
 }

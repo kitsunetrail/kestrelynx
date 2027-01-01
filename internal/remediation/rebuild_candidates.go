@@ -26,6 +26,13 @@ type rebuildCandidate struct {
 	// update of every package is expected to bring to its fixed version: a
 	// build that takes that update from a cache changes nothing.
 	upgrades bool
+	// notReady is what the workflow lacks to be started, "" when nothing or
+	// when one of the unit's mappings names the workflow in the configuration
+	// file.
+	notReady Reason
+	// named says one of the unit's mappings names the workflow in the
+	// configuration file.
+	named bool
 }
 
 // unit starts the unit a candidate is reported as.
@@ -192,6 +199,10 @@ func rebuildCandidates(plan Plan, origins map[string]ImageOrigin, images []Image
 			if !containsString(u.items, it.Key) {
 				u.items = append(u.items, it.Key)
 			}
+			if u.notReady == "" {
+				u.notReady = m.NotReady
+			}
+			u.named = u.named || !m.Found
 			u.commits[it.Source.CommitSHA] = true
 			u.addWorkload(wl)
 			for _, p := range pairs {
@@ -202,6 +213,9 @@ func rebuildCandidates(plan Plan, origins map[string]ImageOrigin, images []Image
 	}
 	out := make([]rebuildCandidate, 0, len(units))
 	for _, u := range units {
+		if u.named {
+			u.notReady = ""
+		}
 		sort.Strings(u.items)
 		sortPairs(u.pairs)
 		sort.Slice(u.workloads, func(i, j int) bool { return u.workloads[i].Workload < u.workloads[j].Workload })

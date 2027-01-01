@@ -112,11 +112,18 @@ func (f *fakePRGitHub) addRepo(name string, id int64, files map[string]string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	rs := &fakeRepoState{
-		info:     github.RepoInfo{ID: id, FullName: name, DefaultBranch: "main"},
+		info:     github.RepoInfo{ID: id, FullName: name, DefaultBranch: "main", Private: true},
 		branches: map[string]string{}, blobs: map[string][]byte{}, trees: map[string]map[string]fakeEntry{}, commits: map[string]fakeCommit{},
 	}
 	f.repos[strings.ToLower(name)] = rs
 	f.commitFilesLocked(rs, "main", files)
+}
+
+// setPublic makes a repository one that anyone can read.
+func (f *fakePRGitHub) setPublic(repo string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.repos[strings.ToLower(repo)].info.Private = false
 }
 
 // commitFiles moves a branch to a new commit holding files (a person

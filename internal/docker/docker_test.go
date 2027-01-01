@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -144,6 +145,70 @@ func TestRunningContainers_ComposeBothLabels_WorkloadKnown(t *testing.T) {
 	}
 	if !cs[0].Workload.Known() {
 		t.Error("Workload.Known() = false, want true")
+	}
+}
+
+// Where a Compose project was started from is kept when both labels hold
+// absolute paths, whole or not at all.
+func TestRunningContainers_ComposeOrigin(t *testing.T) {
+	with := func(files, dir string) map[string]string {
+		l := composeLabels("proj", "web")
+		if files != "" {
+			l[composeConfigFilesLabel] = files
+		}
+		if dir != "" {
+			l[composeWorkingDirLabel] = dir
+		}
+		return l
+	}
+	many := strings.Repeat("/srv/proj/a.yml,", maxComposeConfigFiles) + "/srv/proj/b.yml"
+	for name, tc := range map[string]struct {
+		labels map[string]string
+		want   *inventory.ComposeOrigin
+	}{
+		"both labels": {with("/srv/proj/compose.yml,/srv/proj/compose.prod.yml", "/srv/proj"),
+			&inventory.ComposeOrigin{ConfigFiles: []string{"/srv/proj/compose.yml", "/srv/proj/compose.prod.yml"}, WorkingDir: "/srv/proj"}},
+		"a Compose that labels what it builds": {withVersion(with("/srv/proj/compose.yml", "/srv/proj"), "2.12.0"),
+			&inventory.ComposeOrigin{ConfigFiles: []string{"/srv/proj/compose.yml"}, WorkingDir: "/srv/proj", LabelsBuilds: true}},
+		"a Compose that does not": {withVersion(with("/srv/proj/compose.yml", "/srv/proj"), "2.11.2"),
+			&inventory.ComposeOrigin{ConfigFiles: []string{"/srv/proj/compose.yml"}, WorkingDir: "/srv/proj"}},
+		"no labels":              {with("", ""), nil},
+		"no directory":           {with("/srv/proj/compose.yml", ""), nil},
+		"no files":               {with("", "/srv/proj"), nil},
+		"a relative file":        {with("compose.yml", "/srv/proj"), nil},
+		"a relative directory":   {with("/srv/proj/compose.yml", "proj"), nil},
+		"an empty file":          {with("/srv/proj/compose.yml,", "/srv/proj"), nil},
+		"a control character":    {with("/srv/proj/compose.yml\n", "/srv/proj"), nil},
+		"too many files":         {with(many, "/srv/proj"), nil},
+		"an overlong path":       {with("/"+strings.Repeat("a", maxComposePathBytes), "/srv/proj"), nil},
+		"not a Compose workload": {map[string]string{composeConfigFilesLabel: "/srv/proj/compose.yml", composeWorkingDirLabel: "/srv/proj"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := serveContainers(t, []rawContainer{{Id: "a", Image: "web:1", ImageID: validID1, Names: []string{"/proj-web-1"}, Labels: tc.labels}})
+			cs, err := newTestClient(srv).RunningContainers(context.Background())
+			if err != nil || len(cs) != 1 {
+				t.Fatalf("RunningContainers: %+v, %v", cs, err)
+			}
+			if !reflect.DeepEqual(cs[0].Compose, tc.want) {
+				t.Errorf("Compose = %+v, want %+v", cs[0].Compose, tc.want)
+			}
+		})
+	}
+}
+
+func withVersion(labels map[string]string, version string) map[string]string {
+	labels[composeVersionLabel] = version
+	return labels
+}
+
+func TestLabelsBuilds(t *testing.T) {
+	for version, want := range map[string]bool{
+		"2.12.0": true, "2.40.3-desktop.1": true, "2.24.6-1+ds1-0ubuntu1": true, "v2.17.2": true, "5.5.1": true, "10.0.0": true,
+		"2.11.9": false, "2.2.3": false, "1.29.2": false, "1.99.0": false, "": false, "dev": false, "2": false, "2.12": false, "x2.12.0": false, "99999.1.1": false,
+	} {
+		if got := labelsBuilds(version); got != want {
+			t.Errorf("labelsBuilds(%q) = %v, want %v", version, got, want)
+		}
 	}
 }
 

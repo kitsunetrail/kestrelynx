@@ -502,16 +502,29 @@ func TestObserveOS_UnidentifiedContainersAndOtherReferences(t *testing.T) {
 	}
 	stableSubject := subject
 	stableSubject.Ref = "app:stable"
+	// The same container as v1, named as its Pod spec names it: the name its
+	// runtime reports, which the unidentified container runs under as well,
+	// is kept as the other one.
+	asSpec := v1
+	asSpec.Image.Ref, asSpec.Image.OtherRef = "app:spec", "app:v1"
+	// And named by its runtime where the spec's name is the one the
+	// unidentified container runs under.
+	asRuntime := v1
+	asRuntime.Image.Ref, asRuntime.Image.OtherRef = "app:reported", "app:v1"
 	cases := []struct {
 		name  string
+		other inventory.Container
 		extra inventory.Container
 		want  evidence.Usage
 	}{
-		{"an unidentified container under the other reference", unknown, evidence.UsageUnavailable},
-		{"an unidentified container that is left out by its label", excluded, evidence.UsageNotObserved},
+		{"an unidentified container under the other reference", v1, unknown, evidence.UsageUnavailable},
+		{"an unidentified container that is left out by its label", v1, excluded, evidence.UsageNotObserved},
+		{"an unidentified container under the name the runtime reports of a container named as its spec", asSpec, unknown, evidence.UsageUnavailable},
+		{"an unidentified container under the name the spec gives a container named by its runtime", asRuntime, unknown, evidence.UsageUnavailable},
+		{"the other name of a container, with the unidentified one left out by its label", asSpec, excluded, evidence.UsageNotObserved},
 	}
 	for _, tc := range cases {
-		all := []inventory.Container{stable, v1, tc.extra}
+		all := []inventory.Container{stable, tc.other, tc.extra}
 		view := RuntimeView{Nodes: &KubeView{Nodes: nodes, Rechecked: true, Listed: all, Running: all}}
 		// The row of the reference no unidentified container runs under.
 		o := ObserveOS(stableSubject, []inventory.Container{stable}, view, runtimeNow)

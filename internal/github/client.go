@@ -37,6 +37,7 @@ const (
 	defaultMaxFileBytes  = 8 << 20
 	defaultMaxTotalBytes = 32 << 20
 	defaultMaxListBytes  = 2 << 20
+	defaultMaxTreeBytes  = 16 << 20
 	maxErrorBodyBytes    = 64 << 10
 	maxRedirects         = 3
 	// lfsPointerMaxBytes bounds the size of a Git LFS pointer file.
@@ -72,6 +73,7 @@ type Options struct {
 	MaxFileBytes  int64 // one file's content
 	MaxTotalBytes int64 // file content read by this client over its lifetime (one cycle)
 	MaxListBytes  int64 // one directory listing or ref response
+	MaxTreeBytes  int64 // one recursive tree or installation repository listing; default 16 MiB
 
 	// Resolver looks up the addresses of a host name at dial time; nil means
 	// the system resolver. Every returned address is checked before dialing.
@@ -114,6 +116,9 @@ func New(o Options) *Client {
 	}
 	if o.MaxListBytes <= 0 {
 		o.MaxListBytes = defaultMaxListBytes
+	}
+	if o.MaxTreeBytes <= 0 {
+		o.MaxTreeBytes = defaultMaxTreeBytes
 	}
 	var hc http.Client
 	if o.HTTPClient != nil {
@@ -299,7 +304,18 @@ func (c *Client) fetch(ctx context.Context, rawURL, accept string, limit int64, 
 }
 
 func (c *Client) fetchRaw(ctx context.Context, rawURL, accept string, limit int64, read *int64) (*response, error) {
-	a, err := c.authorize(ctx, c.ownerOf(rawURL))
+	return c.fetchRawAs(ctx, c.ownerOf(rawURL), rawURL, accept, limit, read)
+}
+
+// fetchAs is fetch for a URL that does not name its owner: the request is sent
+// with the credentials of owner.
+func (c *Client) fetchAs(ctx context.Context, owner, rawURL, accept string, limit int64) (*response, error) {
+	r, err := c.fetchRawAs(ctx, owner, rawURL, accept, limit, nil)
+	return r, c.redact(err)
+}
+
+func (c *Client) fetchRawAs(ctx context.Context, owner, rawURL, accept string, limit int64, read *int64) (*response, error) {
+	a, err := c.authorize(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -723,29 +739,56 @@ func (c *Client) ReadFile(ctx context.Context, repo, sha, p string) (File, error
 	if ent.typ != EntryFile {
 		return File{}, &NotRegularFileError{Path: p, Type: string(ent.typ)}
 	}
-	if ent.size > c.opts.MaxFileBytes {
-		return File{}, fmt.Errorf("%w: %s is %d bytes (limit %d)", ErrTooLarge, p, ent.size, c.opts.MaxFileBytes)
+	return c.readBlob(ctx, rp, p, ent.sha, ent.size, ent.mode)
+}
+
+// ReadBlob reads the blob sha of repo, which the tree says is size bytes. The
+// caps, the hash check and the refusal of a Git LFS pointer are those of
+// ReadFile.
+func (c *Client) ReadBlob(ctx context.Context, repo, sha string, size int64) ([]byte, error) {
+	rp, err := ParseRepo(repo)
+	if err != nil {
+		return nil, err
 	}
-	if err := c.reserve(p, ent.size); err != nil {
+	if !validSHA(sha) {
+		return nil, fmt.Errorf("%w: blob %q is not a 40-hex SHA", ErrInvalidInput, sha)
+	}
+	if size < 0 {
+		return nil, fmt.Errorf("%w: blob size %d", ErrInvalidInput, size)
+	}
+	f, err := c.readBlob(ctx, rp, sha, sha, size, "")
+	if err != nil {
+		return nil, err
+	}
+	return f.Content, nil
+}
+
+// readBlob reads the blob sha, which its tree declares to be size bytes, and
+// checks it. label names the blob in errors and is the Path of the result.
+func (c *Client) readBlob(ctx context.Context, rp Repo, label, sha string, size int64, mode string) (File, error) {
+	if size > c.opts.MaxFileBytes {
+		return File{}, fmt.Errorf("%w: %s is %d bytes (limit %d)", ErrTooLarge, label, size, c.opts.MaxFileBytes)
+	}
+	if err := c.reserve(label, size); err != nil {
 		return File{}, err
 	}
 	// The body is read up to the size the tree declared (plus one byte to
 	// notice an overrun). Whatever happens, the cycle is charged for the bytes
 	// actually read and only the unused part of the reservation is released.
 	var read int64
-	r, err := c.fetch(ctx, c.repoURL(rp, "/git/blobs/"+ent.sha), acceptRaw, ent.size, &read)
-	c.count(read - ent.size)
+	r, err := c.fetch(ctx, c.repoURL(rp, "/git/blobs/"+sha), acceptRaw, size, &read)
+	c.count(read - size)
 	if err != nil {
 		return File{}, err
 	}
 	content := r.body
-	if int64(len(content)) != ent.size || blobSHA(content) != ent.sha {
-		return File{}, fmt.Errorf("%w: %s", ErrHashMismatch, p)
+	if int64(len(content)) != size || blobSHA(content) != sha {
+		return File{}, fmt.Errorf("%w: %s", ErrHashMismatch, label)
 	}
 	if isLFSPointer(content) {
-		return File{}, fmt.Errorf("%w: %s", ErrLFSPointer, p)
+		return File{}, fmt.Errorf("%w: %s", ErrLFSPointer, label)
 	}
-	return File{Path: p, SHA: ent.sha, Content: content, Mode: ent.mode}, nil
+	return File{Path: label, SHA: sha, Content: content, Mode: mode}, nil
 }
 
 // reserve counts size bytes against the cycle's total, or refuses.

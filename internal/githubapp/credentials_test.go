@@ -58,7 +58,7 @@ func credRegisterType(t *testing.T, s Store, owner string, appID int64, key int,
 	if err := s.SavePending(reg, credPEM(credKey(key))); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Promote(owner); err != nil {
+	if err := s.Promote(reg); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -527,7 +527,7 @@ func TestCredentialsCancelAfterIssuanceStartedIsRemembered(t *testing.T) {
 	<-e.iss.entered
 	cancel()
 	err1 := <-res
-	wantCredErr(t, err1, "could not be requested")
+	wantCredErr(t, err1, "could be obtained from GitHub")
 
 	// A bounded context keeps a wrongly repeated issuance from hanging.
 	again, stop := context.WithTimeout(context.Background(), 2*time.Second)
@@ -625,7 +625,7 @@ func TestCredentialErrorsAreClassified(t *testing.T) {
 		{"suspended", fmt.Errorf("%w %s", github.ErrInstallationSuspended, inner), "suspended"},
 		{"rate limited", &github.RateLimitedError{RetryAfter: time.Hour}, "rate limiting"},
 		{"status", &github.StatusError{Status: 502, Message: inner}, "HTTP 502"},
-		{"connection", fmt.Errorf("dial: %w %s", context.DeadlineExceeded, inner), "could not be requested"},
+		{"connection", fmt.Errorf("dial: %w %s", context.DeadlineExceeded, inner), "could be obtained from GitHub"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newCredEnv(t, nil)

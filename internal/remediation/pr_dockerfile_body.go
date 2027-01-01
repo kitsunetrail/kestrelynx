@@ -13,13 +13,16 @@ type dockerfileBodyInput struct {
 	Repo, BaseBranch, BaseSHA, Path string
 	Current                         string // the base image the FROM names today
 	Workloads                       []string
-	Stage                           int
-	Change                          DockerfileChange
-	CandidateTag                    string
-	Evidence                        *VerificationSummary
-	UpdateKey, AttemptKey           string
-	Marker                          string
-	Language                        BodyLanguage
+	// Automatic is set when no mapping of the configuration names the
+	// Dockerfile: the process decided where it is.
+	Automatic             bool
+	Stage                 int
+	Change                DockerfileChange
+	CandidateTag          string
+	Evidence              *VerificationSummary
+	UpdateKey, AttemptKey string
+	Marker                string
+	Language              BodyLanguage
 	// Management are the management chains of the workloads, for Kubernetes
 	// workloads.
 	Management []WorkloadChains
@@ -40,7 +43,7 @@ func buildDockerfilePRBody(in dockerfileBodyInput) (string, error) {
 	fmt.Fprintf(&b, t.DWorkloads, codeListIn(t, in.Workloads, maxListedNames))
 	keep := 0
 	if anyStandalone(in.Workloads) {
-		b.WriteString(t.SourceNote)
+		b.WriteString(t.sourceNote(in.Automatic))
 		keep = utf8.RuneCountInString(b.String())
 	}
 

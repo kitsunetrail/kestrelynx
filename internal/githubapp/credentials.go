@@ -631,7 +631,8 @@ var (
 )
 
 // issueReason is the text of a CredentialError for a failed issuance. It is
-// chosen by the kind of err and never quotes it.
+// chosen by the kind of err and never quotes it. An issuance may ask GitHub
+// for the installation first, so no text says which request failed.
 func issueReason(err error) string {
 	var se *github.StatusError
 	switch {
@@ -646,17 +647,17 @@ func issueReason(err error) string {
 	case errors.Is(err, github.ErrInstallationSuspended):
 		return "the app's installation on this owner is suspended"
 	case errors.Is(err, github.ErrRateLimited):
-		return "GitHub is rate limiting; the installation access token could not be requested"
+		return "GitHub is rate limiting; no installation access token could be obtained"
 	case errors.Is(err, github.ErrForbidden):
-		return "GitHub answered HTTP 403 when the installation access token was requested"
+		return "GitHub answered HTTP 403 while an installation access token was being obtained"
 	case errors.As(err, &se):
-		return fmt.Sprintf("GitHub answered HTTP %d when the installation access token was requested", se.Status)
+		return fmt.Sprintf("GitHub answered HTTP %d while an installation access token was being obtained", se.Status)
 	case errors.Is(err, github.ErrBadResponse), errors.Is(err, github.ErrTooLarge):
-		return "GitHub's answer to the installation access token request could not be used"
+		return "an answer of GitHub could not be used while an installation access token was being obtained"
 	case errors.Is(err, github.ErrForbiddenAddress):
 		return "the connection to GitHub was refused because its address is not a public one"
 	}
-	return "the installation access token could not be requested from GitHub"
+	return "no installation access token could be obtained from GitHub"
 }
 
 // appInfoReason is the text of a CredentialError for a failed read of the

@@ -431,6 +431,8 @@ var planReasonTexts = map[string]struct{ en, ja string }{
 
 	// Starting a workflow of the user's repository to rebuild an image.
 	"rebuild_no_dispatch_trigger": {"the workflow has no `workflow_dispatch` trigger", "workflow に `workflow_dispatch` の入口がない"},
+	"rebuild_no_cache_input":      {"the workflow's `workflow_dispatch` does not declare the `no_cache` input", "workflow の `workflow_dispatch` に `no_cache` の入力が宣言されていない"},
+	"rebuild_no_base_pull":        {"the build step of the workflow has no `pull: true`", "workflow のビルド手順に `pull: true` がない"},
 	"rebuild_unexpected_input":    {"the workflow's `workflow_dispatch` does not declare an input the request carries", "workflow の `workflow_dispatch` に、要求に含めた入力が宣言されていない"},
 	"rebuild_required_input":      {"the workflow's `workflow_dispatch` has a required input the request does not carry", "workflow の `workflow_dispatch` に、要求に含めていない必須の入力がある"},
 	"rebuild_token_rejected":      {"GitHub did not accept the token", "GitHub が token を受け付けなかった"},

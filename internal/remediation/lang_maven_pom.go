@@ -200,7 +200,16 @@ func readPOMTree(data []byte) (*pomNode, error) {
 		return nil, fmt.Errorf("pom is larger than %d bytes", maxMavenPOMBytes)
 	}
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	dec.CharsetReader = pomCharsetReader
+	// Each declaration converts all that is left once more, which makes it
+	// longer, and a document has one at most.
+	declared := false
+	dec.CharsetReader = func(label string, in io.Reader) (io.Reader, error) {
+		if declared {
+			return nil, errors.New("the encoding is declared more than once")
+		}
+		declared = true
+		return pomCharsetReader(label, in)
+	}
 	var root *pomNode
 	var stack []*pomNode
 	var text []*strings.Builder

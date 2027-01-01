@@ -316,9 +316,17 @@ type RuntimeKubernetesConfig struct {
 // RemediationConfig controls the optional fix plan: for each running image
 // with a fixed vulnerability, it looks for a newer image in the registry,
 // rescans it and reports whether it would resolve the findings. The plan is
-// read-only — nothing is pulled, changed or created. Disabled by default.
+// read-only — nothing is pulled, changed or created.
 type RemediationConfig struct {
+	// Enabled is remediation.enabled as written, and true as well when the
+	// key is left out next to a setting that needs the plan (pull requests
+	// switched on, package removal, rebuilds switched on, a rebuild
+	// workflow).
 	Enabled bool
+	// EnabledUnset says that remediation.enabled is left out and nothing
+	// written needs the plan: the plan then runs in the cycles that find a
+	// registered GitHub App.
+	EnabledUnset bool
 	// PullRequests switches on opening pull requests that update the image
 	// tag of Compose services. It needs Enabled, a GitHub token and Docker
 	// mode.
@@ -327,9 +335,12 @@ type RemediationConfig struct {
 	// StorageDir holds the plan and delivery records. Always absolute.
 	StorageDir string
 	// Mappings tell, per running workload, where its source lives. They have
-	// no effect unless Enabled.
+	// no effect unless the plan runs.
 	Mappings []RemediationMapping
-	Limits   RemediationLimits
+	// Rebuild switches on starting the workflows that were found to build the
+	// running images, for the fix targets no mapping is written for.
+	Rebuild RemediationRebuildConfig
+	Limits  RemediationLimits
 	// Worker configures the containers language package updates run in.
 	Worker RemediationWorkerConfig
 	// PackageRemoval switches on pull requests that remove OS packages no
@@ -430,6 +441,21 @@ type RemediationToolVersions struct {
 
 // RemediationPullRequestsConfig is the switch for pull requests.
 type RemediationPullRequestsConfig struct {
+	// Enabled is remediation.pull_requests.enabled as written.
+	Enabled bool
+	// Unset says the key is left out: pull requests are then opened only in
+	// the repositories of owners that have a registered GitHub App, in the
+	// cycles that find one.
+	Unset bool
+}
+
+// RemediationRebuildConfig is remediation.rebuild. A workflow may deploy what
+// it builds, so none is started for a fix target that was decided from what
+// runs unless Enabled is written, and then only a workflow that is prepared
+// for it: one that can be started by hand, declares the input that turns its
+// build cache off, and pulls the base image anew. A mapping written by hand
+// names its workflow itself and does not need the switch.
+type RemediationRebuildConfig struct {
 	Enabled bool
 }
 
@@ -536,6 +562,9 @@ func (s Secret) LogValue() slog.Value         { return slog.StringValue(s.redact
 // holds its source. At least one source is set, and at most one of Compose,
 // Manifest, Kustomize and HelmValues, the sources that decide the image tag.
 type RemediationMapping struct {
+	// Entry is the position of the mapping in remediation.mappings, which
+	// messages about it name.
+	Entry int
 	// Workload is the running workload: compose/<project>/<service> with the
 	// Docker adapter, <kind>/<namespace>/<name>/<container> with Kubernetes.
 	Workload string
@@ -564,6 +593,11 @@ type RemediationMapping struct {
 	// KestreLynx start that workflow on BaseBranch when a rebuild is expected
 	// to remove findings; "" starts nothing.
 	RebuildWorkflow string
+	// RebuildNotReady is set only on a mapping that was decided from what
+	// runs: it names what the workflow lacks to be started (a reason of the
+	// rebuild part), and the workflow is then not started; "" for a workflow
+	// that is prepared.
+	RebuildNotReady string
 }
 
 // RemediationComposeSource locates a service in a Compose file.
@@ -611,6 +645,10 @@ type RemediationHelmValuesSource struct {
 // RemediationDependenciesSource locates a dependency root.
 type RemediationDependenciesSource struct {
 	Directory string // repository-relative, normalized; "." is the root
+	// Ecosystems are the kinds of packages the files resolve for the
+	// workload, set for a mapping that was decided automatically; nil means
+	// every kind. The configuration has no key for it.
+	Ecosystems []string
 }
 
 // RemediationDockerfileSource locates the Dockerfile that builds a workload's
@@ -737,6 +775,9 @@ type rawConfig struct {
 			ObservationDays *int     `yaml:"observation_days"`
 			Keep            []string `yaml:"keep"`
 		} `yaml:"package_removal"`
+		Rebuild struct {
+			Enabled *bool `yaml:"enabled"`
+		} `yaml:"rebuild"`
 		GitHub struct {
 			// A raw node, so the value is checked before the decoder can
 			// quote it in an error.
@@ -1097,12 +1138,17 @@ func ParseIn(data []byte, env Environment) (Config, error) {
 		},
 		Remediation: RemediationConfig{
 			Enabled:      boolOr(raw.Remediation.Enabled, false),
-			PullRequests: RemediationPullRequestsConfig{Enabled: boolOr(raw.Remediation.PullRequests.Enabled, false)},
+			EnabledUnset: raw.Remediation.Enabled == nil,
+			PullRequests: RemediationPullRequestsConfig{
+				Enabled: boolOr(raw.Remediation.PullRequests.Enabled, false),
+				Unset:   raw.Remediation.PullRequests.Enabled == nil,
+			},
 			PackageRemoval: RemediationPackageRemoval{
 				Enabled:         boolOr(raw.Remediation.PackageRemoval.Enabled, false),
 				ObservationDays: intOr(raw.Remediation.PackageRemoval.ObservationDays, defaultRemovalObservationDays),
 				Keep:            raw.Remediation.PackageRemoval.Keep,
 			},
+			Rebuild:    RemediationRebuildConfig{Enabled: boolOr(raw.Remediation.Rebuild.Enabled, false)},
 			GitHub:     RemediationGitHubConfig{Token: githubToken, Tokens: githubTokens},
 			StorageDir: raw.Remediation.StorageDir,
 			Worker:     wk,
@@ -1120,7 +1166,7 @@ func ParseIn(data []byte, env Environment) (Config, error) {
 		},
 	}
 	for i, m := range raw.Remediation.Mappings {
-		rm := RemediationMapping{Workload: m.Workload, Repository: m.Repository, BaseBranch: m.BaseBranch}
+		rm := RemediationMapping{Entry: i, Workload: m.Workload, Repository: m.Repository, BaseBranch: m.BaseBranch}
 		if m.Compose != nil {
 			var service string
 			if n := &m.Compose.Service; n.Kind != 0 {
@@ -1167,6 +1213,7 @@ func ParseIn(data []byte, env Environment) (Config, error) {
 		}
 		c.Remediation.Mappings = append(c.Remediation.Mappings, rm)
 	}
+	impliedRemediation(&c.Remediation)
 
 	applyDefaults(&c)
 	if err := validate(&c); err != nil {
@@ -1506,7 +1553,11 @@ func validatePackageRemoval(c *Config) error {
 		return nil
 	}
 	switch {
-	case !c.Remediation.PullRequests.Enabled:
+	case !c.Remediation.Enabled:
+		return fmt.Errorf("config: remediation.package_removal.enabled requires remediation.enabled")
+	case !c.Remediation.PullRequests.Enabled && !c.Remediation.PullRequests.Unset:
+		// Left out, pull requests are opened where a GitHub App is
+		// registered, and package removal follows them.
 		return fmt.Errorf("config: remediation.package_removal.enabled requires remediation.pull_requests.enabled")
 	case !c.Runtime.Enabled:
 		return fmt.Errorf("config: remediation.package_removal.enabled requires runtime.enabled")
@@ -1525,6 +1576,8 @@ const OfflineWorkNamespaceSuffix = "-offline"
 
 func validateRemediation(c *Config) error {
 	r := &c.Remediation
+	// A setting that needs the plan has switched it on unless
+	// remediation.enabled is written as false.
 	if r.PullRequests.Enabled && !r.Enabled {
 		return fmt.Errorf("config: remediation.pull_requests.enabled requires remediation.enabled")
 	}
@@ -1595,12 +1648,32 @@ func validateGitHubTokens(r *RemediationConfig) error {
 	}
 	// Starting a workflow is a write of its own, whether pull requests are on
 	// or not: it needs remediation on.
-	for i, m := range r.Mappings {
+	for _, m := range r.Mappings {
 		if m.RebuildWorkflow != "" && !r.Enabled {
-			return fmt.Errorf("config: remediation.mappings[%d].rebuild_workflow requires remediation.enabled", i)
+			return fmt.Errorf("config: remediation.mappings[%d].rebuild_workflow requires remediation.enabled", m.Entry)
 		}
 	}
+	if r.Rebuild.Enabled && !r.Enabled {
+		return errors.New("config: remediation.rebuild.enabled requires remediation.enabled")
+	}
 	return nil
+}
+
+// impliedRemediation switches the plan on when remediation.enabled is left
+// out next to a setting that needs it: pull requests switched on, package
+// removal, rebuilds switched on, or a rebuild workflow. Written as false, the key stays false and
+// validation refuses the setting that needs it.
+func impliedRemediation(r *RemediationConfig) {
+	if !r.EnabledUnset {
+		return
+	}
+	needed := r.PullRequests.Enabled || r.PackageRemoval.Enabled || r.Rebuild.Enabled
+	for _, m := range r.Mappings {
+		needed = needed || m.RebuildWorkflow != ""
+	}
+	if needed {
+		r.Enabled, r.EnabledUnset = true, false
+	}
 }
 
 // validateRegistries checks the registry logins. No message contains a

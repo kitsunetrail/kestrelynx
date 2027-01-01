@@ -694,6 +694,9 @@ func (r *prRun) noteRemovalChecks(plan Plan) {
 			default:
 				continue
 			}
+			if !rs.info.Private {
+				ch = publicRemovalCheck(ch)
+			}
 			if fp := removalNoteFingerprint(rec.UpdateKey, ch); !containsString(rec.RemovalNotes, fp) {
 				r.noteRemovalCheck(rs, rec, ch, fp)
 			}

@@ -253,10 +253,114 @@ func TestPlaceOf(t *testing.T) {
 	})
 }
 
-func TestClassifyRebuild_Undetermined(t *testing.T) {
-	t.Run("an empty path never matches an empty path", func(t *testing.T) {
+// The packages pip carries are named without a file, under the label "Python":
+// a scan of python:3.13-slim-bookworm lists certifi and msgpack so, and pip
+// itself with the file of its metadata.
+func TestClassifyRebuild_NamedWithoutFile(t *testing.T) {
+	const pipFile = "usr/local/lib/python3.13/site-packages/pip-26.2.1.dist-info/METADATA"
+	py := func(vuln, name, ver, path string) scanner.Finding {
+		f := rbLangFinding(typePythonPkg, vuln, name, ver, path)
+		f.Target = "Python"
+		return f
+	}
+	listed := func(pk ...scanner.Package) scanner.ResultPackages {
+		return scanner.ResultPackages{Target: "Python", Class: inventory.ClassLang, Type: typePythonPkg, Packages: pk}
+	}
+	carried := func(certifi ...string) scanner.ResultPackages {
+		pk := []scanner.Package{{Name: "msgpack", Version: "1.1.2"}, {Name: "pip", Version: "26.2.1", PkgPath: pipFile}}
+		for _, v := range certifi {
+			pk = append(pk, scanner.Package{Name: "certifi", Version: v})
+		}
+		return listed(pk...)
+	}
+	old := []scanner.Finding{py("CVE-C", "certifi", "2026.6.17", ""), py("CVE-M", "msgpack", "1.1.2", "")}
+	stays := []scanner.Finding{py("CVE-M", "msgpack", "1.1.2", "")}
+
+	t.Run("one version of a name is one place", func(t *testing.T) {
+		c := classifyRebuild(imageScan(old, carried("2026.6.17")), imageScan(stays, carried("2026.10.19")), rbSeverities, nil)
+		if c.Status != RebuildChecked || c.Undetermined != 0 {
+			t.Fatalf("%+v", c)
+		}
+		if len(c.Gone) != 1 || c.Gone[0].Name != "certifi" || c.Gone[0].BaseVersion != "2026.10.19" || c.Gone[0].Path != "Python" {
+			t.Errorf("gone %+v", c.Gone)
+		}
+		if got := pkgNames(c.Remaining); !reflect.DeepEqual(got, []string{"msgpack 1.1.2"}) {
+			t.Errorf("remaining %v", got)
+		}
+	})
+	t.Run("the other types whose packages have a file", func(t *testing.T) {
+		for _, typ := range []string{typeNodePkg, typeJar} {
+			running := imageScan(
+				[]scanner.Finding{rbLangFinding(typ, "CVE-1", "foo", "1.0", ""), rbLangFinding(typ, "CVE-2", "bar", "1.0", "")},
+				langPackages(typ, scanner.Package{Name: "foo", Version: "1.0"}, scanner.Package{Name: "bar", Version: "1.0"}))
+			base := imageScan(
+				[]scanner.Finding{rbLangFinding(typ, "CVE-2", "bar", "1.0", "")},
+				langPackages(typ, scanner.Package{Name: "foo", Version: "2.0"}, scanner.Package{Name: "bar", Version: "1.0"}))
+			c := classifyRebuild(running, base, rbSeverities, nil)
+			if c.Status != RebuildChecked || !reflect.DeepEqual(pkgNames(c.Gone), []string{"foo 1.0"}) || !reflect.DeepEqual(pkgNames(c.Remaining), []string{"bar 1.0"}) {
+				t.Errorf("%s: %+v", typ, c)
+			}
+		}
+	})
+	t.Run("two versions in the running image", func(t *testing.T) {
+		c := classifyRebuild(imageScan(old, carried("2026.6.17", "2025.1.31")), imageScan(stays, carried("2026.10.19")), rbSeverities, nil)
+		if c.Status != RebuildPartial || c.Undetermined != 1 || len(c.Gone) != 0 || len(c.Remaining) != 1 {
+			t.Errorf("%+v", c)
+		}
+		// The other version is known from a finding as well as from the list.
+		other := append([]scanner.Finding{py("CVE-LOW", "certifi", "2025.1.31", "")}, old...)
+		other[0].Severity = scanner.SeverityLow
+		c = classifyRebuild(imageScan(other, carried("2026.6.17")), imageScan(stays, carried("2026.10.19")), rbSeverities, nil)
+		if c.Status != RebuildPartial || len(c.Gone) != 0 {
+			t.Errorf("from a finding: %+v", c)
+		}
+	})
+	t.Run("two versions in the base", func(t *testing.T) {
+		c := classifyRebuild(imageScan(old, carried("2026.6.17")), imageScan(stays, carried("2026.10.19", "2026.6.17")), rbSeverities, nil)
+		if c.Status != RebuildPartial || c.Undetermined != 1 || len(c.Gone) != 0 {
+			t.Errorf("%+v", c)
+		}
+	})
+	t.Run("the same version without the finding", func(t *testing.T) {
+		c := classifyRebuild(imageScan(old, carried("2026.6.17")), imageScan(stays, carried("2026.6.17")), rbSeverities, nil)
+		if c.Status != RebuildPartial || c.Undetermined != 1 || len(c.Gone) != 0 {
+			t.Errorf("%+v", c)
+		}
+	})
+	t.Run("a name the base does not have", func(t *testing.T) {
+		c := classifyRebuild(imageScan(old, carried("2026.6.17")), imageScan(stays, carried()), rbSeverities, nil)
+		if c.Status != RebuildChecked || c.OtherNotInBase != 1 || len(c.Gone) != 0 || len(c.NotInBase) != 0 {
+			t.Errorf("%+v", c)
+		}
+	})
+	t.Run("a file is another place than the name", func(t *testing.T) {
+		const file = "app/.venv/lib/python3.13/site-packages/certifi-2026.6.17.dist-info/METADATA"
 		c := classifyRebuild(
-			imageScan([]scanner.Finding{rbNodeFinding("CVE-1", "undici", "6.28.0", "")}),
+			imageScan([]scanner.Finding{py("CVE-C", "certifi", "2026.6.17", file)},
+				listed(scanner.Package{Name: "certifi", Version: "2026.6.17", PkgPath: file})),
+			imageScan(nil, carried("2026.10.19")), rbSeverities, nil)
+		if c.Status != RebuildChecked || c.OtherNotInBase != 1 || len(c.Gone) != 0 {
+			t.Errorf("%+v", c)
+		}
+	})
+	t.Run("a finding only the base has", func(t *testing.T) {
+		added := append([]scanner.Finding{py("CVE-N", "certifi", "2026.10.19", "")}, stays...)
+		c := classifyRebuild(imageScan(old, carried("2026.6.17")), imageScan(added, carried("2026.10.19")), rbSeverities, nil)
+		if got := pkgNames(c.OnlyInBase); c.Status != RebuildChecked || !reflect.DeepEqual(got, []string{"certifi 2026.10.19"}) {
+			t.Errorf("%v, %+v", got, c)
+		}
+		c = classifyRebuild(imageScan(old, carried("2026.6.17", "2025.1.31")), imageScan(added, carried("2026.10.19")), rbSeverities, nil)
+		if len(c.OnlyInBase) != 0 {
+			t.Errorf("with two versions in the running image: %+v", c.OnlyInBase)
+		}
+	})
+}
+
+func TestClassifyRebuild_Undetermined(t *testing.T) {
+	t.Run("two versions of a name without a file are not told apart", func(t *testing.T) {
+		c := classifyRebuild(
+			imageScan([]scanner.Finding{rbNodeFinding("CVE-1", "undici", "6.28.0", "")},
+				langPackages(typeNodePkg, scanner.Package{Name: "undici", Version: "6.28.0"}, scanner.Package{Name: "undici", Version: "5.29.0"})),
 			imageScan(nil, langPackages(typeNodePkg, scanner.Package{Name: "undici", Version: "6.29.1"})),
 			rbSeverities, nil)
 		if c.Status != RebuildPartial || c.Undetermined != 1 || len(c.Gone) != 0 {
@@ -362,7 +466,9 @@ func TestMergeRebuildChecks(t *testing.T) {
 			t.Errorf("other: %+v", got)
 		}
 		unknown := classifyRebuild(
-			imageScan([]scanner.Finding{rbLangFinding(typeJar, "CVE-1", "a", "1", "")}), imageScan(nil), rbSeverities, nil)
+			imageScan([]scanner.Finding{rbLangFinding(typeJar, "CVE-1", "a", "1", "")},
+				langPackages(typeJar, scanner.Package{Name: "a", Version: "1"}, scanner.Package{Name: "a", Version: "2"})),
+			imageScan(nil), rbSeverities, nil)
 		unknown.unsettled[0].Path = "a"
 		got = mergeRebuildChecks(ents(&RebuildCheck{Status: RebuildChecked, Gone: []RebuildPackage{goneA}}, unknown))
 		if got.Status != RebuildPartial || len(got.Gone) != 0 {

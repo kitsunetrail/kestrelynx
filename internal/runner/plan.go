@@ -217,9 +217,39 @@ type PlanConfig struct {
 	// rebuild is expected to remove findings; nil starts none.
 	Rebuilds *RebuildConfig
 
-	// composeNames is what warnComposeNames has already reported; it lives as
-	// long as the process.
-	composeNames *composeNameWarnings
+	// AfterScan, when set, is called once the cycle has listed and scanned
+	// what runs, before the plan is built. It returns the configuration the
+	// rest of the cycle uses: this one with what could only be decided from
+	// what runs. The scanners, the registry client and the stores of the
+	// configuration it returns have to be those of this one, which the cycle
+	// has prepared and scanned with. nil keeps this configuration.
+	AfterScan func(ctx context.Context, containers []inventory.Container, scans []scanner.ImageScan) *PlanConfig
+
+	// Memory is what the plan keeps from one cycle to the next. A process
+	// that builds a PlanConfig for every cycle gives each of them the same
+	// one; nil keeps it with this PlanConfig.
+	Memory *PlanMemory
+
+	// memory is the one used when Memory is nil.
+	memory *PlanMemory
+}
+
+// PlanMemory is what the plan keeps from one cycle to the next: what it has
+// reported and does not repeat while it stays the same. The zero value is
+// ready to use, and it lives as long as the process.
+type PlanMemory struct {
+	composeNames composeNameWarnings
+}
+
+// remembered returns the memory the cycle uses.
+func (pc *PlanConfig) remembered() *PlanMemory {
+	if pc.Memory != nil {
+		return pc.Memory
+	}
+	if pc.memory == nil {
+		pc.memory = &PlanMemory{}
+	}
+	return pc.memory
 }
 
 // planCycle is the plan state of one cycle.

@@ -175,7 +175,7 @@ func newKubeSource(view KubeView) kubeSource {
 	k.unplacedKeys = map[inventory.EntityKey]bool{}
 	for _, list := range [][]inventory.Container{view.Listed, view.Running} {
 		for _, c := range list {
-			if key, ok := inventory.EntityKeyOf(c.Image); ok && k.unplaced[c.Image.Ref] {
+			if key, ok := inventory.EntityKeyOf(c.Image); ok && k.unplacedUnder(c.Image) {
 				k.unplacedKeys[key] = true
 			}
 		}
@@ -198,6 +198,13 @@ func newKubeSource(view KubeView) kubeSource {
 		}
 	}
 	return k
+}
+
+// unplacedUnder reports whether a container whose image is not known runs
+// under a name of img: the one it goes by, or the other one its runtime or
+// its Pod spec gives it.
+func (k kubeSource) unplacedUnder(img inventory.RunningImage) bool {
+	return k.unplaced[img.Ref] || (img.OtherRef != "" && k.unplaced[img.OtherRef])
 }
 
 func (k kubeSource) unusable() (evidence.UnavailableReason, bool) { return "", false }
@@ -236,7 +243,7 @@ func (k kubeSource) sight(c inventory.Container, subject inventory.ImageSubject)
 			s.reason = evidence.ReasonGenerationUnverified
 			return s
 		}
-		if !subject.Resolved || k.changed[subject.Key] || k.unplacedKeys[subject.Key] || k.unplaced[subject.Ref] || k.unplaced[c.Image.Ref] {
+		if !subject.Resolved || k.changed[subject.Key] || k.unplacedKeys[subject.Key] || k.unplaced[subject.Ref] || k.unplacedUnder(c.Image) {
 			// The container is the same, and the set of containers of its
 			// image is not, or cannot be told (a container runs under the
 			// image's reference without its image being known): what this

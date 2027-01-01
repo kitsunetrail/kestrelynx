@@ -21,6 +21,9 @@ const (
 	OriginUnknown OriginKind = ""
 	// OriginConfig means the value came from explicit user configuration.
 	OriginConfig OriginKind = "config"
+	// OriginAutomatic means the process decided the value itself, from the
+	// repositories it was given access to, because they left one answer.
+	OriginAutomatic OriginKind = "automatic"
 	// OriginImageLabel means the value came from an OCI image label: the
 	// image's own self-declared claim, unverified.
 	OriginImageLabel OriginKind = "image_label"
@@ -48,6 +51,9 @@ const (
 	// ConfidenceAsserted means a person stated the value explicitly; no tool
 	// verified it.
 	ConfidenceAsserted Confidence = "asserted"
+	// ConfidenceInferred means the process worked the value out from what it
+	// read; no person stated it and nothing verified it.
+	ConfidenceInferred Confidence = "inferred"
 	// ConfidenceAttested means the value came from a signed, verified
 	// provenance record.
 	ConfidenceAttested Confidence = "attested"

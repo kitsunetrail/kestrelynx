@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kitsunetrail/kestrelynx/internal/analyze"
+	"github.com/kitsunetrail/kestrelynx/internal/notify"
 	"github.com/kitsunetrail/kestrelynx/internal/remediation"
 	"github.com/kitsunetrail/kestrelynx/internal/scanner"
 )
@@ -394,4 +395,57 @@ func TestRebuilds_NoNotifyTarget_RecordsAreMarkedDelivered(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Without a notify target, every entry of the fix plan has its line: what it
+// is about, what the plan came to for it and why.
+func TestLogResults_NoNotifyTarget_WritesEveryEntryOfTheFixPlan(t *testing.T) {
+	log, buf := jsonLog()
+	r := Runner{Log: log}
+	plan := &remediation.Plan{
+		Items: []remediation.Item{
+			{Key: "k1", Current: remediation.ImageState{Ref: "ghcr.io/ex/app:1.2.3"}, Category: remediation.CategoryPRCandidate, Candidate: &remediation.ImageState{Ref: "ghcr.io/ex/app:1.2.4"}},
+			{Key: "k2", Category: remediation.CategoryExcluded, Reason: remediation.ReasonLocallyBuilt, Detail: "built by Docker Compose"},
+		},
+		DockerfileItems: []remediation.DockerfileItem{{
+			Source: remediation.DockerfileSource{Repository: "ex/infra", Path: "search/Dockerfile"}, BaseRef: "elasticsearch:8.17.0",
+			Category: remediation.CategoryNoCandidate, Reason: "no_newer_tag",
+		}},
+		LanguageItems: []remediation.LanguageItem{{
+			Source: remediation.SourceRecord{Repository: "ex/app", Directory: "."}, Manager: "npm",
+			Category: remediation.CategoryDependencyUpdateCandidate,
+		}},
+		RemovalItems: []remediation.RemovalItem{{
+			Source: remediation.DockerfileSource{Repository: "ex/app", Path: "Dockerfile"}, Target: "runtime",
+			Category: remediation.CategoryNoCandidate, Reason: "not_observed_long_enough", Detail: "observed for 2 of 7 days",
+		}},
+	}
+	r.logResults(analyze.Report{}, nil, planOutcome{info: &notify.PlanInfo{Plan: plan}})
+
+	items := records(t, buf, "fix plan item")
+	if len(items) != 2 {
+		t.Fatalf("fix plan item records = %v, want one for every image", items)
+	}
+	wantAttrs(t, items[0], map[string]any{"image": "ghcr.io/ex/app:1.2.3", "category": string(remediation.CategoryPRCandidate), "candidate": "ghcr.io/ex/app:1.2.4"})
+	wantAttrs(t, items[1], map[string]any{"image": "k2", "category": string(remediation.CategoryExcluded), "reason": "locally_built", "detail": "built by Docker Compose"})
+	for _, key := range []string{"reason", "detail"} {
+		if _, ok := items[0][key]; ok {
+			t.Errorf("the entry with nothing to say of %s has it: %v", key, items[0])
+		}
+	}
+	dockerfiles := records(t, buf, "fix plan dockerfile item")
+	if len(dockerfiles) != 1 {
+		t.Fatalf("fix plan dockerfile item records = %v", dockerfiles)
+	}
+	wantAttrs(t, dockerfiles[0], map[string]any{"repo": "ex/infra", "path": "search/Dockerfile", "base": "elasticsearch:8.17.0", "category": string(remediation.CategoryNoCandidate), "reason": "no_newer_tag"})
+	deps := records(t, buf, "fix plan dependency item")
+	if len(deps) != 1 {
+		t.Fatalf("fix plan dependency item records = %v", deps)
+	}
+	wantAttrs(t, deps[0], map[string]any{"repo": "ex/app", "directory": ".", "manager": "npm", "category": string(remediation.CategoryDependencyUpdateCandidate)})
+	removals := records(t, buf, "fix plan removal item")
+	if len(removals) != 1 {
+		t.Fatalf("fix plan removal item records = %v", removals)
+	}
+	wantAttrs(t, removals[0], map[string]any{"repo": "ex/app", "path": "Dockerfile", "stage": "runtime", "category": string(remediation.CategoryNoCandidate), "reason": "not_observed_long_enough", "detail": "observed for 2 of 7 days"})
 }

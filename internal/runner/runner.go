@@ -167,6 +167,11 @@ type Runner struct {
 	// date here. They report nothing; a problem is logged by the function and
 	// the cycle goes on.
 	BeforeCycle []func(ctx context.Context)
+	// PlanFor, when set, decides the fix plan of each cycle. It is called at
+	// the start of the cycle, after the BeforeCycle functions, and what it
+	// returns is the cycle's Plan: nil for a cycle without one, which then
+	// runs as a Runner with a nil Plan does. Unset, Plan serves every cycle.
+	PlanFor func(ctx context.Context) *PlanConfig
 	// ScanFirst, when set, names the running images to scan before the
 	// others in a cycle.
 	ScanFirst func(inventory.RunningImage) bool
@@ -226,6 +231,11 @@ func (r Runner) RunOnce(ctx context.Context) error {
 	log := r.log()
 	for _, f := range r.BeforeCycle {
 		f(ctx)
+	}
+	if r.PlanFor != nil {
+		// r is this call's own copy: the plan chosen here is the one every
+		// step of the cycle sees, and the next cycle chooses again.
+		r.Plan = r.PlanFor(ctx)
 	}
 	if r.Plan != nil && r.Plan.Language != nil && r.Plan.Language.BeforeCycle != nil {
 		r.Plan.Language.BeforeCycle(ctx)
@@ -296,6 +306,19 @@ func (r Runner) RunOnce(ctx context.Context) error {
 	}
 	var plan planOutcome
 	if r.Plan != nil {
+		if r.Plan.AfterScan != nil {
+			// What can only be decided from what runs joins the plan here. r
+			// is this call's own copy, as with PlanFor.
+			had := r.Plan.Language != nil
+			if next := r.Plan.AfterScan(ctx, containers, scans); next != nil {
+				r.Plan = next
+			}
+			if l := r.Plan.Language; l != nil && !had && l.BeforeCycle != nil {
+				// The update stage this added starts its cycle as one that
+				// was there from the beginning did.
+				l.BeforeCycle(ctx)
+			}
+		}
 		plan = r.buildPlan(ctx, cyc, report, containers, bindings, scans, targets, view, listedAt)
 	}
 	if r.Store == nil {

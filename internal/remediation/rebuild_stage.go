@@ -257,6 +257,9 @@ func (r *rebuildRun) decide(cands []rebuildCandidate) []RebuildUnit {
 			rec := reportOf(standing)
 			u.fill(*rec)
 			u.describe(*rec)
+		} else if c.notReady != "" {
+			u.Status, u.Reason = RebuildSkipped, c.notReady
+			u.Detail = "the workflow " + c.workflow + " is not prepared to be started for a rebuild"
 		} else {
 			pending = append(pending, i)
 		}
@@ -298,12 +301,16 @@ func (r *rebuildRun) decide(cands []rebuildCandidate) []RebuildUnit {
 // to build without its cache: the candidate has a pair of an OS package the
 // Dockerfile's update is expected to bring to its fixed version, and the
 // workflow file at the plan's commit declares the input for it. A workflow
-// that does not declare it is started without inputs: one that keeps no cache
-// builds every step anew as it is. ok is false when the file could not be
-// read, so that it is not known which request to make; the unit is then left
-// to the next cycle.
+// the user named that does not declare it is started without inputs: one that
+// keeps no cache builds every step anew as it is. A workflow that was found
+// from what runs is started only while the file at the plan's commit declares
+// the input, whatever the request carries: the declaration is what its owner
+// gives it to be started by. ok is false when the unit is not to be started:
+// the file could not be read, so that it is not known which request to make
+// and the unit is left to the next cycle, or a found workflow does not declare
+// the input.
 func (r *rebuildRun) noCache(u *RebuildUnit, c rebuildCandidate) (noCache, ok bool) {
-	if !c.upgrades {
+	if !c.upgrades && c.named {
 		return false, true
 	}
 	content, found, err := r.s.cfg.GitHub.WorkflowFile(r.ctx, c.repo, c.commit, c.workflow)
@@ -319,7 +326,13 @@ func (r *rebuildRun) noCache(u *RebuildUnit, c rebuildCandidate) (noCache, ok bo
 		}
 		return false, false
 	}
-	return found && workflowTakesNoCache(content), true
+	declared := found && workflowTakesNoCache(content)
+	if !c.named && !declared {
+		u.Status, u.Reason = RebuildSkipped, ReasonRebuildNoCacheInput
+		u.Detail = "the workflow " + c.workflow + " does not declare the input at the commit that would be started"
+		return false, false
+	}
+	return declared && c.upgrades, true
 }
 
 // trigger requests the rebuild of one unit: it reads the head of the branch

@@ -77,6 +77,12 @@ type ImageMeta struct {
 	// older state decodes it empty, which only means no reference change can
 	// be recognised for that reference.
 	Workloads []string `json:"workloads,omitempty"`
+	// Entities is the sorted set of image entities (see entityNames) the
+	// containers of this reference ran as of the last cycle, recorded only
+	// when every one of them was identified. Added without a version bump:
+	// older state decodes it empty, which only means a reference that is
+	// another name of this one is not recognised as such.
+	Entities []string `json:"entities,omitempty"`
 }
 
 // EnvironmentRecord is the persisted self-description of which environment a
@@ -1023,7 +1029,7 @@ func sortedIDs(set map[string]bool) []string {
 func nextImages(prevImages map[string]ImageMeta, obs []analyze.ImageObservation, now time.Time) map[string]ImageMeta {
 	next := map[string]ImageMeta{}
 	for _, o := range obs {
-		meta := ImageMeta{ContentIDs: o.ContentIDs, RegistryDigests: o.RegistryDigests, Ambiguous: o.Ambiguous, Workloads: workloadKeys(o.Containers)}
+		meta := ImageMeta{ContentIDs: o.ContentIDs, RegistryDigests: o.RegistryDigests, Ambiguous: o.Ambiguous, Workloads: workloadKeys(o.Containers), Entities: entityNames(o.Containers)}
 		if !o.ScanFailed && !o.PartialFailure {
 			meta.LastSeen = now
 		} else if prevMeta, ok := prevImages[o.Ref]; ok {

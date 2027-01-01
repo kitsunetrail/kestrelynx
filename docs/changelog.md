@@ -11,6 +11,7 @@ This page lists the main changes in each KestreLynx release. Follow a version li
 
 | Version | Release date | Main change |
 | --- | --- | --- |
+| [v0.15.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.15.0) | January 1, 2027 | Simplified setup for remediation plans and pull requests by enabling both through GitHub App registration alone |
 | [v0.14.7](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.7) | December 30, 2026 | Fixed an issue that prevented KestreLynx from opening pull requests to update Cargo dependencies after a new stable version of Rust was released |
 | [v0.14.6](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.6) | December 21, 2026 | Changed release checks to save and reuse release information for 20 hours |
 | [v0.14.5](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.5) | December 20, 2026 | Fixed issues that could leave runtime usage records incomplete for recreated or restarted containers and for Kubernetes Pods that started immediately after a short-lived Pod ended |

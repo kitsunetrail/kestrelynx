@@ -2,82 +2,110 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'sha256-oJ0QCOaVHKpgDUWdAImlF2+i8m2xBxWcB2S8ThMKzHw='; style-src 'sha256-QoFkcz1kj/lq0iHuuVoffp3VKrIegSuUNWj+D2ua51U='; form-action https://github.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; script-src 'sha256-J9tMBw8QpFFNLnBEaOSwlEi2mTgdPN846aI4z8QnFZ4=' 'sha256-oJ0QCOaVHKpgDUWdAImlF2+i8m2xBxWcB2S8ThMKzHw='; style-src 'sha256-Tz0MDWrGIADkFKxZAVpPb3RmtSTCcg2IcMMxJ70NFRE='; form-action https://github.com">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <title>KestreLynx GitHub App registration / KestreLynx の GitHub App 登録</title>
-<style>:root { color-scheme: dark; }
+<script>(function () {
+  var ja = /^ja\b/i.test(navigator.language || "");
+  document.documentElement.className = ja ? "ja" : "en";
+  document.documentElement.lang = ja ? "ja" : "en";
+})();
+</script>
+<style>:root { color-scheme: light dark; --ground: #f5f6f8; --surface: #ffffff; --ink: #12171c; --body: #2a333b; --muted: #56616b; --line: #dde1e6; --line-strong: #c9cfd6; --accent: #0a6b66; --accent-hover: #064f4b; --on-accent: #ffffff; --code-bg: #e9ecef; --warn: #8a5a00; }
+@media (prefers-color-scheme: dark) { :root { --ground: #0e1317; --surface: #161c22; --ink: #e8ecef; --body: #c5ccd3; --muted: #8e9aa5; --line: #252d35; --line-strong: #37414b; --accent: #5fd1c8; --accent-hover: #8be3dc; --on-accent: #0e1317; --code-bg: #1e262e; --warn: #e0b354; } }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: #0e1317; color: #c5ccd3; font: 16px/1.7 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
-main { max-width: 40rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
-h1 { margin: 0 0 1.5rem; color: #e8ecef; font-size: 1.6rem; line-height: 1.3; }
-section { background: #161c22; border: 1px solid #252d35; border-radius: 8px; padding: 1.25rem 1.5rem; margin: 0 0 1.25rem; }
-section p, section ul { margin: 0 0 .75rem; }
-section > :last-child { margin-bottom: 0; }
-[lang="ja"] { color: #aab4bd; }
-button [lang="ja"] { color: inherit; }
-ul { padding-left: 1.25rem; }
-code, input { font: 0.95em ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
-code { background: #1e262e; border-radius: 4px; padding: .1em .35em; color: #e8ecef; }
-input { display: block; width: 100%; margin: .5rem 0 .75rem; padding: .6rem .75rem; background: #0e1317; color: #e8ecef; border: 1px solid #37414b; border-radius: 6px; }
-button { background: #5fd1c8; color: #0e1317; border: 0; border-radius: 6px; padding: .55rem 1.1rem; font: inherit; font-weight: 600; cursor: pointer; }
-button:hover { background: #8be3dc; }
-button:focus-visible, input:focus-visible { outline: 2px solid #8be3dc; outline-offset: 2px; }
-.warn { border-color: #37414b; }
-.note { color: #8e9aa5; font-size: .9rem; }
+.ja [lang="en"], .en [lang="ja"] { display: none; }
+body { margin: 0; background: var(--ground); color: var(--body); font: 16px/1.7 "Geist", system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; -webkit-font-smoothing: antialiased; }
+.top { border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 8px; max-width: 37.5rem; margin: 0 auto; padding: 14px 20px; color: var(--ink); font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+.brand svg { flex: none; width: 26px; height: 26px; fill: currentcolor; }
+main { max-width: 37.5rem; margin: 0 auto; padding: 3.5rem 20px 5rem; }
+.steps { display: flex; gap: 6px; margin: 0 0 1.75rem; padding: 0; list-style: none; }
+.steps li { width: 36px; height: 3px; border-radius: 2px; background: var(--line-strong); }
+.steps .on { background: var(--accent); }
+h1 { margin: 0 0 1rem; color: var(--ink); font-size: 1.75rem; font-weight: 700; line-height: 1.3; letter-spacing: -0.015em; }
+h1 span { display: block; }
+p { margin: 0 0 .5rem; }
+.lead { margin-bottom: 1.75rem; font-size: 1.0625rem; }
+.field { display: flex; margin: 0 0 .5rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.field:focus-within { border-color: var(--accent); }
+.field input { flex: 1; min-width: 0; padding: .8rem .9rem; background: none; color: var(--ink); border: 0; font: .95rem/1.4 "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; outline: none; }
+button { flex: none; padding: .7rem 1.25rem; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+.field button { border-radius: 0; }
+button:hover { background: var(--accent-hover); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status { min-height: 1.7em; margin: 0; color: var(--accent); font-size: .9rem; font-weight: 500; }
+.rows { margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.rows > li, .rows > div { margin: 0 0 1.1rem; }
+.rows p:last-child { margin: 0; }
+.label { margin: 0 0 .35rem; color: var(--muted); font-size: .8125rem; font-weight: 600; letter-spacing: .02em; }
+.perms { margin: 0; padding: 0; list-style: none; color: var(--ink); }
+.warn { padding-left: .9rem; border-left: 2px solid var(--warn); }
+code { padding: .1em .35em; background: var(--code-bg); border-radius: 4px; color: var(--ink); font: .9em "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+form { margin: 2rem 0 0; }
+.note { color: var(--muted); font-size: .9rem; }
+form .note { margin-bottom: .9rem; }
+.done { display: block; width: 44px; height: 44px; margin: 0 0 1.25rem; color: var(--accent); }
+@media (max-width: 30em) { main { padding-top: 2.5rem; } h1 { font-size: 1.5rem; } .field { display: block; } .field input { width: 100%; border-bottom: 1px solid var(--line); } .field button { width: 100%; } }
 </style>
 </head>
 <body>
+<header class="top"><div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="M 40.14 62.44 C 39.90 62.36 39.84 62.26 39.54 61.47 C 38.83 59.59 37.48 57.60 34.84 54.55 C 33.39 52.88 32.93 52.25 32.41 51.24 C 32.01 50.47 31.86 49.97 31.79 49.14 C 31.67 47.82 32.03 46.80 32.99 45.70 C 33.35 45.29 34.41 44.38 34.69 44.25 C 34.77 44.21 34.88 44.15 34.93 44.12 C 35.26 43.91 36.40 43.39 36.85 43.25 C 37.32 43.10 37.47 43.08 38.15 43.08 C 38.89 43.08 38.93 43.09 39.31 43.28 C 39.74 43.49 39.99 43.74 40.22 44.18 C 40.38 44.51 40.54 45.11 40.54 45.43 C 40.54 45.55 40.59 45.70 40.65 45.78 L 40.76 45.91 L 41.03 45.53 C 42.05 44.09 42.21 42.43 41.49 40.84 C 41.00 39.76 39.96 38.73 38.87 38.24 C 38.55 38.10 38.30 37.80 38.29 37.54 C 38.29 37.50 38.18 37.24 38.04 36.96 C 37.41 35.72 36.62 35.00 34.91 34.13 C 32.19 32.73 29.05 32.41 25.61 33.18 C 22.51 33.88 19.14 35.59 16.35 37.90 C 15.74 38.40 15.78 38.46 16.68 38.32 C 18.57 38.03 19.10 38.13 19.10 38.77 C 19.10 39.09 18.98 39.21 18.19 39.69 C 13.30 42.71 10.53 46.04 9.74 49.85 C 9.56 50.69 9.52 52.40 9.65 53.24 C 9.91 54.85 10.57 56.33 11.59 57.58 C 11.81 57.85 11.99 58.13 12.00 58.20 C 12.03 58.85 11.68 59.05 10.93 58.80 C 8.93 58.11 6.62 56.28 5.33 54.37 C 4.09 52.53 3.43 50.26 3.61 48.42 C 3.81 46.20 5.08 43.27 6.88 40.83 C 7.15 40.47 7.20 40.37 7.14 40.30 C 7.10 40.25 7.03 40.22 6.97 40.22 C 6.81 40.22 6.62 40.04 6.56 39.84 C 6.46 39.44 6.96 38.00 7.80 36.31 C 9.78 32.36 13.11 28.16 16.29 25.60 C 16.67 25.30 16.95 25.03 16.93 24.99 C 16.83 24.71 16.77 23.84 16.80 22.91 C 16.86 20.73 17.42 19.03 19.00 16.22 C 20.08 14.30 20.69 12.83 20.96 11.52 C 21.11 10.77 21.11 8.74 20.96 7.97 C 20.64 6.40 20.03 4.91 19.12 3.54 C 18.51 2.61 18.46 2.50 18.48 2.11 C 18.50 1.90 18.77 1.63 19.04 1.56 C 19.62 1.40 21.44 2.25 22.56 3.20 C 22.92 3.51 22.94 3.52 23.05 3.42 C 23.11 3.36 23.16 3.27 23.16 3.22 C 23.16 3.04 23.34 2.86 23.58 2.80 C 24.07 2.67 24.74 3.01 25.58 3.83 C 26.43 4.66 26.75 5.11 27.75 6.91 C 29.02 9.22 29.54 10.03 30.84 11.70 C 33.01 14.49 36.63 18.14 38.44 19.35 C 38.80 19.60 38.95 19.59 38.95 19.34 C 38.95 19.09 40.00 18.15 41.82 16.81 C 43.90 15.27 44.19 15.05 44.73 14.53 C 45.73 13.58 46.41 12.54 46.66 11.58 C 47.05 10.12 46.66 8.21 45.59 6.32 C 45.20 5.63 45.30 5.06 45.83 4.88 C 46.51 4.66 48.11 5.66 49.26 7.04 C 49.62 7.47 49.74 7.57 49.80 7.52 C 49.84 7.49 49.88 7.41 49.88 7.36 C 49.88 7.04 50.34 6.82 50.77 6.94 C 51.39 7.11 52.43 8.62 52.85 9.99 C 53.73 12.80 53.58 16.10 52.48 18.23 C 52.13 18.90 51.86 19.10 51.43 18.98 C 51.08 18.89 51.04 18.76 50.99 17.47 C 50.96 16.62 50.93 16.29 50.87 16.23 C 50.74 16.10 50.68 16.24 50.54 16.99 C 50.05 19.65 50.32 22.16 51.26 23.62 C 51.58 24.10 52.06 24.71 53.34 26.25 C 54.83 28.02 55.60 29.02 56.32 30.09 C 56.90 30.96 56.95 31.61 56.56 33.48 C 56.21 35.16 56.20 35.74 56.51 36.38 C 56.71 36.77 57.32 37.68 58.63 39.54 C 60.25 41.83 60.27 41.86 60.37 42.26 C 60.61 43.12 60.27 43.89 59.03 45.31 L 58.69 45.70 L 58.69 46.17 C 58.69 46.72 58.52 47.38 58.27 47.82 C 58.01 48.26 57.33 48.97 56.85 49.29 C 56.62 49.44 56.43 49.59 56.41 49.63 C 56.40 49.67 56.35 49.94 56.30 50.23 C 55.92 52.27 54.65 53.98 52.81 54.94 C 52.19 55.27 51.96 55.27 51.49 54.97 C 50.77 54.50 49.97 54.21 48.88 54.01 C 48.19 53.88 46.69 53.84 46.27 53.92 C 44.98 54.19 43.91 55.75 43.50 57.93 C 43.38 58.56 43.33 58.70 42.50 60.41 C 41.88 61.70 41.59 62.26 41.47 62.34 C 41.29 62.48 40.47 62.54 40.14 62.44 Z M 24.44 26.35 C 25.83 25.26 27.46 24.27 29.10 23.52 C 29.62 23.29 30.07 23.05 30.10 23.01 C 30.14 22.95 30.05 22.78 29.79 22.42 C 28.98 21.29 28.32 19.75 27.54 17.16 C 26.78 14.65 26.50 13.76 26.12 12.62 C 25.65 11.20 25.62 11.14 25.46 11.29 C 25.04 11.67 24.04 13.44 23.63 14.53 C 22.47 17.63 22.63 21.66 23.99 23.60 C 24.43 24.23 24.43 24.46 23.95 25.09 C 23.23 26.04 22.22 27.87 22.34 28.01 C 22.40 28.08 22.54 27.98 23.13 27.46 C 23.52 27.11 24.11 26.61 24.44 26.35 Z"/></svg>KestreLynx</div></header>
 <main>
-<h1>Register the KestreLynx GitHub App<br><span lang="ja">KestreLynx の GitHub App を登録します</span></h1>
+<ol class="steps" aria-hidden="true"><li class="on"></li><li></li><li></li></ol>
+<h1><span lang="en">Register the KestreLynx GitHub App</span><span lang="ja">KestreLynx の GitHub App を登録します</span></h1>
 <div id="ready" hidden>
-<section>
-<p>Opening the app registration page on GitHub. The app won’t be created until you click “Create GitHub App”.</p>
-<p lang="ja">GitHub のアプリ登録画面に移ります。「Create GitHub App」を押すまで、アプリは作られません。</p>
-</section>
-<section>
-<p>App owner: <code id="owner-en"></code> (<code id="type-en"></code>)</p>
+<p class="lead" lang="en">Opening the app registration page on GitHub. The app won’t be created until you click “Create GitHub App”.</p>
+<p class="lead" lang="ja">GitHub のアプリ登録画面に移ります。「Create GitHub App」を押すまで、アプリは作られません。</p>
+<div class="rows">
+<div>
+<p lang="en">App owner: <code id="owner-en"></code> (<code id="type-en"></code>)</p>
 <p lang="ja">登録先の所有者：<code id="owner-ja"></code>（<code id="type-ja"></code>）</p>
-</section>
-<section>
-<p>Requested permissions</p>
-<ul>
+</div>
+<div>
+<p class="label" lang="en">Requested permissions</p>
+<ul class="perms" lang="en">
 <li>Contents: read and write</li>
 <li>Pull requests: read and write</li>
 <li>Actions: read and write</li>
 <li>Metadata: read only</li>
 </ul>
-<p lang="ja">アプリが求める権限</p>
-<ul lang="ja">
+<p class="label" lang="ja">アプリが求める権限</p>
+<ul class="perms" lang="ja">
 <li>Contents：読み書き</li>
 <li>Pull requests：読み書き</li>
 <li>Actions：読み書き</li>
 <li>Metadata：読み取りのみ</li>
 </ul>
-</section>
-<section class="warn">
-<p>Wait until the command in your terminal displays the installation link before installing the app.</p>
+</div>
+<div>
+<div class="warn">
+<p lang="en">Wait until the command in your terminal displays the installation link before installing the app.</p>
 <p lang="ja">端末のコマンドがインストール用のリンクを表示してから、アプリをインストールしてください。</p>
-</section>
+</div>
+</div>
+</div>
 <form id="form" method="post">
 <input type="hidden" name="manifest" id="manifest" value="">
-<p class="note">If GitHub doesn’t open automatically, click the button below.<br><span lang="ja">GitHub が自動で開かない場合は、下のボタンを押してください。</span></p>
-<button type="submit">Continue to GitHub / <span lang="ja">GitHub に進む</span></button>
+<p class="note" lang="en">If GitHub doesn’t open automatically, click the button below.</p>
+<p class="note" lang="ja">GitHub が自動で開かない場合は、下のボタンを押してください。</p>
+<button type="submit"><span lang="en">Continue to GitHub</span><span lang="ja">GitHub に進む</span></button>
 </form>
 </div>
 <div id="bad" hidden>
-<section class="warn">
-<p>This link is invalid. Open the URL exactly as it appears in your terminal.</p>
+<div class="warn">
+<p lang="en">This link is invalid. Open the URL exactly as it appears in your terminal.</p>
 <p lang="ja">このリンクは正しくありません。端末のコマンドが表示した URL をそのまま開いてください。</p>
-</section>
+</div>
 </div>
 <noscript>
-<section class="warn">
-<p>JavaScript is required. Enable it and reopen the URL shown in your terminal.</p>
+<div class="warn">
+<p lang="en">JavaScript is required. Enable it and reopen the URL shown in your terminal.</p>
 <p lang="ja">JavaScript が必要です。JavaScript を有効にして、端末に表示された URL をもう一度開いてください。</p>
-</section>
+</div>
 </noscript>
 </main>
 <script>(function () {

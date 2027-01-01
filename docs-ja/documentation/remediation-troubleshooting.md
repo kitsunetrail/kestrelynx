@@ -23,8 +23,10 @@ Slackの言語パッケージの「更新候補」は、次のいずれの場合
 
 | 状況 | 見る節 |
 | --- | --- |
+| 修正先が自動で決まらない | [修正先が自動で決まらない場合の確認](#check-automatic-target) |
 | 修正計画の通知が届かない・計画に目当ての項目がない | [計画が出ない場合の確認](#check-missing-plan) |
 | 言語パッケージの`category`が`dependency_update_candidate`・更新の失敗理由がある | [更新を実行できない場合の確認](#check-update-failure) |
+| 認証情報が足りない場合の警告が出る・所有者ごとの認証手段を確認したい | [GitHubの認証手段の確認](#check-github-credentials) |
 | イメージの更新候補がある・言語パッケージの`category`が`pr_candidate`なのにPRがない | [PRを作れない場合の確認](#check-missing-pr) |
 | パッケージの削除候補が出ない | [削除の候補が出ない場合の確認](#check-missing-removal) |
 | 「Pull Requestの作成を停止中」と出る・記録のエラーが出る | [記録を照合できない場合の確認](#check-record-failure) |
@@ -65,6 +67,42 @@ kubectl -n kestrelynx exec deployment/kestrelynx -c kestrelynx -- cat /var/lib/k
 kubectl -n kestrelynx logs deployment/kestrelynx -c kestrelynx > kestrelynx.log 2>&1
 ```
 
+## 修正先が自動で決まらない場合の確認 {#check-automatic-target}
+
+KestreLynxのログで、`automatic fix target`で始まる行を確認してください。
+確認コマンドとワークロードごとのキーの意味は[修正先の決まり方](remediation-setup.md#automatic-targets)を参照してください。
+
+`automatic fix targets: the repositories of the GitHub Apps are read`の行には、所有者の数が`owners`、リポジトリの数が`repositories`に出ます。
+`automatic fix targets`の行には、調べたワークロードの数が`workloads`、自動で決まった対応付けの数が`mappings`に出ます。
+
+修正先が決まらない場合は、ログの表示に合わせて次の対処を行ってください。
+
+| 表示 | 意味 | 行うこと |
+| --- | --- | --- |
+| `automatic fix targets: the repositories of the GitHub Apps are being read, the next cycle goes on; nothing is decided until then` | アプリのインストール先のうち、`still_to_read`に示された数のリポジトリがまだ読み取れていない | 次のスキャンを待つ |
+| `automatic fix targets: nothing is decided while a repository of the GitHub Apps cannot be read; take it out of the installation, or map the workloads in remediation.mappings` | `problems`には、リポジトリを読み取れなかった場合はリポジトリ名が、リポジトリの一覧を取得できなかった場合は所有者名が出る | `problems`に表示された名前に応じて表の下の対処を行う |
+| `automatic fix targets: the repositories of the GitHub Apps hold more files to look at than are kept, so nothing is decided; install the apps on fewer repositories, or write the mappings in remediation.mappings` | 修正先を決めるために確認するファイルが多すぎる | インストール先のリポジトリを減らすか、`remediation.mappings`に対応付けを書く |
+| `automatic fix targets: not every file of the repositories could be read in this cycle, the next cycle goes on; nothing is decided until then` | 今回のスキャンでは必要なファイルをすべて読み取れなかった | 次のスキャンを待つ |
+| `automatic fix target: not decided, write a mapping for the workload in remediation.mappings to set one` | `workload`に示されたワークロードの修正先が決まらなかった | `no_build_source`・`no_deploying_file`・`not_used`に表示された理由を読み、[対応付けを書く](remediation-setup.md#map-source) |
+
+`problems`に表示された名前ごとの対処は次のとおりです。
+
+- リポジトリ名が出た場合は、読み取れないリポジトリをインストール先から外すか、`remediation.mappings`に対応付けを書く
+- 所有者名だけが出た場合は、所有者名に続く理由を確認して一覧を取得できない原因を解消するか、`remediation.mappings`に対応付けを書く
+
+`no_build_source`に表示されるビルド元が決まらなかった理由と、理由ごとの対処は次のとおりです。
+表の下3行の`<ファイル>`には、`<ファイルのパス> of <リポジトリ>`が入ります。
+
+| 表示 | 意味 | 行うこと |
+| --- | --- | --- |
+| `the workflow <ファイル> of <リポジトリ> pushes its image name, but not under the tag that runs` | workflowがpushするイメージ名は稼働中のイメージ名と同じだが、固定のタグの中に稼働中のタグがない | workflowがpushする新しい版に入れ替えて自動で決めるか、今の版を使い続けるなら`remediation.mappings`に対応付けを書く |
+| `the job of the build step in <ファイル> checks out something else than the default branch` | ビルドするジョブの`actions/checkout`の`ref`に既定ブランチ以外のブランチやタグを指定している | `remediation.mappings`に対応付けを書く |
+| `a build step in <ファイル> may push its image name: the name it pushes under cannot be read as written` | workflowの書き方から、ビルドしたイメージをどの名前でpushするか読み取れない | `remediation.mappings`に対応付けを書く |
+| `a build step in <ファイル> may push its image name: a step before it may change the name it pushes under` | ビルドの前にイメージ名が変わる可能性があり、どの名前でpushするか分からない | `remediation.mappings`に対応付けを書く |
+
+`fix plan enabled`が一度も出ていない場合は、GitHub Appの登録が完了しているか、ログに`the GitHub App registrations cannot be read, so they switch nothing on`がないか、`remediation.enabled: false`を書いていないかを確認してください。
+登録がなくなって修正計画が無効に戻ると、`fix plan off: remediation.enabled is not set and no registered GitHub App was read`と表示されます。
+
 ## 計画が出ない場合の確認 {#check-missing-plan}
 
 計画は、稼働イメージの所見を基に更新対象を選びます。
@@ -78,12 +116,12 @@ kubectl -n kestrelynx logs deployment/kestrelynx -c kestrelynx > kestrelynx.log 
 | 表示または症状 | 対処 | 参照先 |
 | --- | --- | --- |
 | `container/<名前>`の項目がない | 対応付けの`workload`を、`container/`に`docker ps`の`NAMES`の値を続けた値に直す | [docker runのコンテナ](remediation-reference.md#docker-run-containers) |
-| ログに`use the Compose key instead`を含む警告が出る（警告の原因となる状態が続く間は1回だけ表示） | 対応付けの`workload`を警告の`use`に示された`compose/<project>/<service>`に変える | [Docker Composeで修正計画を有効にする](getting-started-compose.md#compose-fix-plans) |
+| ログに`use the Compose key instead`を含む警告が出る（警告の原因となる状態が続く間は1回だけ表示） | 対応付けの`workload`を警告の`use`に示された`compose/<project>/<service>`に変える | [Docker Composeで修正計画と修正PRを有効にする](getting-started-compose.md#compose-fix-plans) |
 | 同じタグでビルドし直した後、古いコンテナの項目がない | コンテナを新しいイメージで作り直す | [docker runのコンテナ](remediation-reference.md#docker-run-containers) |
 | `plan.json`に計画があるが通知がない | KestreLynxのログの配信失敗と、通知の送信条件を確認する | [スキャン通知の送信条件](notification-conditions.md#notification-conditions)・[修正計画の再送](notification-conditions.md#remediation-redelivery) |
 | `source_not_found`：「取得元のリポジトリまたはブランチが見つからない」 | 対応付けの`repository`・`base_branch`・`dependencies.directory`を実在する値に直す | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
-| `source_access_denied`：「取得元のリポジトリにアクセスできない」 | GitHub tokenを対象リポジトリのContentsを読めるものにする | [GitHubアクセス](configuration-remediation.md#remediation-github) |
-| `source_error`で、詳細に`names no repository owner to choose a token for`がある | 対応付けの`repository`を現在の`owner/name`に直す | [GitHubアクセス](configuration-remediation.md#remediation-github) |
+| `source_access_denied`：「取得元のリポジトリにアクセスできない」 | GitHub tokenを対象リポジトリのContentsを読めるものにする | [GitHubのtoken](configuration-remediation.md#remediation-github) |
+| `source_error`で、詳細に`names no repository owner to choose a token for`がある | 対応付けの`repository`を現在の`owner/name`に直す | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | `dockerfile_file_not_found`：「設定したパスに Dockerfile がない」（対応付けに`dockerfile`を指定している場合） | 対応付けの`dockerfile.path`を実際のDockerfileのパスに直す | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | `dockerfile_file_not_found`で、対応付けの`dockerfile`を省略し、Composeの`build`からDockerfileを決めている場合 | 対応付けの`compose.path`と指定したComposeファイルの`build`を実際のビルドに合わせて直す | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | `compose_file_not_found`：「設定したパスに Compose ファイルがない」 | 対応付けの`compose.path`を実際のComposeファイルのパスに直す | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
@@ -116,7 +154,7 @@ kubectl -n kestrelynx logs deployment/kestrelynx -c kestrelynx > kestrelynx.log 
 
 | 表示または症状 | 対処 | 参照先 |
 | --- | --- | --- |
-| 言語パッケージが「更新候補」のままで、Webhookの`category`が`dependency_update_candidate` | `remediation.pull_requests.enabled`を`true`にする | [基本設定](configuration-remediation.md#remediation-basics) |
+| 言語パッケージが「更新候補」のままで、Webhookの`category`が`dependency_update_candidate` | GitHub Appを登録して`remediation.pull_requests.enabled`を省略するか、tokenを使う場合は`true`にする | [基本設定](configuration-remediation.md#remediation-basics) |
 | `tool_too_new`で、詳細に`it can be used from`がある | 詳細の`it can be used from`に続く時刻まで待つ | [作業用コンテナ](configuration-remediation.md#remediation-worker) |
 | `tool_fetch_failed`で、詳細に`downloading`または`reading the registry's document`があり、`answered`がない | `registry.npmjs.org`・`pypi.org`・`files.pythonhosted.org`へHTTPSで接続できるようにする | [ツールの取得](outbound-communication.md#tool-downloads) |
 | `tool_fetch_failed`で、詳細に`the tool cache could not be written`がある | `remediation.storage_dir`の書き込み権限と空き容量を確保する | [基本設定](configuration-remediation.md#remediation-basics) |
@@ -164,6 +202,77 @@ Kubernetesで言語パッケージ更新が手動対応または保留になっ�
 
 コマンドの`WORK_NAMESPACE`は`remediation.worker.kubernetes.namespace`の値、`POD_NAME`は選んだPod名に置き換えてください。
 
+## GitHubの認証手段の確認 {#check-github-credentials}
+
+所有者ごとにどの認証手段が使われているかをログで確認します。
+認証情報の不足で修正PRや再ビルドの起動が無効になっているかどうかも確認できます。
+
+### 所有者ごとの認証手段のログ {#github-credentials-log}
+
+スキャンのたびに、対応付けた所有者ごとに`github credentials`の行が1行ずつ出ます。
+以下はGitHub Appと所有者ごとのtokenを使う場合の出力例です。
+
+```text
+level=INFO msg="github credentials" owner=example-org auth=app app=kestrelynx-example-org
+level=INFO msg="github credentials" owner=example-user auth="owner token" app=""
+```
+
+`owner`に所有者、`auth`に認証手段が入ります。
+`app`には`auth`が`app`のときだけアプリ名が入り、ほかの場合は空です。
+
+`auth`の値と認証手段は次のとおりです。
+
+| `auth`の値 | 認証手段 |
+| --- | --- |
+| `app` | 登録済みのGitHub Appを使う |
+| `owner token` | `remediation.github.tokens`のその所有者のtokenを使う |
+| `default token` | 既定の`remediation.github.token`を使う |
+| `anonymous` | 認証なしで公開リポジトリの読み取りだけを行う |
+| `error` | その所有者のGitHub Appの登録を読み取れなかった |
+
+### 認証手段が変わったときの警告 {#github-credentials-changed}
+
+前のスキャンから所有者の認証手段かアプリ名が変わると、`github credentials changed`の警告が出ます。
+以下は所有者ごとのtokenからGitHub Appに変わった場合の例です。
+
+```text
+level=WARN msg="github credentials changed" owner=example-user from="owner token" from_app="" to=app to_app=kestrelynx-example-user
+```
+
+`from`と`from_app`には、`owner`に表示された所有者の前のスキャンでの認証手段とアプリ名が入ります。
+`to`と`to_app`には、今回のスキャンでの認証手段とアプリ名が入ります。
+
+### 認証情報が足りないときの警告 {#github-credentials-missing}
+
+修正PRや再ビルドの起動に必要な認証情報が足りない所有者がいると、警告が出ます。
+同じ状態が続く間、同じ警告は1回だけ出ます。
+
+警告の始まりごとに、その周期に無効になる機能と警告が出る場合を次の表で確認してください。
+
+| 警告の始まり | 無効になる機能 | 出る場合 |
+| --- | --- | --- |
+| `pull requests are left off for this cycle` | 修正PR | `remediation.pull_requests.enabled`を省略していて、GitHub Appを登録していない所有者がいる |
+| `pull requests are turned off for this cycle` | 修正PR | GitHub Appの登録もtokenもない所有者がいる |
+| `the rebuild workflows are turned off for this cycle` | 再ビルドの起動 | `rebuild_workflow`を指定したリポジトリの所有者の中に、GitHub Appの登録もtokenもない所有者がいる |
+
+パッケージの削除PRも有効な場合、修正PRの2つの警告の始まりは`pull requests and package removal are …`になります。
+
+以下は`remediation.pull_requests.enabled`を省略していて、GitHub Appを登録していない所有者がいる場合の警告の例です。
+
+```text
+level=WARN msg="pull requests are left off for this cycle: remediation.pull_requests.enabled is not set, and some mapped owners have no GitHub App registered" owners=example-user settings="remediation.mappings[0].repository (example-user/shop)" action="run kestrelynx github register example-user, or set remediation.pull_requests.enabled to true to open pull requests with the tokens of the configuration"
+```
+
+3種類の警告に共通する項目とその内容は次のとおりです。
+
+| 項目 | 内容 |
+| --- | --- |
+| `owners` | 認証情報が足りない所有者（複数の場合はカンマ区切り） |
+| `settings` | その所有者のリポジトリを書いている設定の場所（`remediation.mappings[0].repository (example-user/shop)`の形） |
+| `action` | 行うこと（GitHub Appを登録するコマンドが入る） |
+
+警告ごとの対処は、[PRを作れない場合の確認](#check-missing-pr)と[workflowが起動しない場合の確認](#check-missing-rebuild)の表を参照してください。
+
 ## PRを作れない場合の確認 {#check-missing-pr}
 
 PR処理は、採用できる更新とソースの編集条件を確認し、既存PRとの重複を判定します。
@@ -174,7 +283,7 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 
 | 表示または症状 | 対処 | 参照先 |
 | --- | --- | --- |
-| 修正計画のイメージの「更新候補」にPRも理由もなく、`remediation.pull_requests.enabled`が`false` | `remediation.pull_requests.enabled`を`true`にする | [基本設定](configuration-remediation.md#remediation-basics) |
+| 修正計画のイメージの「更新候補」にPRも理由もなく、修正PRが無効になっている | GitHub Appを登録して`remediation.pull_requests.enabled`を省略するか、tokenを使う場合は`true`にする | [基本設定](configuration-remediation.md#remediation-basics) |
 | 修正計画のイメージの「更新候補」にPRも理由もなく、Composeのサービスの対応付けに`compose`がない | 対応付けに`compose`を設定する | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | 修正計画のイメージの「更新候補」にPRも理由もなく、Kubernetesのワークロードの対応付けに`manifest`・`kustomize`・`helm_values`のいずれもない | 対応付けに`manifest`・`kustomize`・`helm_values`のいずれかを設定する | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | 修正計画のイメージの「更新候補」にPRも理由もなく、対象が`docker run`で起動したコンテナ（`container/<名前>`） | KestreLynxは`docker run`で起動したコンテナにはイメージタグを変更するPRを作らない | [docker runのコンテナ](remediation-reference.md#docker-run-containers) |
@@ -184,12 +293,22 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 | `init_container_unverified`で、詳細に`it ran the same image entity as`がある | init containerのマニフェストのイメージ参照を、詳細に示された稼働コンテナの参照に合わせてPodを作り直す | [KustomizeとHelmのvaluesのPR](remediation-kubernetes-logic.md#kustomize-and-helm-prs) |
 | `kustomize_image_missing`：「kustomization に対応付けた名前の images の項目がない」 | 対応付けの`kustomize.path`と`kustomize.image`を更新する`images`の項目に合わせる | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | `helm_key_missing`：「values ファイルに対応付けたキーの値がない」 | 対応付けの`helm_values.path`と`helm_values.key`をイメージを指定しているキーに合わせる | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
-| `github_refused`：「GitHub が書き込みを拒否した」 | tokenにContentsとPull requestsのRead and writeを与える | [GitHubアクセス](configuration-remediation.md#remediation-github) |
-| `github_refused`で、詳細がブランチ保護またはrulesetによる拒否を示す | リポジトリの規則を直す | [GitHubアクセス](configuration-remediation.md#remediation-github) |
+| ログに`pull requests are left off for this cycle: remediation.pull_requests.enabled is not set, and some mapped owners have no GitHub App registered`がある（削除PRも有効なら文頭は`pull requests and package removal are left off for this cycle`） | `owners`に表示されたすべての所有者に`action`のコマンドでGitHub Appを登録する（再起動は不要） | [GitHub Appを登録する](remediation-setup.md#register-github-app) |
+| ログに`pull requests are turned off for this cycle: some mapped owners have no GitHub App registered and no token is set for them`がある（削除PRも有効なら文頭は`pull requests and package removal are turned off for this cycle`） | `owners`に表示されたすべての所有者に`action`のコマンドでGitHub Appを登録する（再起動は不要） | [GitHub Appを登録する](remediation-setup.md#register-github-app) |
+| ログに`the GitHub App registration of an owner cannot be read`がある | 該当する所有者の登録を`unregister`で取り消し、`register`で登録し直す | [登録を取り消す](remediation-setup.md#unregister-github-app) |
+| ログに`github app lacks a permission`がある | 所有者のSettings → Developer settings → GitHub Apps → 対象のアプリ → Permissions & eventsで、`action`に表示された権限と強さを設定する | [登録されるアプリの権限](remediation-setup.md#github-app-permissions) |
+| ログに`github app permission is not yet approved on the installation`がある | `action`に表示されたインストール先で権限の変更を承認する | [登録されるアプリの権限](remediation-setup.md#github-app-permissions) |
+| ログに`github app permissions could not be checked`がある | `reason`で権限を確認できなかった原因を確認する | [登録されるアプリの権限](remediation-setup.md#github-app-permissions) |
+| エラーに`check that the app's installation includes this repository`がある | アプリのインストール先に対象のリポジトリを追加する | [GitHub Appを登録する](remediation-setup.md#register-github-app) |
+| `github_refused`：「GitHub が書き込みを拒否した」 | 認証に使うGitHub AppまたはtokenにContentsとPull requestsのRead and writeを与える | [GitHubのtoken](configuration-remediation.md#remediation-github) |
+| `github_refused`で、詳細がブランチ保護またはrulesetによる拒否を示す | リポジトリの規則を直す | [PR処理の理由](remediation-update-reason-codes.md#pr-reasons) |
 | `pr_limit`：「1回の実行で作れる Pull Request の数の上限に達した」 | `remediation.limits.new_prs_per_cycle`を上げる | [処理の上限](configuration-remediation.md#remediation-limits) |
 | `open_pr_limit`：「開いている KestreLynx の Pull Request の数が上限に達した」 | 開いているKestreLynxのPRをマージするか閉じる、または`remediation.limits.open_prs`を上げる | [処理の上限](configuration-remediation.md#remediation-limits) |
 | Slackに「未マージでクローズ」と表示され、閉じたPRの更新が再提案されない（Webhookの`status`は`pr_suppressed`） | 更新をもう一度提案させるには、閉じたPRをGitHubで再オープンする | [閉じたPRの扱い](remediation-pr-logic.md#closed-prs) |
 | `write_outcome_unknown`：「GitHub への書き込みの結果が分からない」 | 次のサイクルを待つ | [書き込みの停止](remediation-pr-logic.md#write-stops)・[PR操作イベントのフィールド](webhook-remediation-pr-reference.md#remediation-operation-fields) |
+
+GitHub Appの権限が足りない場合は、スキャンのたびに警告をログに出します。
+権限の不足を検出しても、機能を無効にはしません。
 
 `undeclared_affected_workload`で`affects`を直す対応付けの範囲は、次のとおりです。
 
@@ -201,7 +320,7 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 
 次の順に確認してください。
 
-1. `remediation.package_removal.enabled`、`remediation.pull_requests.enabled`、`runtime.enabled`がすべて`true`であることを確認する
+1. `remediation.package_removal.enabled`と`runtime.enabled`が`true`で、`remediation.pull_requests.enabled`を省略してGitHub Appを登録しているか、`remediation.pull_requests.enabled`を`true`にしていることを確認する
 2. 稼働イメージのスキャン結果で、OSがAlpine、Wolfi、またはChainguardと判定されていることを確認する
 3. 修正計画の[パッケージの削除の行](remediation-results.md#removal-lines)を確認し、削除の行がないビルドステージについてはWebhookの[`removal_items`](webhook-remediation-removal-reference.md#removal-items)で該当する項目の`reason`を読む
 4. [DockerのSensorの状態](runtime-usage.md#sensor-status)または[KubernetesでのSensorの導入](runtime-usage-kubernetes.md)を参照し、対象のコンテナを観測するSensorの状態を確認する
@@ -218,18 +337,33 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 
 ## workflowが起動しない場合の確認 {#check-missing-rebuild}
 
-次の順に確認してください。
+まず、修正先の決まり方に合わせて、次の表で設定を確認してください。
 
-1. [Dockerfileの対応付けにworkflowを指定する](remediation-setup-rebuild.md#map-rebuild-workflow)の設定例を参照し、`remediation.enabled`が`true`で、対象の対応付けに`dockerfile`と`rebuild_workflow`があることを確認する
-2. [workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照し、修正計画の通知の`再ビルド: CI の`で始まる行と「CI の起動」に、起動できなかった理由や見送った理由が出ていないかを確認する
-3. 起動の結果がどこにも出ていない場合は、[起動する項目](remediation-rebuild-logic.md#rebuild-eligibility)と[起動しないイメージ](remediation-rebuild-logic.md#rebuild-excluded-images)を参照し、所見が起動の対象かを確認する
-4. 以前の起動の結果が表示されていて新しい実行がない場合は、[同じ内容で繰り返し起動しない決まり](remediation-rebuild-logic.md#rebuild-deduplication)を参照し、同じ内容で既に起動していないかを確認する
+| 修正先の決まり方 | 確認すること | 参照先 |
+| --- | --- | --- |
+| 自動で決まった修正先 | `remediation.rebuild.enabled`が`true`で、変更後にKestreLynxを再起動している | [基本設定](configuration-remediation.md#remediation-basics) |
+| 自動で決まった修正先 | ログの`automatic fix target`の行の`built_from`に`not rebuilt by`がない（ある場合は足りないものをすべて追加する） | [workflowの準備の確認](remediation-setup-rebuild.md#check-rebuild-workflow) |
+| 手書きの対応付け | 同じ項目に`dockerfile`と`rebuild_workflow`がある | [Dockerfileの対応付けにworkflowを指定する](remediation-setup-rebuild.md#map-rebuild-workflow)の設定例 |
 
-設定に関する理由が出たときは、次の表で対処を確認してください。
+次に、修正計画の通知の`再ビルド: CI の`で始まる行と「CI の起動」を見てください。
+[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照し、通知の表示に合わせて次の表を確認してください。
+
+| 通知の表示 | 確認すること | 参照先 |
+| --- | --- | --- |
+| 起動できなかった理由や見送った理由が出ている | 表示された理由 | [workflowの起動と確認の結果](remediation-update-results.md#workflow-results) |
+| 起動の結果がどこにも出ていない | 所見が起動の対象か | [起動する項目](remediation-rebuild-logic.md#rebuild-eligibility)・[起動しないイメージ](remediation-rebuild-logic.md#rebuild-excluded-images) |
+| 以前の起動の結果が表示されていて新しい実行がない | 同じ内容で既に起動していないか | [同じ内容で繰り返し起動しない決まり](remediation-rebuild-logic.md#rebuild-deduplication) |
+
+ログに`the rebuild workflows are turned off for this cycle`で始まる警告がある場合、その周期は自動で決まった修正先の再ビルドも止まります。
+
+ログに警告がある場合や設定に関する理由が出た場合は、次の表で対処を確認してください。
 
 | 理由コード | 意味 | すること |
 | --- | --- | --- |
+| `the rebuild workflows are turned off for this cycle: some mapped owners have no GitHub App registered and no token is set for them` | 手書きの対応付けで`rebuild_workflow`を指定したリポジトリの所有者に、登録済みのGitHub Appもtokenもない所有者がいる | `owners`に表示されたすべての所有者に`action`のコマンドで[GitHub Appを登録](remediation-setup.md#register-github-app)する（再起動は不要） |
 | `rebuild_no_dispatch_trigger` | workflowに`workflow_dispatch`が設定されていない | 対象のworkflowの`on`に`workflow_dispatch`を追加する |
+| `rebuild_no_cache_input` | workflow の `workflow_dispatch` に `no_cache` の入力が宣言されていない | `on.workflow_dispatch.inputs`に`no_cache`を宣言し、`type`を省略するか`boolean`または`string`にする |
+| `rebuild_no_base_pull` | workflow のビルド手順に `pull: true` がない | `docker/build-push-action`のビルド手順の`with`に`pull: true`を追加する |
 | `rebuild_workflow_not_found` | 既定のブランチにworkflowがないか、tokenでリポジトリにアクセスできない | 既定のブランチの`.github/workflows/`にあるファイル名と`rebuild_workflow`の指定、tokenのアクセス先を確認する |
 | `rebuild_forbidden` | tokenのActionsの権限が足りない | 起動先のリポジトリに対するtokenのActionsの権限をRead and writeにする |
 | `rebuild_required_input` | KestreLynxが渡していない必須の入力がある | 省略してよい入力だけを`required: false`に変更し、省略できない入力があれば再ビルド用に別のworkflowを用意する |
@@ -246,9 +380,9 @@ PR処理は、採用できる更新とソースの編集条件を確認し、既
 | `storage_failed`：「Pull Request の記録を保存できなかった」、またはSlackの「修正計画を保存できませんでした。」 | `remediation.storage_dir`を、書き込みできて空き容量のある永続ボリュームに置く | [基本設定](configuration-remediation.md#remediation-basics) |
 | `store_locked`：「Pull Request の記録が別のプロセスにロックされている」 | 同じ保存先を使う別のKestreLynxを停止する | [保存処理の理由](remediation-update-reason-codes.md#storage-reasons) |
 | `records_unverified`：「既存の Pull Request の記録を確認できない」で、詳細に`kestrelynx marker`・`the marker is malformed`・`the marker's keys do not recompute`のいずれかがある | 対象PRの本文を編集した場合は、`<!-- kestrelynx:`で始まるHTMLコメントを編集前の内容に戻す | [記録の復旧](remediation-pr-logic.md#record-recovery) |
-| `records_unverified`で、詳細に`github: authentication required`・`github: access forbidden`のいずれかがある | tokenを、対象リポジトリのContentsとPull requestsにRead and writeでアクセスできる有効なものにする | [GitHubアクセス](configuration-remediation.md#remediation-github) |
-| `records_unverified`で、詳細に`github: not found`がある | 対応付けの`repository`を実在する`owner/name`に直し、実在する場合はtokenに対象リポジトリへのアクセスを与える | [GitHubアクセス](configuration-remediation.md#remediation-github) |
-| `records_unverified`で、詳細に`github: rate limited`がある | GitHubの制限が解除された後のサイクルを待つ | [GitHubアクセス](configuration-remediation.md#remediation-github) |
+| `records_unverified`で、詳細に`github: authentication required`・`github: access forbidden`のいずれかがある | tokenを、対象リポジトリのContentsとPull requestsにRead and writeでアクセスできる有効なものにする | [GitHubのtoken](configuration-remediation.md#remediation-github) |
+| `records_unverified`で、詳細に`github: not found`がある | 対応付けの`repository`を実在する`owner/name`に直し、実在する場合はtokenに対象リポジトリへのアクセスを与える | [GitHubのtoken](configuration-remediation.md#remediation-github) |
+| `records_unverified`で、詳細に`github: rate limited`がある | GitHubの制限が解除された後のサイクルを待つ | [保存処理の理由](remediation-update-reason-codes.md#storage-reasons) |
 | `records_unverified`で、詳細に`GitHub names the repository`がある | 対応付けの`repository`を詳細に示された名前に直す | [ソースの対応付け](configuration-remediation.md#remediation-mappings) |
 | ログに`parse plan`・`parse pull request records`・`operation events are out of sequence`のいずれかが出る | `plan.json`または`prs.json`を手で編集した場合は、編集を取り消す | [書き込みの停止](remediation-pr-logic.md#write-stops) |
 | `unsupported plan version`・`unsupported pull request record version`が出るか、詳細に`the marker has version`がある | KestreLynxを、ファイルやPRを作成した版へ戻す | [書き込みの停止](remediation-pr-logic.md#write-stops) |

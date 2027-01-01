@@ -12,7 +12,7 @@ It uses exploitation intelligence to assign priorities and compares results with
 Slack and email show changes and current findings, while the generic webhook provides structured findings and diffs.
 Notification conditions and explanations of notification displays and fields are documented on separate pages.
 
-KestreLynx can also send remediation plans for Docker, Compose, and Kubernetes and create remediation PRs on GitHub (experimental, disabled by default).
+KestreLynx can also send remediation plans for Docker, Compose, and Kubernetes and create remediation PRs on GitHub (disabled by default).
 Remediation plans propose image and dependency updates, and you review and merge the changes in the PRs.
 
 When findings are expected to disappear with a rebuild alone, KestreLynx can start the GitHub Actions workflow you specify.

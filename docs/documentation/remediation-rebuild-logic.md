@@ -60,7 +60,22 @@ KestreLynx itself does not build, publish, or deploy images.
 
 KestreLynx separately checks whether findings are expected to disappear after a rebuild that pulls the current base again and after a rebuild that upgrades all OS packages in the Dockerfile.
 
-Specify the workflow to start in `rebuild_workflow` in the mapping between the target workload and the Dockerfile.
+For automatic fix targets, if `remediation.rebuild.enabled` is `true`, KestreLynx starts the build workflow it found.
+Whether or not the build uses the build cache, KestreLynx checks that all three of the following conditions are met before sending a rebuild request.
+
+- The workflow's `on` includes `workflow_dispatch`.
+- `on.workflow_dispatch.inputs` declares `no_cache` with `type` omitted or set to `boolean` or `string`.
+- Every `docker/build-push-action` step that builds the target image includes `pull: true` under `with`.
+
+The `automatic fix target` line in the logs shows the results of these checks.
+For help reading it, see [Checking rebuild workflow readiness](remediation-setup-rebuild.md#check-rebuild-workflow).
+
+For manual mappings, KestreLynx starts the workflow specified by `rebuild_workflow` in the same mapping entry as `dockerfile`, regardless of the `remediation.rebuild.enabled` setting.
+It starts the workflow without performing the three checks above.
+
+A workflow specified in a manual mapping must support `workflow_dispatch` and requires the `no_cache` input only when using the build cache.
+For details, see [Workflow for CI rebuilds](configuration-remediation.md#remediation-rebuild-workflow).
+
 Whether remediation pull requests are enabled or any remediation pull requests are open does not affect the decision to start the workflow.
 
 ### Findings expected to disappear with the current base {#rebuild-current-base}

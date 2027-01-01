@@ -67,13 +67,13 @@
 - Dockerfileのベースイメージのタグ
 - npm・pnpm・pip・uv・Go・Maven（`pom.xml`）・Gradle（`gradle.lockfile`）・Rust（`Cargo.lock`）・Ruby（`Gemfile.lock`）・PHP（`composer.lock`）の依存ファイル
 
-## 修正計画と修正PR（実験的）
+## 修正計画と修正PR
 
-修正計画で更新候補を確認し、必要に応じて修正PRと再ビルドの起動を有効にできます。
-修正計画・修正PR・再ビルドの起動は既定ではすべて無効です。
+GitHub Appを登録すると、`config.yml`の編集もKestreLynxの再起動もなしに、次のスキャンから修正計画と修正PRが有効になります。
+`remediation.pull_requests.enabled: false`を設定すると、修正PRを作らず修正計画だけになり、GitHubには書き込みません。
 
-修正計画だけを有効にした場合、GitHubには書き込みません。
-再ビルドの起動を有効にすると、修正PRが無効でも指定したGitHub Actionsのworkflowを起動します。
+再ビルドの起動は既定では無効です。
+`remediation.rebuild.enabled: true`を設定して再ビルドの起動を有効にすると、修正PRが無効でも指定したGitHub Actionsのworkflowを起動します。
 
 候補やPRがあることは、稼働イメージが修正済みであることを意味しません。
 マージ前に変更内容とスキャンで比較した範囲を確認し、CIを実行してください。
@@ -211,11 +211,12 @@ Slack Incoming WebhookとSlack Botはどちらか一方を選んでください�
 
 ## クイックスタート
 
-KestreLynxを動かす環境を選び、[必要なもの](docs-ja/documentation/getting-started.md#requirements)を確認してください。配布イメージにはTrivyを同梱しています。
+KestreLynxを動かす環境を選び、[必要なもの](docs-ja/documentation/getting-started.md#requirements)を確認してください（配布イメージにはTrivyを同梱しています）。
+GitHub Appの登録には、リポジトリの所有者（組織の場合はその組織のオーナー）のアカウントでGitHubにサインインしたブラウザを使ってください。
 
 ### Docker
 
-Dockerが動作するホストで、次の手順に従ってKestreLynxを起動します。
+次の手順でDockerが動作するホストでKestreLynxを起動し、GitHub Appを登録して修正計画と修正PRを有効にします。
 
 1. 作業用のディレクトリを作成して移動する
 
@@ -235,7 +236,18 @@ Dockerが動作するホストで、次の手順に従ってKestreLynxを起動�
 
     通知先を設定しない場合は、空の`config.yml`を作成してください。
 
-3. KestreLynxを起動し、ログで起動とスキャン結果を確認する
+3. 監視対象に非公開イメージがある場合は、次の例のホスト名と認証情報を実際の値に置き換えて、`config.yml`のトップレベルに`registries`を追加する
+
+    ```yaml
+    registries:
+      - host: registry.example.com
+        username: example-puller
+        password: "example-read-token"
+    ```
+
+    Docker Hubと`ghcr.io`での指定は、[非公開イメージの認証を設定する](docs-ja/documentation/getting-started-docker.md#docker-registry-auth)を参照してください。
+
+4. KestreLynxを起動する
 
     ```sh
     docker run -d --name kestrelynx \
@@ -244,15 +256,25 @@ Dockerが動作するホストで、次の手順に従ってKestreLynxを起動�
       -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
       -v kestrelynx-state:/var/lib/kestrelynx \
       ghcr.io/kitsunetrail/kestrelynx:latest
-
-    docker logs -f kestrelynx
     ```
 
-修正計画・修正PR・再ビルド・Sensor・パッケージの削除PRの設定も、[Dockerでのセットアップ](docs-ja/documentation/getting-started-docker.md)で順に案内しています。
+5. 次のコマンドの`<所有者>`を、稼働中のコンテナのソースがあるリポジトリを所有するユーザー名または組織名に置き換えて実行する
+
+    ```sh
+    docker exec -it kestrelynx kestrelynx github register <所有者>
+    ```
+
+6. コマンドが表示したURLをブラウザで開き、GitHubの画面で「Create GitHub App」を押してGitHub Appを作成する
+7. 続けて表示されるページの1行の文字列をコピーし、コマンドに貼り付けてEnterキーで送信する
+8. コマンドが表示したインストール用のリンクを開き、KestreLynxに扱わせるリポジトリ（イメージをビルドするリポジトリと、Composeを使う場合はComposeファイルを置いているリポジトリ）を選んでインストールする
+
+GitHub Appの登録が済むと、`config.yml`の編集もKestreLynxの再起動もなしに、次のスキャンから修正計画と修正PRが有効になります。スキャンは起動時に1回、以後は前回のスキャン終了から24時間後に実行します。
+
+再ビルド・Sensor・パッケージの削除PRの設定は、[Dockerでのセットアップ](docs-ja/documentation/getting-started-docker.md)で順に案内しています。
 
 ### Docker Compose
 
-Docker Composeを使う場合は、次の手順で`docker-compose.yml`と`config.yml`を用意してKestreLynxを起動します。
+次の手順でDocker Composeを使ってKestreLynxを起動し、GitHub Appを登録して修正計画と修正PRを有効にします。
 
 1. 作業用のディレクトリを作成して移動し、[docker-compose.yml](docker-compose.yml)を取得する
 
@@ -273,18 +295,40 @@ Docker Composeを使う場合は、次の手順で`docker-compose.yml`と`config
 
     通知先を設定しない場合は、空の`config.yml`を作成してください。
 
-3. KestreLynxを起動し、ログで起動とスキャン結果を確認する
+3. 監視対象に非公開イメージがある場合は、次の例のホスト名と認証情報を実際の値に置き換えて、`config.yml`のトップレベルに`registries`を追加する
+
+    ```yaml
+    registries:
+      - host: registry.example.com
+        username: example-puller
+        password: "example-read-token"
+    ```
+
+    Docker Hubと`ghcr.io`での指定は、[非公開イメージの認証を設定する](docs-ja/documentation/getting-started-compose.md#compose-registry-auth)を参照してください。
+
+4. KestreLynxを起動する
 
     ```sh
     docker compose up -d
-    docker compose logs -f
     ```
 
-修正計画・修正PR・再ビルド・Sensor・パッケージの削除PRの設定も、[Docker Composeでのセットアップ](docs-ja/documentation/getting-started-compose.md)で順に案内しています。
+5. `docker-compose.yml`のあるディレクトリで、次のコマンドの`<所有者>`を、稼働中のコンテナのソースがあるリポジトリを所有するユーザー名または組織名に置き換えて実行する
+
+    ```sh
+    docker compose exec kestrelynx kestrelynx github register <所有者>
+    ```
+
+6. コマンドが表示したURLをブラウザで開き、GitHubの画面で「Create GitHub App」を押してGitHub Appを作成する
+7. 続けて表示されるページの1行の文字列をコピーし、コマンドに貼り付けてEnterキーで送信する
+8. コマンドが表示したインストール用のリンクを開き、KestreLynxに扱わせるリポジトリ（イメージをビルドするリポジトリと、Composeファイルを置いているリポジトリ）を選んでインストールする
+
+GitHub Appの登録が済むと、`config.yml`の編集もKestreLynxの再起動もなしに、次のスキャンから修正計画と修正PRが有効になります。スキャンは起動時に1回、以後は前回のスキャン終了から24時間後に実行します。
+
+再ビルド・Sensor・パッケージの削除PRの設定は、[Docker Composeでのセットアップ](docs-ja/documentation/getting-started-compose.md)で順に案内しています。
 
 ### Kubernetes
 
-クラスタ内でKestreLynxを起動するには、次の手順で設定をSecretに登録し、マニフェストを適用します。
+次の手順でKubernetesクラスタ内にKestreLynxを起動し、GitHub Appを登録して修正計画と修正PRを有効にします。
 
 1. 作業用のディレクトリを作成して移動する
 
@@ -306,7 +350,18 @@ Docker Composeを使う場合は、次の手順で`docker-compose.yml`と`config
 
     必要に応じて、[クラスタ内での設定手順](docs-ja/documentation/getting-started-kubernetes.md#kubernetes-steps)に従い、`kubernetes.namespaces`にスキャン対象の名前空間を、`environment.name`に環境名を指定してください。
 
-3. KestreLynxを起動し、ログで起動とスキャン結果を確認する
+3. 監視対象に非公開イメージがある場合は、次の例のホスト名と認証情報を実際の値に置き換えて、`config.yml`のトップレベルに`registries`を追加する
+
+    ```yaml
+    registries:
+      - host: registry.example.com
+        username: example-puller
+        password: "example-read-token"
+    ```
+
+    Docker Hubと`ghcr.io`での指定は、[クラスタ内での非公開レジストリの認証](docs-ja/documentation/getting-started-kubernetes.md#kubernetes-private-registry)を参照してください。
+
+4. KestreLynxを起動する
 
     クラスタに既定のStorageClassがない場合や容量を変える場合は、[クラスタ内での起動手順](docs-ja/documentation/getting-started-kubernetes.md#kubernetes-steps)に従って[deploy/kubernetes.yaml](deploy/kubernetes.yaml)のPVCを編集し、次の`kubectl apply`のURLの代わりに編集したファイルを指定する
 
@@ -318,10 +373,21 @@ Docker Composeを使う場合は、次の手順で`docker-compose.yml`と`config
       --save-config
     kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes.yaml
     kubectl rollout status -n kestrelynx deployment/kestrelynx
-    kubectl logs -n kestrelynx deployment/kestrelynx -f
     ```
 
-修正計画・修正PR・再ビルド・Sensor・パッケージの削除PRの設定も、[Kubernetesでのセットアップ](docs-ja/documentation/getting-started-kubernetes.md)で順に案内しています。
+5. 次のコマンドの`<所有者>`を、稼働中のコンテナのソースがあるリポジトリを所有するユーザー名または組織名に置き換えて実行する
+
+    ```sh
+    kubectl exec -it -n kestrelynx deployment/kestrelynx -- kestrelynx github register <所有者>
+    ```
+
+6. コマンドが表示したURLをブラウザで開き、GitHubの画面で「Create GitHub App」を押してGitHub Appを作成する
+7. 続けて表示されるページの1行の文字列をコピーし、コマンドに貼り付けてEnterキーで送信する
+8. コマンドが表示したインストール用のリンクを開き、KestreLynxに扱わせるリポジトリ（イメージをビルドするリポジトリと、マニフェストを置いているリポジトリ）を選んでインストールする
+
+GitHub Appの登録が済むと、`config.yml`の編集もKestreLynxの再起動もなしに、次のスキャンから修正計画と修正PRが有効になります。スキャンは起動時に1回、以後は前回のスキャン終了から24時間後に実行します。
+
+再ビルド・Sensor・パッケージの削除PRの設定は、[Kubernetesでのセットアップ](docs-ja/documentation/getting-started-kubernetes.md)で順に案内しています。
 [クラスタの外から接続する方法](docs-ja/documentation/getting-started-kubernetes.md#kubernetes-outside)もあります。
 
 全設定の例は[config.example.yml](config.example.yml)、各項目の既定値と制約は[設定リファレンス](docs-ja/documentation/configuration.md)を参照してください。

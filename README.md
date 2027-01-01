@@ -69,13 +69,13 @@ Pull requests to update image tags and dependency files can change the following
 - Base image tags in Dockerfiles
 - Dependency files for npm, pnpm, pip, uv, Go, Maven (`pom.xml`), Gradle (`gradle.lockfile`), Rust (`Cargo.lock`), Ruby (`Gemfile.lock`), and PHP (`composer.lock`)
 
-## Remediation plans and pull requests (experimental)
+## Remediation plans and pull requests
 
-You can review update candidates in remediation plans and enable remediation pull requests and CI rebuilds as needed.
-Remediation plans, remediation pull requests, and CI rebuilds are disabled by default.
+Registering a GitHub App enables remediation plans and pull requests starting with the next scan, with no need to edit `config.yml` or restart KestreLynx.
+If you set `remediation.pull_requests.enabled: false`, KestreLynx generates only remediation plans and does not create pull requests or write to GitHub.
 
-If you enable only remediation plans, KestreLynx does not write to GitHub.
-If you enable CI rebuilds, KestreLynx starts the specified GitHub Actions workflow even if remediation pull requests are disabled.
+CI rebuilds are disabled by default.
+If you enable CI rebuilds by setting `remediation.rebuild.enabled: true`, KestreLynx starts the specified GitHub Actions workflow even if remediation pull requests are disabled.
 
 A candidate or pull request does not mean the running image has been fixed.
 Review the changes and the scope of the scan comparison, and run CI before merging.
@@ -215,11 +215,12 @@ You can combine the selected Slack target with the generic webhook, email, or bo
 
 ## Quick start
 
-Choose where to run KestreLynx and check the [requirements](docs/documentation/getting-started.md#requirements). The distributed image includes Trivy.
+Choose where to run KestreLynx and check the [requirements](docs/documentation/getting-started.md#requirements) (the published image includes Trivy).
+To register a GitHub App, use a browser signed in to GitHub with the repository owner's account (or an organization owner's account if the repository belongs to an organization).
 
 ### Docker
 
-Follow these steps to start KestreLynx on a working Docker host.
+Follow these steps to start KestreLynx on a host running Docker and register a GitHub App to enable remediation plans and pull requests.
 
 1. Create a working directory and change to it.
 
@@ -239,7 +240,18 @@ Follow these steps to start KestreLynx on a working Docker host.
 
     If you are not configuring a notification destination, create an empty `config.yml` file.
 
-3. Start KestreLynx and check the logs for startup and scan results.
+3. If you monitor private images, add `registries` at the top level of `config.yml`, replacing the hostname and credentials in the following example with your own.
+
+    ```yaml
+    registries:
+      - host: registry.example.com
+        username: example-puller
+        password: "example-read-token"
+    ```
+
+    For Docker Hub and `ghcr.io` settings, see [Configuring private image authentication](docs/documentation/getting-started-docker.md#docker-registry-auth).
+
+4. Start KestreLynx.
 
     ```sh
     docker run -d --name kestrelynx \
@@ -248,15 +260,25 @@ Follow these steps to start KestreLynx on a working Docker host.
       -v "$PWD/config.yml:/etc/kestrelynx/config.yml:ro" \
       -v kestrelynx-state:/var/lib/kestrelynx \
       ghcr.io/kitsunetrail/kestrelynx:latest
-
-    docker logs -f kestrelynx
     ```
 
-[Setup with Docker](docs/documentation/getting-started-docker.md) also walks you through setting up remediation plans, remediation pull requests, CI rebuilds, the Sensor, and package removal pull requests in that order.
+5. Run the following command, replacing `<owner>` with the name of the GitHub user or organization that owns the source repository for your running containers.
+
+    ```sh
+    docker exec -it kestrelynx kestrelynx github register <owner>
+    ```
+
+6. Open the URL printed by the command in your browser and click “Create GitHub App” on GitHub to create the app.
+7. Copy the single line of text on the next page, paste it at the command's prompt, and press Enter to submit it.
+8. In the command output, open the link to install the app, select the repositories you want KestreLynx to work with (the repository that builds the image and, if you use Compose, the repository containing the Compose file), and install the app.
+
+Registering a GitHub App enables remediation plans and pull requests starting with the next scan, with no need to edit `config.yml` or restart KestreLynx. KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes.
+
+[Setup with Docker](docs/documentation/getting-started-docker.md) walks you through setting up CI rebuilds, the Sensor, and package removal PRs in that order.
 
 ### Docker Compose
 
-Follow these steps to prepare `docker-compose.yml` and `config.yml` and start KestreLynx with Docker Compose.
+Follow these steps to start KestreLynx with Docker Compose and register a GitHub App to enable remediation plans and pull requests.
 
 1. Create a working directory, change to it, and download [docker-compose.yml](docker-compose.yml).
 
@@ -277,18 +299,40 @@ Follow these steps to prepare `docker-compose.yml` and `config.yml` and start Ke
 
     If you are not configuring a notification destination, create an empty `config.yml` file.
 
-3. Start KestreLynx and check the logs for startup and scan results.
+3. If you monitor private images, add `registries` at the top level of `config.yml`, replacing the hostname and credentials in the following example with your own.
+
+    ```yaml
+    registries:
+      - host: registry.example.com
+        username: example-puller
+        password: "example-read-token"
+    ```
+
+    For Docker Hub and `ghcr.io` settings, see [Configuring private image authentication](docs/documentation/getting-started-compose.md#compose-registry-auth).
+
+4. Start KestreLynx.
 
     ```sh
     docker compose up -d
-    docker compose logs -f
     ```
 
-[Setup with Docker Compose](docs/documentation/getting-started-compose.md) also walks you through setting up remediation plans, remediation pull requests, CI rebuilds, the Sensor, and package removal pull requests in that order.
+5. In the directory containing `docker-compose.yml`, run the following command, replacing `<owner>` with the name of the GitHub user or organization that owns the source repository for your running containers.
+
+    ```sh
+    docker compose exec kestrelynx kestrelynx github register <owner>
+    ```
+
+6. Open the URL printed by the command in your browser and click “Create GitHub App” on GitHub to create the app.
+7. Copy the single line of text on the next page, paste it at the command's prompt, and press Enter to submit it.
+8. In the command output, open the link to install the app, select the repositories you want KestreLynx to work with (the repository that builds the image and the repository containing the Compose file), and install the app.
+
+Registering a GitHub App enables remediation plans and pull requests starting with the next scan, with no need to edit `config.yml` or restart KestreLynx. KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes.
+
+[Setup with Docker Compose](docs/documentation/getting-started-compose.md) walks you through setting up CI rebuilds, the Sensor, and package removal PRs in that order.
 
 ### Kubernetes
 
-To start KestreLynx inside the cluster, follow these steps to store the configuration as a Secret and apply the manifest.
+Follow these steps to start KestreLynx inside a Kubernetes cluster and register a GitHub App to enable remediation plans and pull requests.
 
 1. Create a working directory and change to it.
 
@@ -310,7 +354,18 @@ To start KestreLynx inside the cluster, follow these steps to store the configur
 
     If needed, follow the [in-cluster setup instructions](docs/documentation/getting-started-kubernetes.md#kubernetes-steps) to specify the namespaces to scan in `kubernetes.namespaces` and the environment name in `environment.name`.
 
-3. Start KestreLynx and check the logs for startup and scan results.
+3. If you monitor private images, add `registries` at the top level of `config.yml`, replacing the hostname and credentials in the following example with your own.
+
+    ```yaml
+    registries:
+      - host: registry.example.com
+        username: example-puller
+        password: "example-read-token"
+    ```
+
+    For Docker Hub and `ghcr.io` settings, see [Authenticate to private registries inside the cluster](docs/documentation/getting-started-kubernetes.md#kubernetes-private-registry).
+
+4. Start KestreLynx.
 
     If the cluster has no default StorageClass or you want to change the capacity, follow the [in-cluster startup instructions](docs/documentation/getting-started-kubernetes.md#kubernetes-steps) to edit the PVC in [deploy/kubernetes.yaml](deploy/kubernetes.yaml) and use the edited file in place of the URL in the `kubectl apply` command below.
 
@@ -322,10 +377,21 @@ To start KestreLynx inside the cluster, follow these steps to store the configur
       --save-config
     kubectl apply -f https://raw.githubusercontent.com/kitsunetrail/kestrelynx/main/deploy/kubernetes.yaml
     kubectl rollout status -n kestrelynx deployment/kestrelynx
-    kubectl logs -n kestrelynx deployment/kestrelynx -f
     ```
 
-[Setup on Kubernetes](docs/documentation/getting-started-kubernetes.md) also walks you through setting up remediation plans, remediation pull requests, CI rebuilds, the Sensor, and package removal pull requests in that order.
+5. Run the following command, replacing `<owner>` with the name of the GitHub user or organization that owns the source repository for your running containers.
+
+    ```sh
+    kubectl exec -it -n kestrelynx deployment/kestrelynx -- kestrelynx github register <owner>
+    ```
+
+6. Open the URL printed by the command in your browser and click “Create GitHub App” on GitHub to create the app.
+7. Copy the single line of text on the next page, paste it at the command's prompt, and press Enter to submit it.
+8. In the command output, open the link to install the app, select the repositories you want KestreLynx to work with (the repository that builds the image and the repository containing the manifests), and install the app.
+
+Registering a GitHub App enables remediation plans and pull requests starting with the next scan, with no need to edit `config.yml` or restart KestreLynx. KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes.
+
+[Setup on Kubernetes](docs/documentation/getting-started-kubernetes.md) walks you through setting up CI rebuilds, the Sensor, and package removal PRs in that order.
 You can also [connect from outside the cluster](docs/documentation/getting-started-kubernetes.md#kubernetes-outside).
 
 See [config.example.yml](config.example.yml) for examples of all settings and the [configuration reference](docs/documentation/configuration.md) for the default values and constraints for each setting.

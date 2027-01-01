@@ -6,7 +6,8 @@ description: "Kubernetesでイメージタグを更新するマニフェスト�
 # Kubernetesのイメージタグ更新の準備
 
 このページでは、Kubernetesのコンテナのイメージタグを書き換えるファイルと、ベースイメージを書き換えるDockerfileを、`config.yml`の`remediation.mappings`に指定する方法を説明します。
-修正PRを有効にする手順は、Kubernetesでのセットアップの[修正PRを有効にする](getting-started-kubernetes.md#kubernetes-pull-requests)を参照してください。
+GitHub Appを登録すると、次のスキャンから修正計画と修正PRが有効になります。
+登録と修正先の確認は、Kubernetesでのセットアップの[修正計画と修正PRを有効にする](getting-started-kubernetes.md#kubernetes-fix-plans)を参照してください。
 
 1つのコンテナのイメージタグには、`manifest`・`kustomize`・`helm_values`のうち1種類だけを指定してください。
 
@@ -80,7 +81,7 @@ remediation:
 
     通常のinit containerを対応付けに含める場合は、同じPodで同じイメージを使って稼働しているコンテナも、その対応付けの`workload`か`affects`に書いてください。
 
-    KestreLynxは、Podのstatusから両者のイメージ名とイメージの中身が一致することを確認します。
+    KestreLynxは、init containerと稼働中のコンテナについて、[同じ方法で決めたイメージ名](remediation-kubernetes-logic.md#kubernetes-running-image-name)とイメージの中身がそれぞれ一致することを確認します。
     修正計画には、その稼働中のコンテナのスキャン結果が必要です。
 
     条件を確認できない場合の詳しい確認方法は、[PRを作れない場合の確認](remediation-troubleshooting.md#check-missing-pr)を参照してください。
@@ -143,7 +144,7 @@ remediation:
 
     通常のinit containerを対応付けに含める場合は、同じPodで同じイメージを使って稼働しているコンテナも、その対応付けの`workload`か`affects`に書いてください。
 
-    KestreLynxは、Podのstatusから両者のイメージ名とイメージの中身が一致することを確認します。
+    KestreLynxは、init containerと稼働中のコンテナについて、[同じ方法で決めたイメージ名](remediation-kubernetes-logic.md#kubernetes-running-image-name)とイメージの中身がそれぞれ一致することを確認します。
     修正計画には、その稼働中のコンテナのスキャン結果が必要です。
 
     条件を確認できない場合の詳しい確認方法は、[PRを作れない場合の確認](remediation-troubleshooting.md#check-missing-pr)を参照してください。

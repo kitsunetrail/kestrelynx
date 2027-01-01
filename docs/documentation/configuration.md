@@ -66,6 +66,9 @@ Connections use HTTPS only, and certificates must be trusted by KestreLynx.
 | `password` | yes | none | Nonempty password or access token without whitespace or control characters. |
 | `token_hosts` | no | `[]` | Additional token service hosts allowed to receive credentials; each value uses the same format as `host`. For Docker Hub authentication, set `host: docker.io` and `token_hosts: [auth.docker.io]`. |
 
+To pull images from GitHub Container Registry (`ghcr.io`), set `password` to a personal access token (classic) with the `read:packages` scope.
+Fine-grained personal access tokens cannot be used.
+
 See [Credential destinations](outbound-communication.md#credential-destinations) for environment variables used by Trivy, their exemption from `token_hosts` restrictions, and destination and redirect restrictions, and [Private image authentication](remediation-setup.md#configure-registry-auth) for setup instructions.
 
 ## Schedule {#schedule}

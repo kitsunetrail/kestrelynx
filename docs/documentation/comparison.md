@@ -87,7 +87,7 @@ KestreLynx creates update pull requests only when enabled in settings; this is d
 
 - Monitoring covers only Docker or Kubernetes containers running when they are discovered, as described in the [scan scope](scan-logic.md#scan-targets)
 - This monitoring does not replace scans in CI
-- Remediation plans and update pull requests are experimental and disabled by default, with enablement described in the [setup instructions by environment](getting-started.md#environments)
+- Remediation plans and update pull requests are disabled by default, with enablement described in the [setup instructions by environment](getting-started.md#environments)
 - CI rebuilds are disabled by default, and you decide which steps the workflow performs when [enabling CI rebuilds](remediation-setup-rebuild.md), including building, pushing to a registry, and deploying
 - Editing files requires a mapping between a running container and files in a GitHub repository, with supported formats and conditions described in the [reference](remediation-reference.md)
 - Language package sources are limited to public npm, public PyPI, the public Go module proxy with `sum.golang.org`, Maven Central, crates.io, RubyGems, and Packagist

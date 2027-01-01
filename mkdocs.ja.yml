@@ -53,7 +53,7 @@ nav:
                   - 再ビルド: documentation/webhook-remediation-rebuild-reference.md
                   - PR処理: documentation/webhook-remediation-pr-reference.md
           - 外向きの通信: documentation/outbound-communication.md
-      - 修正計画と修正PR（実験的）:
+      - 修正計画と修正PR:
           - 概要: documentation/remediation.md
           - 有効化の補足:
               - 準備: documentation/remediation-setup.md

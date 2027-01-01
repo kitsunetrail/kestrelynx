@@ -77,6 +77,7 @@ KestreLynxのWebhookでは、`remediation.removal_items[]`の1項目に、Docker
 | `commit_sha` | string | 基準ブランチで確認したコミットSHA | 省略 |
 | `path` | string | リポジトリのルートからDockerfileへの相対パス | — |
 | `origin` | string | Dockerfileを特定した[情報の取得元](webhook-remediation-dockerfile-reference.md#dockerfile-source-fields) | 省略 |
+| `automatic` | boolean | そのDockerfileに関わる[対応付けをすべてKestreLynxが自動で決めたかどうか](webhook-remediation-dockerfile-reference.md#dockerfile-source-fields) | `false`なら省略 |
 | `compose_path` | string | Dockerfileの特定に使ったComposeファイルのリポジトリ内のパス | 省略 |
 | `files` | objectの配列 | 読み取った[ソースファイル](webhook-remediation-dockerfile-reference.md#dockerfile-source-file-fields) | 省略 |
 | `stage` | integer | ビルド対象のステージの番号（0始まり） | 特定できなければ省略 |

@@ -49,102 +49,23 @@ Prepare `docker-compose.yml` and `config.yml` in a working directory and start K
 
 5. Check the logs as described in [Verify startup](getting-started.md#verify-start).
 
-## Enabling remediation plans {#compose-fix-plans}
+## Configuring private image authentication {#compose-registry-auth}
 
-To check update candidates for published images only, add the following settings to `config.yml` and proceed to step 3.
+If you monitor private images, configure the credentials that KestreLynx needs to read those images for remediation plans under `registries` at the top level of `config.yml`.
 
-```yaml
-remediation:
-  enabled: true
-```
-
-To update image tags in a Compose file, Dockerfile base images, or language packages, map the target service to files on GitHub.
-
-1. Run the following command to display the `running workload` lines in the startup logs and check the target workload's `workload=` value.
-
-    ```bash
-    docker compose logs kestrelynx 2>&1 | grep "running workload"
-    ```
-
-    Use `compose/<project>/<service>` for a monitored Compose service or `container/<name>` for a monitored container started with `docker run`.
-    When using `container/<name>`, follow the [precautions in the Docker setup guide](getting-started-docker.md#docker-pull-requests) and avoid reusing the container name for another application.
-
-2. Add [source mappings](remediation-setup.md#map-source) to `config.yml` using your actual repository, branch, and file paths.
+1. Replace the hostname and credentials in the following example with their actual values and add `registries` at the top level of `config.yml`.
 
     ```yaml
-    remediation:
-      enabled: true
-      # github:  # private repositories only
-      #   token: example-token  # Contents: Read
-      mappings:
-        - workload: compose/example/web  # value from step 1
-          repository: example/application
-          base_branch: main
-          compose:  # Compose services only (omit this block for container/<name>)
-            path: compose.yml
-          dockerfile:  # base image
-            path: Dockerfile
-          dependencies:  # language packages
-            directory: .
+    registries:  # image registry credentials
+      - host: registry.example.com  # registry hostname
+        username: example-puller  # username
+        password: "example-read-token"  # password or token
     ```
 
-    For a private repository, remove the leading `# ` from the `github` and `token` lines and replace `example-token` with the token you obtained in [Preparing GitHub access](remediation-setup.md#prepare-github-access).
+    For Docker Hub, specify `host: docker.io` and `token_hosts: [auth.docker.io]`.
+    Since `ghcr.io` does not support fine-grained tokens, set `password` to a personal access token (classic) with the `read:packages` scope.
 
-    You can omit `dockerfile` if KestreLynx can identify the Dockerfile from the Compose `build` setting.
-
-3. If you use private images, add [registry credentials](remediation-setup.md#configure-registry-auth) at the top level of `config.yml`.
-
-    ```yaml
-    registries:
-      - host: registry.example.com
-        username: example-puller
-        password: "REPLACE_WITH_REGISTRY_READ_TOKEN"
-    ```
-
-    Replace the hostname and credentials with their actual values.
-
-4. Run the following command in the directory containing `docker-compose.yml` to apply the changes.
-
-    ```bash
-    docker compose restart
-    ```
-
-5. Run `docker compose logs -f kestrelynx` and verify that `fix plan enabled` shows `pull_requests=false` and a `mappings` count matching the number of configured source mappings, and that `fix plan built` appears after the scan.
-
-    Even if all three candidate counts in `fix plan built` (`update_candidate`, `dependency_update_candidates`, and `dockerfile_update_candidates`) are zero, this does not mean that remediation plans are disabled.
-
-    Check the target images and update candidates in the [notification](remediation-results.md#slack-fields) or in [`plan.json`](remediation-pr-logic.md#stored-records) if you have no notification destination configured.
-    If you configured source mappings, also verify the workloads and target files in `config.yml`.
-
-## Enabling remediation pull requests {#compose-pull-requests}
-
-When running on multiple hosts, follow [PR creation prerequisites and cautions](remediation-setup.md#enable-pr-creation) and assign PR creation for the same file to one instance.
-
-After checking the update targets in the remediation plan, enable PR creation for the mapped repository.
-
-1. In `config.yml`, keep the source mappings for remediation plans and enable remediation pull requests as follows.
-
-    ```yaml
-    remediation:
-      enabled: true
-      github:  # Add if missing, otherwise update token permissions
-        token: example-token  # Contents and Pull requests: Read and write
-      mappings:
-        - workload: compose/example/web
-          repository: example/application
-          base_branch: main
-          compose:  # Compose services only (omit this block for container/<name>)
-            path: compose.yml
-          dockerfile:
-            path: Dockerfile
-          dependencies:
-            directory: .
-      pull_requests:  # added
-        enabled: true  # added
-    ```
-
-    Replace `example-token` with the token you obtained in [Preparing GitHub access](remediation-setup.md#prepare-github-access).
-    If you also use CI rebuilds, the token needs Read and write permissions for Contents, Pull requests, and Actions.
+    For a description of each key, see [Image registry authentication](configuration.md#registries).
 
 2. Run the following command in the directory containing `docker-compose.yml` to apply the changes.
 
@@ -152,60 +73,103 @@ After checking the update targets in the remediation plan, enable PR creation fo
     docker compose restart
     ```
 
-3. Run `docker compose logs -f kestrelynx` and verify that `fix plan enabled` includes `pull_requests=true`.
+## Enabling remediation with a GitHub App {#compose-github-app}
 
-    Check the PR status on the [“Pull request” line](remediation-results.md#slack-fields) in the next notification.
+In this section, you register a GitHub App to enable remediation plans and pull requests, then configure CI rebuilds.
+If KestreLynx cannot determine the fix target automatically or you do not use a GitHub App, follow the steps in the next section, [Enabling remediation manually](#compose-manual).
 
-## Enabling CI rebuilds {#compose-rebuilds}
+### Enabling remediation plans and pull requests {#compose-fix-plans}
+
+Registering a GitHub App enables remediation plans and pull requests starting with the next scan, without editing `config.yml` or restarting KestreLynx.
+
+Sign in to GitHub in a browser using the repository owner's account.
+If the owner is an organization, sign in using an organization owner's account.
+
+Follow these four steps to register a GitHub App.
+
+1. In the directory containing `docker-compose.yml`, replace `<owner>` in the following command with the name of the user or organization that owns the repository containing the source for the running container, then run the command.
+
+    ```bash
+    docker compose exec kestrelynx kestrelynx github register <owner>
+    ```
+
+2. Open the URL displayed by the command in your browser and click “Create GitHub App” on GitHub.
+3. Copy the single line of text from the next page, paste it into the command prompt, and press Enter to submit it.
+4. Open the link to install the app displayed by the command, select the repositories you want KestreLynx to work with (the repository that builds the image and the repository containing the Compose file), and install the app.
+
+If you need to register again, signed in with a different account, or have multiple owners (run the command for each owner), see [Registering a GitHub App](remediation-setup.md#register-github-app).
+
+For each running workload not listed in `remediation.mappings`, KestreLynx automatically selects the fix target from the repositories the app is installed on.
+After the next scan, you can check the fix target for each workload in the logs.
+
+```bash
+docker compose logs kestrelynx 2>&1 | grep "automatic fix target"
+```
+
+Check the PR status on the [“Pull request” line](remediation-results.md#slack-fields) in the notification.
+
+Additional configuration is needed only in the following cases.
+
+| Case | What to do |
+| --- | --- |
+| KestreLynx cannot determine the fix target for a workload | [Set fix targets manually](#compose-manual-targets) |
+| You want remediation plans without creating PRs | Set `remediation.pull_requests.enabled: false` and restart KestreLynx. |
+| You run KestreLynx on multiple hosts | Select a given repository for installation on only one host. |
+| You use a token instead of a GitHub App | [Use a token instead of a GitHub App](#compose-token) |
+
+For configuration on multiple hosts, see [PR creation prerequisites and cautions](remediation-setup.md#enable-pr-creation).
+
+If you changed `config.yml`, run the following command in the directory containing `docker-compose.yml` to apply the changes.
+
+```bash
+docker compose restart
+```
+
+### Enabling CI rebuilds {#compose-rebuilds}
 
 Configure KestreLynx to start a GitHub Actions workflow for images whose findings are expected to be resolved by a rebuild alone.
 
-1. Add a manual trigger to the build workflow in the target repository.
+1. Add a manual trigger and a `no_cache` input to the build workflow in the target repository.
 
     ```yaml
     on:  # keep the existing triggers
       workflow_dispatch:  # added
+        inputs:  # added
+          no_cache:  # added
+            type: boolean  # added
+            required: false  # added
+            default: false  # added
     ```
 
-    Check the [required inputs](remediation-setup-rebuild.md#configure-workflow-dispatch) and, if you use the build cache, add the [`no_cache` setting](remediation-setup-rebuild.md#configure-rebuild-no-cache).
+    Check the [required inputs](remediation-setup-rebuild.md#configure-workflow-dispatch).
 
-2. Edit the `docker/build-push-action` build step to pull the base image again under the same tag.
+2. Add the following settings to the `docker/build-push-action` build step to pull the base image again and skip the cache when `no_cache` is `true`.
 
     ```yaml
     with:
       pull: true  # added
+      no-cache: ${{ inputs.no_cache == true }}  # added
     ```
 
-    If you use `docker build`, add `--pull`.
+    KestreLynx cannot automatically find workflows that use `docker build`.
+    [Specify the workflow in a manual mapping](#compose-rebuild-mapping).
 
-3. Commit the edited workflow file to the mapping's `base_branch`.
+3. Commit the edited workflow file to the repository's default branch.
 
-    If `base_branch` differs from the repository's default branch, place the same workflow file on the default branch as well.
-
-4. In `config.yml`, add the rebuild workflow to the source mapping for remediation plans.
+4. Add the following settings to `config.yml` to start rebuilds for automatic fix targets.
 
     ```yaml
     remediation:
-      enabled: true
-      github:  # Add if missing, otherwise update token permissions
-        token: example-token  # Contents: Read, Actions: Read and write
-      mappings:
-        - workload: compose/example/web
-          repository: example/application
-          base_branch: main
-          compose:  # Compose services only (omit this block for container/<name>)
-            path: compose.yml
-          dockerfile:
-            path: Dockerfile  # Dockerfile used by the workflow
-          rebuild_workflow: build.yml  # added (filename directly under .github/workflows/)
-          dependencies:
-            directory: .
+      rebuild:
+        enabled: true  # start automatically discovered build workflows that are ready for rebuilds
     ```
 
-    Even when KestreLynx can identify the Dockerfile from the Compose `build` setting, you must specify `dockerfile` to start a rebuild.
+    If you have already set `remediation.rebuild.enabled: true`, skip steps 4 and 5.
+    Workflows you prepare later also become eligible starting with the next scan.
 
-    Replace `example-token` with the token you obtained in [Preparing GitHub access](remediation-setup.md#prepare-github-access).
-    If you also use remediation pull requests, keep the `pull_requests` setting from [Enabling remediation pull requests](#compose-pull-requests) and the token permissions required for both features.
+    Starting the workflow runs the entire workflow, including deployment if the workflow deploys the image.
+
+    For workloads that use manual mappings, [add `rebuild_workflow` to the Dockerfile mapping](#compose-rebuild-mapping).
 
 5. Run the following command in the directory containing `docker-compose.yml` to apply the changes.
 
@@ -213,13 +177,152 @@ Configure KestreLynx to start a GitHub Actions workflow for images whose finding
     docker compose restart
     ```
 
-6. After a scan with findings eligible for a rebuild, check the Slack notification for a line starting with `Rebuild:` and containing `in CI`.
+6. After the next scan, run the following command and verify that `rebuilt by` appears on the `automatic fix target` line in the logs.
+
+    ```bash
+    docker compose logs kestrelynx 2>&1 | grep "automatic fix target"
+    ```
+
+    If `not rebuilt by` appears, see [Checking rebuild workflow readiness](remediation-setup-rebuild.md#check-rebuild-workflow).
+
+7. After a scan with findings eligible for a rebuild, check the Slack notification for a line starting with `Rebuild:` and containing `in CI`.
 
     For a generic webhook, check the [rebuild fields](webhook-remediation-rebuild-reference.md).
     If you are [running without a notification destination](configuration-notifications.md#no-notify-destination), run `docker compose logs -f kestrelynx` and check both the `rebuild request` and `rebuild problem` lines.
 
     See [Workflow start and follow-up results](remediation-update-results.md#workflow-results) for how to interpret the results.
     If the workflow does not start, see [Checking a workflow that does not start](remediation-troubleshooting.md#check-missing-rebuild).
+
+## Enabling remediation manually {#compose-manual}
+
+This section explains how to specify a GitHub token, fix target mappings, and a rebuild workflow in `config.yml`.
+
+### Using a token instead of a GitHub App {#compose-token}
+
+If you do not register a GitHub App, specify a GitHub token in `config.yml` to enable remediation pull requests.
+
+1. Obtain a fine-grained token limited to the target repositories.
+
+    For the required permissions, see the table in [Using a GitHub token](remediation-setup.md#use-github-token).
+
+2. Replace the token with its actual value and add the following settings to `config.yml` to enable remediation pull requests.
+
+    ```yaml
+    remediation:  # remediation plans and pull requests settings
+      github:  # GitHub credentials
+        token: example-token  # token from step 1
+      pull_requests:  # remediation PR settings
+        enabled: true  # enable remediation PRs
+    ```
+
+    If the target repositories have multiple owners, see [Using a GitHub token](remediation-setup.md#use-github-token) for how to specify the tokens.
+    To enable remediation plans without creating remediation PRs, replace the two lines for `pull_requests.enabled` with `enabled: true` directly under `remediation` (`remediation.enabled`).
+
+    Make the configuration file containing the token readable only by its owner and exclude it from commits to the repository.
+
+3. Follow the steps in [Setting fix targets manually](#compose-manual-targets) to add mappings for all target workloads and apply the changes.
+
+4. Verify that the `fix plan enabled` line in the startup logs includes `pull_requests=true`.
+
+    ```bash
+    docker compose logs kestrelynx 2>&1 | grep "fix plan enabled"
+    ```
+
+    If you enabled only remediation plans without creating remediation PRs in step 2, the same line shows `pull_requests=false`.
+
+### Setting fix targets manually {#compose-manual-targets}
+
+Specify the fix target (repository, branch, and file paths) for each workload in `remediation.mappings`.
+If you registered a GitHub App, write a mapping for each workload whose fix target KestreLynx could not determine automatically, or if you use a token instead of a GitHub App, write a mapping for every target workload.
+
+For a workload with a manual mapping, only the files listed in the mapping are fix targets.
+
+1. Check the `workload=` value for the workload you want to map on the `running workload` line in the startup logs.
+
+    ```bash
+    docker compose logs kestrelynx 2>&1 | grep "running workload"
+    ```
+
+    If you registered a GitHub App, the `automatic fix target: not decided` lines identify workloads for which KestreLynx could not determine the fix target.
+
+    ```bash
+    docker compose logs kestrelynx 2>&1 | grep "automatic fix target: not decided"
+    ```
+
+    For how to interpret the reasons KestreLynx could not determine a fix target, see [Troubleshooting automatic selection of fix targets](remediation-troubleshooting.md#check-automatic-target).
+
+2. Add the mapping to `config.yml` and replace the repository, branch, and file paths with their actual values.
+
+    ```yaml
+    remediation:  # remediation plans and pull requests settings
+      mappings:  # mappings between workloads and files
+        - workload: compose/shop/web  # workload= value from step 1
+          repository: example/shop  # repository containing the target files
+          base_branch: main  # target branch for remediation PRs
+          compose:  # image tag updates in the Compose file
+            path: compose.yml  # path from the repository root
+          dockerfile:  # base image updates
+            path: Dockerfile  # path from the repository root
+          dependencies:  # language package updates
+            directory: .  # dependency file directory
+    ```
+
+    Keep only the settings for the files you want to update.
+    For a list of keys, see [Compose mappings](configuration-remediation.md#remediation-mappings-compose), and for how to choose the dependency file directory, see [Mapping the source](remediation-setup.md#map-source).
+
+3. Run the following command in the directory containing `docker-compose.yml` to apply the changes.
+
+    ```bash
+    docker compose restart
+    ```
+
+4. Verify that the `mappings` value on the `fix plan enabled` line in the startup logs matches the number of configured mappings.
+
+    ```bash
+    docker compose logs kestrelynx 2>&1 | grep "fix plan enabled"
+    ```
+
+### Specifying the rebuild workflow manually {#compose-rebuild-mapping}
+
+If you use a manual mapping or your workflow uses `docker build`, specify the workflow filename in the target workload's mapping to start a rebuild.
+Manual mappings do not require the `remediation.rebuild.enabled` setting.
+
+1. Place the workflow file on the mapping's `base_branch` and add a manual trigger (`workflow_dispatch`).
+
+    The `no_cache` input is required only if you use the build cache.
+    If `base_branch` differs from the repository's default branch, the same workflow file is also required on the default branch.
+
+    For details, see [Allowing builds without the cache](remediation-setup-rebuild.md#configure-rebuild-no-cache).
+
+2. In `config.yml`, add `rebuild_workflow` to the same mapping entry as `dockerfile`.
+
+    ```yaml
+    remediation:  # remediation plans and pull requests settings
+      mappings:  # mappings between workloads and files
+        - workload: compose/shop/web  # workload= value from the logs
+          repository: example/shop  # repository containing the Dockerfile and workflow
+          base_branch: main  # branch on which to start the workflow
+          compose:  # image tag updates in the Compose file
+            path: compose.yml  # path from the repository root
+          dockerfile:  # Dockerfile used for the build
+            path: Dockerfile  # path from the repository root
+          rebuild_workflow: build.yml  # added
+          dependencies:  # language package updates
+            directory: .  # dependency file directory
+    ```
+
+    Even when KestreLynx can identify the Dockerfile from the Compose `build` setting, explicitly specify `dockerfile` in the same mapping entry as `rebuild_workflow`.
+    For filename restrictions, see [Workflow for CI rebuilds](configuration-remediation.md#remediation-rebuild-workflow).
+
+3. Run the following command in the directory containing `docker-compose.yml` to apply the changes.
+
+    ```bash
+    docker compose restart
+    ```
+
+4. After a scan with findings eligible for a rebuild, check the Slack notification for a line starting with `Rebuild:` and containing `in CI`.
+
+    See [Workflow start and follow-up results](remediation-update-results.md#workflow-results) for how to interpret the results.
 
 ## Enabling runtime usage {#compose-runtime}
 
@@ -253,7 +356,7 @@ When you restart the main agent, it creates and starts the Sensor container.
 KestreLynx opens a PR that adds instructions to the Dockerfile to remove vulnerable apk packages whose use the Sensor did not observe from the image.
 This applies to images that use apk and have a Trivy OS family of `alpine`, `wolfi`, or `chainguard`.
 
-First, enable the [Sensor](#compose-runtime) and [remediation pull requests](#compose-pull-requests) and map the workload to its Dockerfile in the source mappings.
+First, enable the [Sensor](#compose-runtime) and [register a GitHub App](#compose-fix-plans).
 For details, see [Supported images and requirements](remediation-removal.md#removal-requirements).
 
 1. Add the two lines marked `# added` in the following example to the existing settings in `config.yml`.
@@ -261,23 +364,7 @@ For details, see [Supported images and requirements](remediation-removal.md#remo
     ```yaml
     runtime:
       enabled: true
-    remediation:
-      enabled: true
-      github:
-        token: example-token  # Contents and Pull requests: Read and write (also Actions: Read and write if you use CI rebuilds)
-      mappings:
-        - workload: compose/example/web
-          repository: example/application
-          base_branch: main
-          compose:  # Compose services only (omit this block for container/<name>)
-            path: compose.yml
-          dockerfile:
-            path: Dockerfile
-          rebuild_workflow: build.yml  # only if you use CI rebuilds
-          dependencies:
-            directory: .
-      pull_requests:
-        enabled: true
+    remediation:  # add this line if missing
       package_removal:  # added
         enabled: true  # added
     ```

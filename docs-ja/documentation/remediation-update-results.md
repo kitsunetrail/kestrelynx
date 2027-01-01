@@ -36,8 +36,8 @@ Pull Request: #12 (今回作成)
 | 表示 | PR | `→`の右の版 | すること |
 | --- | --- | --- | --- |
 | `更新` | 作成済み | 採用版（更新後の依存ファイルで確認した版） | PRを確認してマージする（[PR本文の内容](remediation-pr-results.md#pr-body-and-checks)） |
-| `更新候補`（`remediation.pull_requests.enabled`が`false`） | 作成しない | 更新目標（更新先を選ぶときの下限の版）で、更新はまだ実行していない | PRを作成させるには`remediation.pull_requests.enabled`を`true`に変える |
-| `更新候補`（`remediation.pull_requests.enabled`が`true`） | 作成を確認できていない | 採用版（更新後の依存ファイルで確認した版） | すぐ下の行、または通知の警告に示された理由に[対処する](remediation-troubleshooting.md#check-missing-pr) |
+| `更新候補`（修正PRが無効） | 作成しない | 更新目標（更新先を選ぶときの下限の版）で、更新はまだ実行していない | GitHub Appを登録して`remediation.pull_requests.enabled`を省略するか、tokenを使う場合は`true`にする |
+| `更新候補`（修正PRが有効） | 作成を確認できていない | 採用版（更新後の依存ファイルで確認した版） | すぐ下の行、または通知の警告に示された理由に[対処する](remediation-troubleshooting.md#check-missing-pr) |
 
 理由が「GitHub への書き込みの結果が分からない」の場合は、GitHub側でPRが作成されていることがあり、次のサイクルでGitHubを読み直して確認した結果が表示されます。
 

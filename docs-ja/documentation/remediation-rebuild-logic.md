@@ -60,7 +60,22 @@ KestreLynx自身はイメージをビルド・配布・デプロイしません�
 
 KestreLynxは、現在のベースを取り直す場合と、DockerfileでOSパッケージをすべて更新する場合について、再ビルドで所見が消える見込みを別々に調べます。
 
-起動するworkflowは、対象のワークロードとDockerfileの対応付けにある`rebuild_workflow`で指定します。
+自動で決まった修正先では、`remediation.rebuild.enabled`が`true`のときに、KestreLynxが見つけたビルド用のworkflowを起動します。
+ビルドキャッシュを使うかどうかにかかわらず、起動の要求を送る前に次の3つの条件をすべて満たすことを確認します。
+
+- workflowの`on`に`workflow_dispatch`がある
+- `on.workflow_dispatch.inputs`に`no_cache`が宣言され、`type`が省略されているか、`boolean`または`string`になっている
+- 対象のイメージをビルドするすべての`docker/build-push-action`の手順の`with`に`pull: true`がある
+
+確認結果はログの`automatic fix target`の行で確認できます。
+読み方は[workflowの準備の確認](remediation-setup-rebuild.md#check-rebuild-workflow)を参照してください。
+
+手書きの対応付けでは、`remediation.rebuild.enabled`の設定にかかわらず、`dockerfile`と同じ項目の`rebuild_workflow`で指定したworkflowを起動します。
+起動前に上の3つの条件は確認しません。
+
+手書きの対応付けで指定するworkflowには`workflow_dispatch`が必要で、`no_cache`の入力が必要なのはビルドキャッシュを使う場合だけです。
+指定方法は[再ビルドの設定](configuration-remediation.md#remediation-rebuild-workflow)を参照してください。
+
 修正PRの有効・無効や、開いている修正PRの有無は起動の判断に使いません。
 
 ### 現在のベースで消える見込み {#rebuild-current-base}

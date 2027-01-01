@@ -196,7 +196,19 @@ Record recovery rebuilds PR processing records from PRs on GitHub when `prs.json
 Before writing, KestreLynx examines open and closed PRs in the configured repositories.
 
 It reads identification markers from the bodies of PRs on `kestrelynx/` branches in the same repository.
-It recomputes the marker's identifiers and verifies the repository and branch associations.
+For PRs in private repositories, KestreLynx recomputes the identifiers in the identification marker and verifies the repository and branch associations.
+
+The identification marker for [PRs in public repositories](remediation-pr-results.md#public-repository-pr) records only the following information.
+
+- PR type, repository ID, base branch, and file path
+- Candidate tag and digest (only for image tag updates and base image updates)
+- Identifiers of the base commit and PR head commit, and of the file before and after the change
+- Three values identifying the edit destination, update content, and PR creation attempt, respectively
+
+When recovering records from PRs in public repositories, KestreLynx uses the edit destination and update content identifiers as recorded in the identification marker.
+It verifies the repository and branch associations and checks only the PR creation attempt identifier, which it can recompute from the update content identifier and the commit and file information.
+
+Even in public repositories, KestreLynx uses records recovered solely from identification markers only to prevent duplicate creation.
 
 PRs for Kubernetes manifests, Kustomize, and Helm values are distinguished by the following information.
 

@@ -181,7 +181,7 @@ The fields in `language_items[].source` are listed below.
 | `files` | array of objects | List of [Retrieved files](#language-source-file-fields) | omitted |
 | `absent` | array of strings | Repository paths of files that were looked for when checking inputs but did not exist | omitted |
 | `trees` | array of objects | Path (`path`) and Git tree SHA at planning time (`sha`) for each directory where `*` matched Rust workspace packages, where KestreLynx looked for Ruby dependency files or files they load, or where it looked for PHP dependency code or files loaded by the merge plugin | omitted |
-| `origin` | string | Origin of the source configuration | `""` |
+| `origin` | string | How the source was selected | `""` |
 | `confidence` | string | Basis for mapping the running image to the source | `""` |
 
 The values of `origin` are listed below.
@@ -189,12 +189,18 @@ The values of `origin` are listed below.
 | Value | Meaning |
 | --- | --- |
 | `config` | Source specified in user configuration |
+| `automatic` | Source selected automatically by KestreLynx |
+
+If any workload associated with the same dependency file directory has a mapping in `remediation.mappings`, `origin` is `config`.
 
 The values of `confidence` are listed below.
 
 | Value | Meaning |
 | --- | --- |
 | `asserted` | Mapping explicitly stated by the user |
+| `inferred` | Mapping inferred by KestreLynx from the information it read, neither explicitly stated by a user nor verified |
+
+When `origin` is `automatic`, `confidence` is `inferred`.
 
 Matching package names and versions in the dependency files and running packages does not confirm that the running image was built from those files.
 See [Source verification](remediation-logic.md#source-verification) for the scope of verification.

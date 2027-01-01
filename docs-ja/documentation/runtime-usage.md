@@ -16,7 +16,7 @@ Kubernetesでの導入手順は[稼働時の使用状況を有効にする](gett
 
 使用状況は脆弱性の優先度を変えません。
 
-[修正計画と修正PR（実験的）](remediation.md)にSensorは不要です。
+[修正計画と修正PR](remediation.md)にSensorは不要です。
 `runtime.enabled: false`のまま利用できます。
 
 [パッケージの削除PR](remediation-removal.md#removal-requirements)だけは、削除候補を決めるためにSensorの観測を使います。

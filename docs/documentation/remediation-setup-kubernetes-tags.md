@@ -6,7 +6,9 @@ description: "Specify which Kubernetes manifests, Kustomize files, or Helm value
 # Preparing Kubernetes image-tag updates
 
 This page explains how to use `remediation.mappings` in `config.yml` to specify which files to edit for Kubernetes container image tag updates and which Dockerfiles to edit for base image updates.
-For setup instructions, see [Enabling remediation pull requests](getting-started-kubernetes.md#kubernetes-pull-requests) in the Kubernetes setup guide.
+
+Registering a GitHub App enables remediation plans and pull requests starting with the next scan.
+For instructions on registering the app and checking fix targets, see [Enabling remediation plans and pull requests](getting-started-kubernetes.md#kubernetes-fix-plans) in the Kubernetes setup guide.
 
 Specify only one of `manifest`, `kustomize`, and `helm_values` for a container's image tag.
 
@@ -80,7 +82,7 @@ Replace any existing `manifest` or `helm_values` setting with `kustomize`.
 
     If you include a regular init container in a mapping, also list a container running in the same Pod with the same image in `workload` or `affects` of that mapping.
 
-    KestreLynx uses the Pod status to verify that the image references and image content match for both containers.
+    KestreLynx verifies that the init container and the running container have matching [image names determined using the same method](remediation-kubernetes-logic.md#kubernetes-running-image-name) and matching image content.
     The remediation plan must include the scan result for that running container.
 
     For detailed checks when these conditions cannot be verified, see [Checking for a missing PR](remediation-troubleshooting.md#check-missing-pr).
@@ -143,7 +145,7 @@ Replace any existing `manifest` or `kustomize` setting with `helm_values`.
 
     If you include a regular init container in a mapping, also list a container running in the same Pod with the same image in `workload` or `affects` of that mapping.
 
-    KestreLynx uses the Pod status to verify that the image references and image content match for both containers.
+    KestreLynx verifies that the init container and the running container have matching [image names determined using the same method](remediation-kubernetes-logic.md#kubernetes-running-image-name) and matching image content.
     The remediation plan must include the scan result for that running container.
 
     For detailed checks when these conditions cannot be verified, see [Checking for a missing PR](remediation-troubleshooting.md#check-missing-pr).

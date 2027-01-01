@@ -1,5 +1,5 @@
 ---
-description: "KestreLynxとTrivyが外部のどこに接続するかを確認できます。GitHub tokenとイメージレジストリの認証情報をどの通信先に送るか、作業用コンテナがネットワークをどう使うかも説明します。"
+description: "KestreLynxとTrivyが外部のどこに接続するかを確認できます。GitHub Appの認証情報、GitHub token、イメージレジストリの認証情報の送付先と、作業用コンテナのネットワークの使い方も説明します。"
 ---
 
 # 外向きの通信
@@ -34,6 +34,7 @@ EPSSは、脆弱性について今後30日以内に悪用活動が観測され�
 | [Javaのセキュリティ情報](#java-runtime-download) | [`scan.java_runtime.enabled`](configuration.md#scan)が有効（既定有効） | なし |
 | [Java本体の照合に使うイメージ層の取得](#java-runtime-download) | Java本体の照合と[`scan.java_runtime.read_images`](configuration.md#scan)が有効（既定有効）で、層の取得が必要な場合 | レジストリにはイメージのリポジトリ名とdigest、Docker EngineにはイメージID |
 | [CVEレコードの取得](#cve-record-download) | [`scan.cve_record_severity.enabled`](configuration.md#scan)が有効（既定有効）で、Trivyがスキャンで深刻度`UNKNOWN`のCVEを報告した場合のみ | 深刻度がUNKNOWNのCVE ID |
+| [Kubernetesのイメージ名の照合](#kubernetes-image-lookup) | Podのspecと状態から決めたイメージ名が異なり、レジストリでの確認が必要な場合 | イメージのリポジトリ名・タグ・digest |
 | [Trivyの取得通信](#trivy-downloads) | [スキャンを実行するたび](configuration.md#schedule) | 取得するイメージの名前・タグ・digest |
 | [GitHubへの通信](#github-communication) | 読み取りは[修正計画](configuration-remediation.md#remediation-basics)が有効、書き込みは修正PRまたは[再ビルドの起動](configuration-remediation.md#remediation-rebuild-workflow)が有効（各既定無効） | リポジトリ・ソースの指定、PRの内容、workflowのファイル名・ブランチ・入力・実行の番号 |
 | [イメージ候補の取得](#candidate-registry-communication) | [修正計画](configuration-remediation.md#remediation-basics)が有効（既定無効） | イメージ名・タグ・digest |
@@ -151,6 +152,28 @@ KestreLynxは、対象のCVEレコードを`raw.githubusercontent.com`の`CVEPro
 
 採点と取得失敗時の扱いは[深刻度](scan-logic.md#severity)、更新は[脅威情報の更新](scan-logic.md#intel-cache)を参照してください。
 
+### Kubernetesのイメージ名の照合 {#kubernetes-image-lookup}
+
+Kubernetesのスキャンでは、KestreLynx自身が、Podのspecに書かれたイメージ名とコンテナの状態から決めたイメージ名が同じイメージを指すかをレジストリで確かめます。
+
+この通信が起きるのは、2つの名前が異なるコンテナがある場合だけです。
+修正計画が無効でもこの通信が起きます。
+
+イメージ名の照合に使う通信先と、通信が起きる条件、取得する情報は次のとおりです。
+
+| 通信先 | 通信が起きる条件 | 取得する情報 |
+| --- | --- | --- |
+| イメージ名が示すレジストリ（Docker Hubでは`registry-1.docker.io`） | レジストリでの確認が必要な場合 | イメージマニフェストとイメージの設定（config） |
+| レジストリが指定するtoken service（Docker Hubでは`auth.docker.io`） | レジストリが認証を求めた場合のみ | レジストリの読み取りに使う一時的なtoken |
+| レジストリが返すリダイレクト先 | レジストリがHTTPSのリダイレクトを返した場合のみ | レジストリに要求した情報 |
+
+要求には、イメージのリポジトリ名・タグ・digestが含まれます。
+
+認証には`registries`の認証情報を使います。
+送付先と接続できるアドレスには、[認証情報を送る先](#registry-credential-targets)と[KestreLynxが読むとき](#registry-credential-kestrelynx)の制限を適用します。
+
+問い合わせの条件と上限は[稼働イメージの名前の決め方](remediation-kubernetes-logic.md#kubernetes-running-image-name)を参照してください。
+
 ### Trivyの取得通信 {#trivy-downloads}
 
 Trivyは、通常のスキャンや、修正計画で更新前後を比べるスキャンのために、次のデータを取得します。
@@ -174,10 +197,16 @@ Trivyは、通常のスキャンや、修正計画で更新前後を比べるス
 修正計画は、脆弱性を解消するための更新案です。
 [ソースの対応付け](configuration-remediation.md#remediation-mappings)で、稼働中のコンテナとGitHub上のリポジトリ・ファイルの関係を設定します。
 
-KestreLynxは`api.github.com`へ、リポジトリ名・ブランチ・ファイルパスなどを指定して、次の読み取りや書き込みを行います。
+KestreLynx本体とGitHub Appの登録コマンドは、`api.github.com`へ次の読み取りや書き込みを行います。
 
 | 処理 | 取得または送信する内容 | 通信が起きる条件 |
 | --- | --- | --- |
+| 読み取り | 所有者がユーザーか組織か（`GET /users/{所有者}`、認証なし） | GitHub Appの登録を開始する場合 |
+| 書き込み | アプリを受け取るためのコード（`POST /app-manifests/{code}/conversions`、認証なし） | GitHub Appの登録時にアプリのIDと秘密鍵を受け取る場合 |
+| 読み取り | アプリのインストール先の一覧（`GET /app/installations`） | 登録時やアプリでの認証時に所有者へのインストールを確認する場合 |
+| 書き込み | installation access tokenの発行の要求（`POST /app/installations/{id}/access_tokens`） | インストールしたアプリでリポジトリにアクセスする場合 |
+| 読み取り | アプリの名前と権限（`GET /app`） | アプリに設定された権限を確認する場合 |
+| 読み取り | tokenの利用者のアカウント名（`GET /user`） | tokenで認証し、パッケージの削除PRに再確認のコメントを投稿する前に作成者を確認する場合 |
 | 読み取り | 設定したリポジトリ・ブランチ・ソースファイル | 修正計画でソースを確認する場合 |
 | 読み取り | 既存PRと過去の操作結果の照合に使う情報 | PR処理が有効な場合 |
 | 書き込み | コミット・ブランチ・PRの作成と古いPRの置き換え | PR処理が有効で、書き込み条件を満たした場合 |
@@ -185,6 +214,9 @@ KestreLynxは`api.github.com`へ、リポジトリ名・ブランチ・ファイ
 | 読み取り | 計画に使ったコミットの`.github/workflows/`にある指定のworkflowファイル | OSパッケージの全件更新のために`no_cache`の宣言を確かめる場合 |
 | 書き込み | リポジトリ名・workflowのファイル名・`base_branch`・実行の情報を返す指定・必要な場合は`no_cache`の値 | 再ビルドの起動を要求する場合 |
 | 読み取り | 実行の番号を指定して取得する実行の状態・結果 | 起動時に実行の番号を取得でき、次の周期以降に実行の結果を確認する場合 |
+
+[GitHub Appの登録](remediation-setup.md#register-github-app)のとき、利用者のブラウザは`kestrelynx.dev`（開始・受け取り・完了のページ）と`github.com`を開きます。
+登録のためにKestreLynxのホストから`kestrelynx.dev`や`github.com`へ接続することはありません。
 
 [再ビルドの起動](configuration-remediation.md#remediation-rebuild-workflow)を有効にすると、修正PRが無効でもGitHubへの書き込みが発生します。
 起動の要求には、`no_cache`を指定する場合だけ、workflowの入力として文字列の`"true"`を送ります。
@@ -396,31 +428,34 @@ KestreLynxが`repo.maven.apache.org`へ取り次ぎ、要求の`User-Agent`に`k
 
 認証情報を送る先と、通信するプログラムごとの制限を説明します。
 
-### GitHub token {#github-token-destinations}
+### GitHubの認証情報 {#github-token-destinations}
 
-KestreLynxは、[GitHubアクセスの設定](configuration-remediation.md#remediation-github)から次の規則でtokenを選びます。
+GitHub Appの認証情報と`config.yml`のGitHub tokenを送る先を説明します。
+
+認証情報ごとの送付先は次のとおりです。
+
+| 認証情報 | 送付先 |
+| --- | --- |
+| GitHub Appの秘密鍵 | KestreLynxのホストの外へ送らない |
+| 秘密鍵で署名した短命のJWT | HTTPSの`api.github.com`だけ |
+| 発行されたinstallation access token | HTTPSの`api.github.com`だけ |
+| `config.yml`のGitHub token（`remediation.github.tokens`と`remediation.github.token`） | HTTPSの`api.github.com`だけ |
+
+どの認証情報も、再ビルドで起動するworkflowの入力には含めません。
+
+所有者ごとにどの認証情報を使うかは、[認証情報の確認](remediation-logic.md#credential-check)を参照してください。
+tokenに必要な権限は、[GitHubのtoken](configuration-remediation.md#remediation-github)を参照してください。
+
 所有者は、リポジトリ名`owner/name`の`owner`を指します。
+GitHubへの要求ごとのリダイレクトの扱いは次のとおりです。
 
-- 対象リポジトリの所有者に該当する`remediation.github.tokens`のtokenを使う
-- 所有者の項目がなければ、既定の`remediation.github.token`を使う
-- tokenがなく、公開リポジトリのソースを読むだけの場合は、tokenを付けない
-
-修正PRまたは再ビルドの起動に必要なtokenがない場合は、KestreLynxの起動時に設定エラーになります。
-
-再ビルドの起動には、対象リポジトリのContentsのReadとActionsのRead and writeが必要です。
-ActionsのRead and writeを持つtokenでは、実行の取り消しややり直しもできます。
-
-KestreLynxが再ビルドのために行う書き込みは指定したworkflowの起動だけです。
-GitHub tokenはworkflowの入力には含めません。
-
-tokenの送付先とリダイレクトには、次の規則を適用します。
-`api.github.com`内の転送は、読み取りと書き込みで扱いが異なります。
-
-- tokenはHTTPSの`api.github.com`だけへ送り、別ホストへのリダイレクトは拒否する
-- 読み取りの要求で別の所有者へ転送する場合は、転送先の所有者に応じてtokenを選び直す
-- 読み取りの要求では、所有者ごとのtokenがあり、転送する要求にtokenが付いている場合に、所有者を含まないURLへの転送を拒否する
-- 読み取りの要求では、既定のtokenだけを設定した場合は、所有者を含まないURLへの転送にも従う
-- 書き込みの要求では、tokenの設定にかかわらずリダイレクトに従わない
+| 要求 | 転送先 | 認証情報の設定 | リダイレクトの扱い |
+| --- | --- | --- | --- |
+| すべての要求 | 別ホスト、またはHTTPSでないURL | — | 拒否する |
+| GitHub Appとして認証する要求（JWTを付ける要求）と、書き込みの要求 | `api.github.com`の中 | — | 従わない |
+| 読み取りの要求 | `api.github.com`の中の、所有者を含むURL | — | 従い、転送先の所有者に応じて認証情報を選び直す |
+| 読み取りの要求 | `api.github.com`の中の、所有者を含まないURL | GitHub Appを登録しているか、所有者ごとのtoken（`remediation.github.tokens`）があり、転送する要求に認証情報が付いている場合 | 拒否する |
+| 読み取りの要求 | `api.github.com`の中の、所有者を含まないURL | GitHub Appを登録しておらず、既定のtoken（`remediation.github.token`）だけを設定した場合 | 従う |
 
 ### イメージレジストリの認証情報 {#registry-credential-destinations}
 
@@ -431,7 +466,7 @@ KestreLynx自身とTrivyが使う場面と、送付先の制限を説明しま�
 
 | 使うプログラム | 使う場面 | 送付先の制限のしかた |
 | --- | --- | --- |
-| KestreLynx | 修正計画で更新候補のタグやイメージの情報を読むとき | 自分で要求を送り、送付先を制限する |
+| KestreLynx | Kubernetesのイメージ名を照合するとき、または修正計画で更新候補のタグやイメージの情報を読むとき | 自分で要求を送り、送付先を制限する |
 | Trivy | イメージを取得してスキャンするとき | KestreLynxが送付先を事前確認してから認証情報を渡す |
 
 #### 認証情報を送る先 {#registry-credential-targets}

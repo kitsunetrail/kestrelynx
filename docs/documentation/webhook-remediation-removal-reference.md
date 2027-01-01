@@ -77,6 +77,7 @@ Within `source`, the repository, branch, and path identify the Dockerfile, and `
 | `commit_sha` | string | Commit SHA confirmed on the base branch | omitted |
 | `path` | string | Dockerfile path relative to the repository root | — |
 | `origin` | string | [Source of the information](webhook-remediation-dockerfile-reference.md#dockerfile-source-fields) used to locate the Dockerfile | omitted |
+| `automatic` | boolean | [Whether KestreLynx automatically selected all mappings](webhook-remediation-dockerfile-reference.md#dockerfile-source-fields) for this Dockerfile | omitted when `false` |
 | `compose_path` | string | Repository-relative path of the Compose file used to locate the Dockerfile | omitted |
 | `files` | array of objects | [Source files](webhook-remediation-dockerfile-reference.md#dockerfile-source-file-fields) read | omitted |
 | `stage` | integer | Zero-based index of the build target stage | omitted when not identified |

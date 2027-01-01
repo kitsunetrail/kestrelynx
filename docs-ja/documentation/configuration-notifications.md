@@ -38,6 +38,10 @@ KestreLynxは起動時とスキャンのたびに警告を出し、通知の代�
 | --- | --- |
 | `scan results` | スキャンしたイメージ数、検出のあるイメージ数、深刻度別の検出件数、OSのサポートが切れたイメージ数、スキャンエラー数の合計と、`diff`モードでの前回からの新規検出・解消件数 |
 | `image results` | 検出のあるイメージごとに1行で、イメージ名、検出のあるパッケージ数、そのうち修正版があるパッケージ数、深刻度別の検出件数 |
+| `fix plan item` | 稼働中のイメージごとに1行で、`image`・`category`（判定結果）、値があれば`reason`・`candidate`（更新先のイメージ）・`detail` |
+| `fix plan dockerfile item` | Dockerfileの`FROM`ごとに1行で、`repo`・`path`・`category`、値があれば`base`（現在のベースイメージ）・`reason`・`candidate`（更新先のベースイメージ）・`detail` |
+| `fix plan dependency item` | 依存ファイルのディレクトリごとに1行で、`repo`・`directory`・`category`、値があれば`manager`・`reason`・`detail` |
+| `fix plan removal item` | パッケージの削除PRが有効な場合、Dockerfileのビルドステージごとに1行で、`repo`・`path`・`category`、値があれば`stage`・`reason`・`detail` |
 | `pull request unit` | 修正PRが有効な場合、更新単位ごとの状態、リポジトリ、パス、PRがあれば番号とURL、理由があればその内容 |
 | `pull request problem` | 修正PRが有効な場合、PRの作成を妨げている問題を示す警告 |
 | `rebuild request` | リポジトリ・workflow・ブランチ、起動の結果、実行へのリンクや実行の結果、稼働中のイメージでの確認結果、理由があればその内容 |

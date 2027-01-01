@@ -6,7 +6,7 @@ description: "Review apk removal PR targets, prerequisites, and settings in Kest
 
 !!! warning "Experimental feature"
 
-    Remediation plans and fix pull requests are experimental features. Their configuration, notifications, and PR formats may change.
+    Package removal PRs are an experimental feature. Their configuration, notifications, and PR formats may change.
 
 KestreLynx can open a pull request that adds instructions to a Dockerfile to remove vulnerable apk packages whose use the Sensor did not observe during the observation period (`not_observed`).
 Package removal pull requests are disabled by default.
@@ -37,7 +37,7 @@ Before enabling package removal PRs, check the image and environment requirement
 | --- | --- |
 | Image OS | The image must use apk and have a Trivy OS family of `alpine`, `wolfi`, or `chainguard` (Debian, Ubuntu, and RHEL-family images are outside this scope). |
 | Sensor | Install the Sensor following the instructions for [Docker](getting-started-docker.md#docker-runtime), [Docker Compose](getting-started-compose.md#compose-runtime), or [Kubernetes](getting-started-kubernetes.md#kubernetes-runtime) and set `runtime.enabled: true`. |
-| Remediation PRs | Enable `remediation.enabled` and `remediation.pull_requests.enabled` and [map the workload to its Dockerfile](remediation-setup.md#map-source). |
+| Remediation PRs | Enable remediation PRs (register a GitHub App and omit `remediation.pull_requests.enabled`, or set it to `true`) and make sure KestreLynx can determine the workload’s Dockerfile [automatically](remediation-setup.md#automatic-targets) or through a [manual mapping](remediation-setup.md#map-source). |
 | Kubernetes | Complete the same [work Pod setup](remediation-setup-work-pods.md#kubernetes-language-updates) used for language package updates. |
 
 ## Enable package removal {#enable-removal}

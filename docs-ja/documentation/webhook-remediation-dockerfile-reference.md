@@ -154,6 +154,7 @@ Dockerfileの取得や解析に失敗して`FROM`を特定できない場合は�
 | `path` | string | リポジトリのルートからのDockerfileの相対パス | `""` |
 | `targets` | stringの配列 | 対象ワークロードが指定するビルド対象のステージ名の一覧 | 省略 |
 | `origin` | string | Dockerfileの場所を特定する情報の取得元 | 省略 |
+| `automatic` | boolean | そのDockerfileに関わる対応付けをすべてKestreLynxが自動で決めたかどうか | `false`なら省略 |
 | `compose_path` | string | 場所の特定に使ったComposeファイルのリポジトリ内の相対パス | 省略 |
 | `files` | objectの配列 | 読み取った[ソースファイル](#dockerfile-source-file-fields)の一覧 | 省略 |
 | `stage` | integer | 書き換える`FROM`の行が属するステージの0始まりの番号 | 未特定なら省略 |
@@ -165,9 +166,11 @@ Dockerfileの取得や解析に失敗して`FROM`を特定できない場合は�
 
 | 値 | 意味 |
 | --- | --- |
-| `mapping` | 設定の対応付けから特定 |
+| `mapping` | 対応付けから特定 |
 | `compose_build` | Composeの`build`から特定 |
-| `mapping_and_compose_build` | 設定の対応付けとComposeの`build`を参照 |
+| `mapping_and_compose_build` | 対応付けとComposeの`build`を参照 |
+
+`automatic`が`true`になるのは、`origin`が`mapping`か`mapping_and_compose_build`で、そのDockerfileに関わる対応付けの中に`remediation.mappings`に書いた対応付けが1つもないときです。
 
 次のフィールドには補足があります。
 
@@ -482,7 +485,7 @@ PRを作成していない手動対応や保留などの処理結果も含みま
 
 ## 現在のベースとの突き合わせ {#dockerfile-rebuild-check}
 
-`rebuild_check`は、稼働イメージと現在のベースをパッケージの場所・CVEで突き合わせた結果です。
+`rebuild_check`は、稼働イメージと現在のベースのパッケージを照合し、対象のCVEが残っているかを確かめた結果です。
 完成イメージはビルドせず、`dockerfile_items[].final_image_verified`は`false`のままです。
 
 突き合わせに使う所見は次のとおりです。
@@ -492,7 +495,7 @@ PRを作成していない手動対応や保留などの処理結果も含みま
 | 稼働イメージ | 比較する深刻度の範囲内で、修正状態が`fixed`かつ修正版の情報がある所見 |
 | 現在のベース | 修正版のない所見も含め、比較する深刻度の範囲内のすべての所見（CVEが残っているかを確かめるため） |
 
-場所の照合と未判定になる条件は[ベースレイヤーの照合](remediation-base-image-logic.md#base-layer-matching)を参照してください。
+パッケージの照合と未判定になる条件は[突き合わせの方法](remediation-base-image-logic.md#rebuild-check-matching)を参照してください。
 
 付く条件は次のとおりです。
 

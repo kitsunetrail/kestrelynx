@@ -154,6 +154,7 @@ The following fields have additional notes.
 | `path` | string | Dockerfile path relative to the repository root | `""` |
 | `targets` | array of strings | List of build target stage names specified by the target workloads | omitted |
 | `origin` | string | Source of the information used to locate the Dockerfile | omitted |
+| `automatic` | boolean | Whether KestreLynx automatically selected all mappings for this Dockerfile | omitted when `false` |
 | `compose_path` | string | Repository-relative path of the Compose file used to locate the Dockerfile | omitted |
 | `files` | array of objects | List of [Source files](#dockerfile-source-file-fields) read | omitted |
 | `stage` | integer | Zero-based index of the stage containing the `FROM` line to rewrite | omitted when not identified |
@@ -165,9 +166,11 @@ The following fields have additional notes.
 
 | Value | Meaning |
 | --- | --- |
-| `mapping` | Located through a configuration mapping |
+| `mapping` | Located through a mapping |
 | `compose_build` | Located through Compose `build` |
-| `mapping_and_compose_build` | Uses a configuration mapping and Compose `build` |
+| `mapping_and_compose_build` | Uses a mapping and Compose `build` |
+
+`automatic` is `true` only when `origin` is `mapping` or `mapping_and_compose_build` and none of the mappings for this Dockerfile are specified in `remediation.mappings`.
 
 The following fields have additional notes.
 
@@ -482,7 +485,7 @@ See [Base layer matching](remediation-base-image-logic.md#base-layer-matching) a
 
 ## Check against the current base {#dockerfile-rebuild-check}
 
-`rebuild_check` contains the results of matching the running image against the current base by package location and CVE.
+`rebuild_check` contains the results of matching packages in the running image against those in the current base and checking whether the target CVE is still present in the current base.
 The final image is not built, and `dockerfile_items[].final_image_verified` remains `false`.
 
 The findings used in the check are as follows.
@@ -492,7 +495,7 @@ The findings used in the check are as follows.
 | Running image | Findings within the compared severity range whose fix status is `fixed` and that have fixed version information |
 | Current base | All findings within the compared severity range, including those without fixed versions (to check whether a CVE remains) |
 
-See [Base layer matching](remediation-base-image-logic.md#base-layer-matching) for location matching and conditions that leave findings undetermined.
+See [Matching method](remediation-base-image-logic.md#rebuild-check-matching) for package matching and conditions that leave findings undetermined.
 
 The inclusion conditions are as follows.
 

@@ -106,7 +106,7 @@ KestreLynxは、稼働中のコンテナが使うイメージの脆弱性を通�
 
 <div class="kl-section" markdown>
 
-デモでの修正例（実験的）
+デモでの修正例
 { .kl-eyebrow }
 
 ## 1件のPRの提案から解消確認
@@ -141,7 +141,7 @@ KestreLynxは、稼働中のコンテナが使うイメージの脆弱性を通�
 
 候補やPRの作成だけでは、稼働イメージは修正されません。マージ前には比較範囲の確認とCIの実行が必要です。再ビルドとデプロイは利用者が行います。
 
-ソースホストはGitHubのみで、言語パッケージの取得元は公開レジストリのみです。[修正計画と修正PR（実験的）→](documentation/remediation.md)
+ソースホストはGitHubのみで、言語パッケージの取得元は公開レジストリのみです。[修正計画と修正PR→](documentation/remediation.md)
 
 </div>
 
@@ -191,9 +191,9 @@ Trivyでスキャンし、既定では修正版のないものも含めてHIGH�
 セットアップ
 { .kl-eyebrow }
 
-## Docker Composeでの手順
+## Docker Composeでの起動と修正PRの有効化
 
-Docker Composeが使えるDockerホストが必要です。通知先の設定は任意で、Slack Incoming Webhook、Slack Botとチャンネル、メール、汎用Webhookから選べます。
+Docker Composeが使えるDockerホストと、リポジトリの所有者（組織の場合はその組織のオーナー）のアカウントでGitHubにサインインしたブラウザが必要です。通知先の設定は任意です。
 { .kl-section__lede }
 
 1. 作業用のディレクトリを作成して移動し、`docker-compose.yml`を取得する
@@ -214,18 +214,38 @@ Docker Composeが使えるDockerホストが必要です。通知先の設定は
     - 通知を日本語にするには、`notify`の下に`slack_webhook_url`と同じ字下げで`language: ja`を追加する
     - 通知先を設定しない場合は、空の`config.yml`を作成する
 
-3. KestreLynxを起動し、ログで起動とスキャンを確認する
+3. 監視対象に非公開イメージがある場合は、次の例のホスト名と認証情報を実際の値に置き換えて、`config.yml`のトップレベルに`registries`を追加する
+
+    ```yaml
+    registries:
+      - host: registry.example.com
+        username: example-puller
+        password: "example-read-token"
+    ```
+
+    Docker Hubと`ghcr.io`での指定は、[非公開イメージの認証を設定する](documentation/getting-started-compose.md#compose-registry-auth)を参照してください。
+
+4. KestreLynxを起動する
 
     ```sh
     docker compose up -d
-    docker compose logs -f
     ```
 
-`schedule.daily_at`を省略すると、起動時に1回スキャンし、以後は前回のスキャン終了から24時間後に実行します。修正計画と修正PRの作成は既定で無効です。
+5. `docker-compose.yml`のあるディレクトリで、次のコマンドの`<所有者>`を、稼働中のコンテナのソースがあるリポジトリを所有するユーザー名または組織名に置き換えて実行する
+
+    ```sh
+    docker compose exec kestrelynx kestrelynx github register <所有者>
+    ```
+
+6. コマンドが表示したURLをブラウザで開き、GitHubの画面で「Create GitHub App」を押してGitHub Appを作成する
+7. 続けて表示されるページの1行の文字列をコピーし、コマンドに貼り付けてEnterキーで送信する
+8. コマンドが表示したインストール用のリンクを開き、KestreLynxに扱わせるリポジトリ（イメージをビルドするリポジトリと、Composeファイルを置いているリポジトリ）を選んでインストールする
+
+GitHub Appの登録が済むと、`config.yml`の編集もKestreLynxの再起動もなしに、次のスキャンから修正計画と修正PRが有効になります。スキャンは起動時に1回、以後は前回のスキャン終了から24時間後に実行します。
 
 [セットアップ手順 →](documentation/getting-started.md)
 [Kubernetesで実行 →](documentation/getting-started-kubernetes.md)
-[修正計画の有効化 →](documentation/getting-started-compose.md#compose-fix-plans)
+[修正計画と修正PRの準備 →](documentation/remediation-setup.md)
 { .kl-more-links }
 
 </div>
@@ -243,7 +263,7 @@ Docker Composeが使えるDockerホストが必要です。通知先の設定は
 - [セットアップ](documentation/getting-started.md)
 - [設定](documentation/configuration.md)
 - [仕組み](documentation/how-it-works.md)
-- [修正計画と修正PR（実験的）](documentation/remediation.md)
+- [修正計画と修正PR](documentation/remediation.md)
 - [稼働時の使用状況（実験的）](documentation/runtime-usage.md)
 
 </div>

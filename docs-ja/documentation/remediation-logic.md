@@ -79,7 +79,16 @@ PR処理や再ビルドの起動・確認の結果は、通知とそれぞれの
 PRの対象は、Compose・Kubernetesマニフェスト・Kustomize・Helmのvaluesのタグ更新、Dockerfileのベースイメージ更新、言語パッケージ更新です。
 対応する対象と入力の条件は[対応する入力](remediation-reference.md#supported-inputs)を参照してください。
 
-再ビルドの起動は、Dockerfileの対応付けに`rebuild_workflow`を指定したワークロードで有効になります。
+自動で決まった修正先では、`remediation.rebuild.enabled`が`true`のときに、KestreLynxが見つけたビルド用のworkflowを再ビルドに使います。
+ビルドキャッシュを使うかどうかにかかわらず、次の3つの条件をすべて満たすworkflowが対象です。
+
+- `on`に`workflow_dispatch`がある
+- `on.workflow_dispatch.inputs`に`no_cache`が宣言され、`type`が省略されているか、`boolean`または`string`になっている
+- `docker/build-push-action`のビルド手順の`with`に`pull: true`がある
+
+手書きの対応付けでは、`dockerfile`と同じ項目に`rebuild_workflow`を指定すると、`remediation.rebuild.enabled`の設定にかかわらず再ビルドの起動が有効になります。
+
+指定方法は[再ビルドの設定](configuration-remediation.md#remediation-rebuild-workflow)を参照してください。
 修正PRを無効にしていても、指定したworkflowを起動するためにGitHubへ書き込みます。
 
 計画のみの場合には、次の制限があります。
@@ -88,6 +97,37 @@ PRの対象は、Compose・Kubernetesマニフェスト・Kustomize・Helmのval
 - GitHubへ書き込まず、計画と配信の記録はローカルに保存する
 
 有効化の設定は[基本設定](configuration-remediation.md#remediation-basics)、結果の読み方は[更新結果の解釈](remediation-update-results.md#interpreting-updates)を参照してください。
+
+### 認証情報の確認 {#credential-check}
+
+KestreLynxは、リポジトリの所有者ごとに次の順で認証手段を選びます。
+
+1. GitHub Appが登録済みなら、そのアプリだけを使う
+2. `remediation.github.tokens`にその所有者のtokenがあれば、そのtokenを使う
+3. `remediation.github.token`があれば、既定のtokenを使う
+4. どれもなければ、公開リポジトリの読み取りだけを認証なしで行う
+
+`remediation.github.tokens`と`remediation.github.token`の設定は[GitHubのtoken](configuration-remediation.md#remediation-github)を参照してください。
+
+KestreLynxはスキャンのたびに、修正PRと再ビルドの起動に必要な所有者の認証情報を確認します。
+機能ごとに、認証情報が必要な所有者と使える認証手段を次の表に示します。
+
+| 機能 | 認証情報が必要な所有者 | 使える認証手段 |
+| --- | --- | --- |
+| 修正PR（`remediation.pull_requests.enabled`を省略） | 手書きの対応付けにあるすべてのリポジトリの所有者 | GitHub Appのみ |
+| 修正PR（`remediation.pull_requests.enabled: true`） | 手書きの対応付けにあるすべてのリポジトリの所有者 | GitHub Appまたはtoken |
+| 再ビルドの起動 | 手書きの対応付けで`rebuild_workflow`を指定したすべてのリポジトリの所有者 | GitHub Appまたはtoken |
+
+認証情報が足りない間だけ、該当する機能をすべての対応付けで無効にします。
+修正計画は続きますが、修正PRが無効になるとパッケージの削除PRも無効になります。
+
+認証情報の変更が反映される時点は、次のとおりです。
+
+- GitHub Appの登録と取り消しは、再起動なしで次のスキャンから反映される
+- 必要な所有者のGitHub Appをすべて登録すると、再起動なしで次のスキャンからその機能を使える
+- `config.yml`にtokenを追加した場合は、KestreLynxの再起動で反映される
+
+警告とログの確認方法は[GitHubの認証手段の確認](remediation-troubleshooting.md#check-github-credentials)を参照してください。
 
 ### 確かめる範囲 {#checked-scope}
 

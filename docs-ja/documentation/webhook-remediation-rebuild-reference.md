@@ -76,7 +76,7 @@ remediation
 | --- | --- | --- | --- |
 | `key` | string | リポジトリ・workflow・ブランチから起動先を識別するキー | — |
 | `repository` | string | 起動先のGitHubリポジトリの`所有者/リポジトリ名` | — |
-| `workflow` | string | `rebuild_workflow`に指定したworkflowのファイル名 | — |
+| `workflow` | string | 手書きの対応付けの`rebuild_workflow`に指定したファイル名、またはKestreLynxが自動で見つけたビルド用のworkflowのファイル名 | — |
 | `base_branch` | string | workflowを起動するブランチ名 | — |
 | `items` | stringの配列 | 今回の計画で、この結果に対応する`dockerfile_items[].key`の一覧 | 空なら省略 |
 | `status` | string | 起動の結果を表す[状態値](remediation-reason-codes.md#rebuild-trigger-status) | — |
@@ -96,6 +96,9 @@ remediation
 | `skipped` | 起動を見送り、次の周期にあらためて判断する |
 | `deferred` | 起動の要求を送れず、次の周期に持ち越した |
 | `blocked` | 起動の記録を利用できず、起動しなかった |
+
+KestreLynxが見つけたビルド用のworkflowに[再ビルドの準備](remediation-setup-rebuild.md#check-rebuild-workflow)が足りない場合、`status`は`skipped`、`reason`は`rebuild_no_dispatch_trigger`・`rebuild_no_cache_input`・`rebuild_no_base_pull`のいずれかです。
+`remediation.mappings`の`rebuild_workflow`に書いたworkflowには、この確認をしません。
 
 `deferred`の結果は、Slackやメールに該当するworkflowの行が出ない場合もWebhookには含めます。
 通知の送信条件は[通知先ごとの送信条件](notification-conditions.md#remediation-destination-conditions)を参照してください。

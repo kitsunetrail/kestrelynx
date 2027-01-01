@@ -107,6 +107,7 @@ Podの`imagePullSecrets`は再利用しません。
 
     - `token_hosts`など各キーの説明は[イメージレジストリの認証](configuration.md#registries)を参照する
     - Docker Hubの場合は`host: docker.io`と`token_hosts: [auth.docker.io]`を指定する
+    - `ghcr.io`の場合は`password`に`read:packages`スコープのpersonal access token (classic)を指定する（fine-grained tokenは使えない）
 
 2. 作業用のディレクトリで次のコマンドを実行し、Secretを更新してPodを再起動する
 
@@ -212,209 +213,137 @@ Podの`imagePullSecrets`は再利用しません。
 
 7. [起動の確認](getting-started.md#verify-start)に従ってログを確認する
 
-## 修正計画を有効にする {#kubernetes-fix-plans}
+## GitHub App連携で修正を有効にする {#kubernetes-github-app}
 
-配布イメージの更新候補だけを調べる場合は、`config.yml`に次の設定を加え、手順3に進んでください。
+この章では、GitHub Appを登録して修正計画と修正PRを有効にし、続けて再ビルドを設定します。
+修正先が自動で決まらなかった場合や、GitHub Appを使わない場合は、次の章の[手動の設定で修正を有効にする](#kubernetes-manual)の手順を使ってください。
 
-```yaml
-remediation:
-  enabled: true
+### 修正計画と修正PRを有効にする {#kubernetes-fix-plans}
+
+GitHub Appを登録すると、`config.yml`の編集もKestreLynxの再起動もなしに、次のスキャンから修正計画と修正PRが有効になります。
+
+リポジトリの所有者のアカウントでGitHubにサインインしたブラウザを用意してください。
+所有者が組織の場合は、その組織のオーナーのアカウントでサインインしてください。
+
+次の4つの操作でGitHub Appを登録します。
+
+1. 起動方法に合うコマンドの`<所有者>`を、稼働中のコンテナのソースがあるリポジトリを所有するユーザー名または組織名に置き換えて実行する
+
+    クラスタ内で実行している場合は、次のコマンドを実行します。
+
+    ```bash
+    kubectl exec -it -n kestrelynx deployment/kestrelynx -- kestrelynx github register <所有者>
+    ```
+
+    クラスタの外から`docker run`で起動した場合は、Dockerホストで次のコマンドを実行します。
+
+    ```bash
+    docker exec -it kestrelynx kestrelynx github register <所有者>
+    ```
+
+2. コマンドが表示したURLをブラウザで開き、GitHubの画面で「Create GitHub App」を押す
+3. 続けて表示されるページの1行の文字列をコピーし、コマンドに貼り付けてEnterキーで送信する
+4. コマンドが表示したインストール用のリンクを開き、KestreLynxに扱わせるリポジトリ（イメージをビルドするリポジトリと、マニフェストを置いているリポジトリ）を選んでインストールする
+
+登録をやり直す場合、別のアカウントでサインインしていた場合、所有者が複数ある場合（所有者ごとにコマンドを実行）は、[GitHub Appを登録する](remediation-setup.md#register-github-app)を参照してください。
+
+KestreLynxは、`remediation.mappings`に書かれていない稼働中のワークロードの修正先を、アプリをインストールしたリポジトリから自動で決めます。
+次のスキャンの後に、ワークロードごとの修正先をログで確認できます。
+
+クラスタ内で実行している場合は、次のコマンドで確認します。
+
+```bash
+kubectl logs -n kestrelynx deployment/kestrelynx | grep "automatic fix target"
 ```
 
-マニフェストのイメージタグ、Dockerfileのベースイメージ、言語パッケージを更新する場合は、対象のコンテナをGitHub上のファイルに対応付けます。
+クラスタの外から実行している場合は、Dockerホストで次のコマンドを実行します。
 
-1. 起動ログの`running workload`の行で、対象コンテナの`workload=`の値（`<kind>/<namespace>/<name>/<container>`）を確認する
+```bash
+docker logs kestrelynx 2>&1 | grep "automatic fix target"
+```
 
-    たとえば`deployment/example/web/app`は、種類が`deployment`、名前空間が`example`、ワークロード名が`web`、コンテナ名が`app`であることを表します。
+PRの状態は、通知の[「Pull Request」の行](remediation-results.md#slack-fields)で確認してください。
 
-    クラスタ内で実行している場合は、次のコマンドで確認します。
+次の場合だけ、追加の設定をします。
 
-    ```bash
-    kubectl logs -n kestrelynx deployment/kestrelynx | grep "running workload"
-    ```
+| 場合 | 行うこと |
+| --- | --- |
+| 修正先が決まらなかったワークロードがある | [修正先を手動で設定する](#kubernetes-manual-targets) |
+| PRを作らず修正計画だけにする | `remediation.pull_requests.enabled: false`を設定して再起動する |
+| 複数のホストで動かす | 同じリポジトリをインストール先に選ぶのは1つのホストだけにする |
+| GitHub Appの代わりにtokenを使う | [GitHub Appの代わりにtokenを使う](#kubernetes-token) |
+| Kustomizeの`images`やHelmのvaluesでイメージタグを管理している | `remediation.mappings`に対応付けを書いて再起動する |
+| npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPの更新PRを使う | 作業用Podを準備する |
 
-    クラスタの外から実行している場合は、Dockerホストで次のコマンドを実行します。
+複数のホストでの設定は[PR作成の前提と注意](remediation-setup.md#enable-pr-creation)を参照してください。
 
-    ```bash
-    docker logs kestrelynx 2>&1 | grep "running workload"
-    ```
+KustomizeとHelmの設定例は[Kubernetesのイメージタグ更新の準備](remediation-setup-kubernetes-tags.md)を参照してください。
+言語パッケージの更新には[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)が必要です。
 
-2. `config.yml`に[ソースの対応付け](remediation-setup.md#map-source)を加え、リポジトリ、ブランチ、ファイルの場所を実際の値に置き換える
+### `config.yml`を変えた場合の反映 {#kubernetes-apply-config}
 
-    ```yaml
-    remediation:
-      enabled: true
-      # github:  # 非公開リポジトリの場合だけ
-      #   token: example-token  # Contents: Read
-      mappings:
-        - workload: deployment/example/web/app  # 手順1で確認した値
-          repository: example/application
-          base_branch: main
-          manifest:  # マニフェストのイメージタグ
-            path: apps/web.yaml
-          dockerfile:  # ベースイメージ
-            path: docker/Dockerfile
-          dependencies:  # 言語パッケージ
-            directory: .
-    ```
+クラスタ内では、作業用のディレクトリで次のコマンドを実行し、Secretを更新して本体のPodを再起動します。
 
-    非公開リポジトリの場合は、`github`と`token`の行頭の`# `を外し、`example-token`を[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で用意したtokenに置き換えてください。
+```bash
+kubectl create secret generic kestrelynx-config \
+  --namespace kestrelynx \
+  --from-file=config.yml=config.yml \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl rollout restart -n kestrelynx deployment/kestrelynx
+kubectl rollout status -n kestrelynx deployment/kestrelynx
+```
 
-    イメージタグの管理方法に合わせて、`manifest`・[`kustomize`](remediation-setup-kubernetes-tags.md#kustomize-pull-requests)・[`helm_values`](remediation-setup-kubernetes-tags.md#helm-values-pull-requests)のうち1つを使います。
-    更新しない対象のキーは省いてください。
+クラスタの外では、Dockerホストで次のコマンドを実行します。
 
-3. 非公開イメージを使う場合は、`config.yml`のトップレベルに[レジストリの認証情報](remediation-setup.md#configure-registry-auth)を追加する（[クラスタ内での非公開レジストリの認証](#kubernetes-private-registry)で対象ホストをすべて設定済みなら手順4へ）
+```bash
+docker restart kestrelynx
+```
 
-    ```yaml
-    registries:  # 設定済みなら既存の一覧に足りないホストの項目だけを追加
-      - host: registry.example.com
-        username: example-puller
-        password: "REPLACE_WITH_REGISTRY_READ_TOKEN"
-    ```
-
-    ホスト名と認証情報を実際の値に置き換えてください。
-
-4. 起動方法に合わせて次のコマンドで変更を反映する
-
-    クラスタ内では、作業用のディレクトリで次のコマンドを実行します。
-
-    ```bash
-    kubectl create secret generic kestrelynx-config \
-      --namespace kestrelynx \
-      --from-file=config.yml=config.yml \
-      --dry-run=client -o yaml | kubectl apply -f -
-    kubectl rollout restart -n kestrelynx deployment/kestrelynx
-    kubectl rollout status -n kestrelynx deployment/kestrelynx
-    ```
-
-    クラスタの外では、Dockerホストで次のコマンドを実行します。
-
-    ```bash
-    docker restart kestrelynx
-    ```
-
-5. ログの`fix plan enabled`に`pull_requests=false`が出て`mappings`が設定した対応付けの件数と一致することと、スキャン後に`fix plan built`が出ることを確認する
-
-    クラスタ内では`kubectl logs -n kestrelynx deployment/kestrelynx -f`、クラスタの外では`docker logs -f kestrelynx`を実行してください。
-    `fix plan built`の候補数（`update_candidate`・`dependency_update_candidates`・`dockerfile_update_candidates`）がすべて0でも、修正計画が無効という意味ではありません。
-
-    対象のイメージと更新候補は[通知](remediation-results.md#slack-fields)で、通知先を設定していない場合は[`plan.json`](remediation-pr-logic.md#stored-records)で確認してください。
-    対応付けを設定した場合は、`config.yml`でワークロードと更新先のファイルも確認してください。
-
-## 修正PRを有効にする {#kubernetes-pull-requests}
-
-npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPを更新する場合は、先に[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)をしてください。
-クラスタの外から実行する場合は、作業用Podによる言語パッケージ更新は未確認です。
-
-修正計画で更新対象を確認してから、修正PRを有効にします。
-複数のクラスタを対象とする場合は、同じファイルの[PR作成](remediation-setup.md#enable-pr-creation)を1つのインスタンスに任せてください。
-
-1. `config.yml`で修正計画の対応付けを残し、次のように修正PRを有効にする
-
-    ```yaml
-    remediation:
-      enabled: true
-      github:  # 未設定なら追加、設定済みならtokenの権限を変更
-        token: example-token  # Contents と Pull requests: Read and write
-      worker:  # 言語パッケージの更新や削除PRに作業用Podを使う場合だけ
-        kubernetes:
-          namespace: kestrelynx-work  # 作業用Podの準備で指定した値
-      mappings:
-        - workload: deployment/example/web/app
-          repository: example/application
-          base_branch: main
-          manifest:
-            path: apps/web.yaml
-          dockerfile:
-            path: docker/Dockerfile
-          dependencies:
-            directory: .
-      pull_requests:  # 追加
-        enabled: true  # 追加
-    ```
-
-    `example-token`を[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で用意したtokenに置き換えてください。
-    再ビルドも使う場合は、Contents・Pull requests・ActionsのすべてにRead and writeの権限が必要です。
-
-2. 起動方法に合わせて次のコマンドで変更を反映する
-
-    クラスタ内では、作業用のディレクトリで次のコマンドを実行します。
-
-    ```bash
-    kubectl create secret generic kestrelynx-config \
-      --namespace kestrelynx \
-      --from-file=config.yml=config.yml \
-      --dry-run=client -o yaml | kubectl apply -f -
-    kubectl rollout restart -n kestrelynx deployment/kestrelynx
-    kubectl rollout status -n kestrelynx deployment/kestrelynx
-    ```
-
-    クラスタの外では、Dockerホストで次のコマンドを実行します。
-
-    ```bash
-    docker restart kestrelynx
-    ```
-
-3. ログの`fix plan enabled`に`pull_requests=true`が出ることを確認する
-
-    クラスタ内では`kubectl logs -n kestrelynx deployment/kestrelynx -f`、クラスタの外では`docker logs -f kestrelynx`を実行してください。
-
-    ログの`pull request stage finished`では、`created`でPRの作成数、`problems`で書き込みの停止や記録の保存の失敗など、PR処理全体で書き込みを止めた問題の件数を確認できます。
-    個々のPRの作成の失敗は`problems`に含まれません。
-
-    個々のPRの状態は、次の通知の[「Pull Request」の行](remediation-results.md#slack-fields)で確認してください。
-
-## 再ビルドを設定する {#kubernetes-rebuilds}
+### 再ビルドを設定する {#kubernetes-rebuilds}
 
 再ビルドだけで所見が解消する見込みのイメージについて、GitHub Actionsのworkflowを起動できるようにします。
 
-1. 対象リポジトリのビルド用workflowに手動で起動する方法を追加する
+1. 対象リポジトリのビルド用workflowに、手動で起動する方法と`no_cache`の入力を追加する
 
     ```yaml
     on:  # 既存の起動方法は残す
       workflow_dispatch:  # 追加
+        inputs:  # 追加
+          no_cache:  # 追加
+            type: boolean  # 追加
+            required: false  # 追加
+            default: false  # 追加
     ```
 
-    [必須の入力](remediation-setup-rebuild.md#configure-workflow-dispatch)を確認し、ビルドキャッシュを使う場合は[`no_cache`の設定](remediation-setup-rebuild.md#configure-rebuild-no-cache)を追加してください。
+    [必須の入力](remediation-setup-rebuild.md#configure-workflow-dispatch)を確認してください。
 
-2. 同じタグのベースイメージを取り直すように、`docker/build-push-action`のビルド手順を変更する
+2. ベースイメージを取り直し、`no_cache`が`true`のときにキャッシュを使わないように、`docker/build-push-action`のビルド手順に次の設定を追加する
 
     ```yaml
     with:
       pull: true  # 追加
+      no-cache: ${{ inputs.no_cache == true }}  # 追加
     ```
 
-    `docker build`を使う場合は`--pull`を追加してください。
+    `docker build`を使うworkflowは自動では見つかりません。
+    [手書きの対応付けでworkflowを指定](#kubernetes-rebuild-mapping)してください。
 
-3. 編集したworkflowのファイルを対応付けの`base_branch`にコミットする
+3. 編集したworkflowのファイルをリポジトリの既定のブランチにコミットする
 
-    `base_branch`がリポジトリの既定のブランチと異なる場合は、既定のブランチにも同じworkflowのファイルを置いてください。
-
-4. `config.yml`で修正計画の対応付けに再ビルド用のworkflowを追加する
+4. 自動で決まった修正先で再ビルドを起動するために、`config.yml`に次の設定を追加する
 
     ```yaml
     remediation:
-      enabled: true
-      github:  # 未設定なら追加、設定済みならtokenの権限を変更
-        token: example-token  # Contents: Read、Actions: Read and write
-      worker:  # 言語パッケージの更新や削除PRに作業用Podを使う場合だけ
-        kubernetes:
-          namespace: kestrelynx-work  # 作業用Podの準備で指定した値
-      mappings:
-        - workload: deployment/example/web/app
-          repository: example/application
-          base_branch: main
-          manifest:
-            path: apps/web.yaml
-          dockerfile:
-            path: docker/Dockerfile  # workflowが使うDockerfile
-          rebuild_workflow: build.yml  # 追加（.github/workflows/直下のファイル名）
-          dependencies:
-            directory: .
+      rebuild:
+        enabled: true  # 自動で見つけたビルド用のworkflowのうち、準備が済んだものを起動する
     ```
 
-    `example-token`を[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で用意したtokenに置き換えてください。
-    修正PRも使う場合は、[修正PRの設定](#kubernetes-pull-requests)の`pull_requests`と両方の機能に必要なtokenの権限を残してください。
+    `remediation.rebuild.enabled: true`をすでに設定している場合は、手順4と5は不要です。
+    あとから準備したworkflowも次のスキャンから対象になります。
+
+    起動するとworkflow全体が動き、デプロイまで行うworkflowではデプロイまで進みます。
+
+    手書きの対応付けを使っているワークロードでは、[Dockerfileの対応付けに`rebuild_workflow`を追加](#kubernetes-rebuild-mapping)してください。
 
 5. 起動方法に合わせて次のコマンドで変更を反映する
 
@@ -435,13 +364,185 @@ npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPを更新する場合は�
     docker restart kestrelynx
     ```
 
-6. 対象の所見があるスキャンの後に、Slackの通知の`再ビルド: CI の`で始まる行を確認する
+6. 次のスキャンの後に、次のコマンドでログの`automatic fix target`の行に`rebuilt by`が出ることを確認する
+
+    クラスタ内で実行している場合は、次のコマンドで確認します。
+
+    ```bash
+    kubectl logs -n kestrelynx deployment/kestrelynx | grep "automatic fix target"
+    ```
+
+    クラスタの外から実行している場合は、Dockerホストで次のコマンドを実行します。
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "automatic fix target"
+    ```
+
+    `not rebuilt by`が出た場合は[workflowの準備の確認](remediation-setup-rebuild.md#check-rebuild-workflow)を参照してください。
+
+7. 対象の所見があるスキャンの後に、Slackの通知の`再ビルド: CI の`で始まる行を確認する
 
     汎用Webhookでは[再ビルドのフィールド](webhook-remediation-rebuild-reference.md)を確認してください。
     [通知先を設定しない場合](configuration-notifications.md#no-notify-destination)は、クラスタ内では`kubectl logs -n kestrelynx deployment/kestrelynx -f`、クラスタの外では`docker logs -f kestrelynx`を実行し、`rebuild request`と`rebuild problem`の行を確認してください。
 
     結果の読み方は[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照してください。
     workflowが起動しない場合は[workflowが起動しない場合の確認](remediation-troubleshooting.md#check-missing-rebuild)を参照してください。
+
+## 手動の設定で修正を有効にする {#kubernetes-manual}
+
+この章では`config.yml`にGitHubのtoken、修正先の対応付け、再ビルドのworkflowを書く手順を説明します。
+
+### GitHub Appの代わりにtokenを使う {#kubernetes-token}
+
+GitHub Appを登録しない場合は、`config.yml`にGitHubのtokenを書いて修正PRを有効にします。
+
+1. 対象リポジトリに限定したfine-grained tokenを用意する
+
+    必要な権限は[tokenを使う](remediation-setup.md#use-github-token)の表を参照してください。
+
+2. tokenを実際の値に変更し、`config.yml`に次の設定を追加して修正PRを有効にする
+
+    ```yaml
+    remediation:  # 修正計画と修正PRの設定
+      github:  # GitHubの認証情報
+        token: example-token  # 手順1で用意したtoken
+      pull_requests:  # 修正PRの設定
+        enabled: true  # 修正PRの有効化
+    ```
+
+    対象リポジトリの所有者が複数ある場合のtokenの書き方は[tokenを使う](remediation-setup.md#use-github-token)を参照してください。
+    修正PRを作らず修正計画だけにする場合は、`pull_requests.enabled`の設定（2行）の代わりに、`remediation`直下に`enabled: true`（`remediation.enabled`）を指定してください。
+
+    tokenを含む設定ファイルは所有者だけが読めるようにし、リポジトリへのコミット対象から外してください。
+
+3. [修正先を手動で設定する](#kubernetes-manual-targets)の手順に従って、対象のワークロードすべての対応付けを追加し、変更を反映する
+
+4. 起動ログの`fix plan enabled`の行に`pull_requests=true`が出ることを確認する
+
+    クラスタ内で実行している場合は、次のコマンドで確認してください。
+
+    ```bash
+    kubectl logs -n kestrelynx deployment/kestrelynx | grep "fix plan enabled"
+    ```
+
+    クラスタの外から実行している場合は、Dockerホストで次のコマンドを実行してください。
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "fix plan enabled"
+    ```
+
+    手順2で修正PRを作らず修正計画だけにした場合は、同じ行に`pull_requests=false`が出ます。
+
+### 修正先を手動で設定する {#kubernetes-manual-targets}
+
+`remediation.mappings`に、ワークロードごとの修正先（リポジトリ、ブランチ、ファイルの場所）を書きます。
+GitHub Appを登録した場合は修正先が自動で決まらなかったワークロードに、GitHub Appの代わりにtokenを使う場合は対象のワークロードすべてに対応付けを書きます。
+
+手書きの対応付けがあるワークロードでは、対応付けに書いたファイルだけが修正先になります。
+
+1. 起動ログの`running workload`の行で、対応付けを書くワークロードの`workload=`の値を確認する
+
+    クラスタ内で実行している場合は、次のコマンドで確認してください。
+
+    ```bash
+    kubectl logs -n kestrelynx deployment/kestrelynx | grep "running workload"
+    ```
+
+    クラスタの外から実行している場合は、Dockerホストで次のコマンドを実行してください。
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "running workload"
+    ```
+
+    GitHub Appを登録している場合は、`automatic fix target: not decided`の行で修正先が決まらなかったワークロードを確認できます。
+
+    クラスタ内で実行している場合は、次のコマンドで確認してください。
+
+    ```bash
+    kubectl logs -n kestrelynx deployment/kestrelynx | grep "automatic fix target: not decided"
+    ```
+
+    クラスタの外から実行している場合は、Dockerホストで次のコマンドを実行してください。
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "automatic fix target: not decided"
+    ```
+
+    修正先が決まらなかった理由の読み方は[修正先が自動で決まらない場合の確認](remediation-troubleshooting.md#check-automatic-target)を参照してください。
+
+2. `config.yml`に対応付けを追加し、リポジトリ、ブランチ、ファイルの場所を実際の値に変更する
+
+    ```yaml
+    remediation:  # 修正計画と修正PRの設定
+      mappings:  # ワークロードとファイルの対応付け
+        - workload: deployment/example/web/app  # 手順1で確認したworkload=の値
+          repository: example/application  # 対象ファイルのあるリポジトリ
+          base_branch: main  # 修正PRの宛先のブランチ
+          manifest:  # マニフェストのイメージタグの更新
+            path: apps/web.yaml  # リポジトリのルートからのパス
+          dockerfile:  # ベースイメージの更新
+            path: docker/Dockerfile  # リポジトリのルートからのパス
+          dependencies:  # 言語パッケージの更新
+            directory: .  # 依存ファイルのあるディレクトリ
+    ```
+
+    更新したいファイルの指定だけを残してください。
+    キーの一覧は[Kubernetesの対応付け](configuration-remediation.md#remediation-mappings-kubernetes)、依存ファイルのディレクトリの決め方は[ソースの対応付け](remediation-setup.md#map-source)を参照してください。
+
+    Kustomizeの`images`やHelmのvaluesでイメージタグを管理している場合は、[Kubernetesのイメージタグ更新の準備](remediation-setup-kubernetes-tags.md)の例を使ってください。
+
+3. [`config.yml`を変えた場合の反映](#kubernetes-apply-config)のコマンドで変更を反映する
+
+4. 起動ログの`fix plan enabled`の行で、`mappings`の値が設定した対応付けの件数と一致することを確認する
+
+    クラスタ内で実行している場合は、次のコマンドで確認してください。
+
+    ```bash
+    kubectl logs -n kestrelynx deployment/kestrelynx | grep "fix plan enabled"
+    ```
+
+    クラスタの外から実行している場合は、Dockerホストで次のコマンドを実行してください。
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "fix plan enabled"
+    ```
+
+### 再ビルドのworkflowを手動で指定する {#kubernetes-rebuild-mapping}
+
+手書きの対応付けを使っている場合や、workflowで`docker build`を使っている場合は、再ビルドを起動するために、対象のワークロードの対応付けにworkflowのファイル名を書きます。
+手書きの対応付けでは、`remediation.rebuild.enabled`の設定は不要です。
+
+1. workflowのファイルを対応付けの`base_branch`に置き、手動で起動する方法（`workflow_dispatch`）を追加する
+
+    `no_cache`の入力が必要なのはビルドキャッシュを使う場合だけです。
+    `base_branch`がリポジトリの既定のブランチと異なる場合は、既定のブランチにも同じworkflowのファイルが必要です。
+
+    詳細は[キャッシュを使わずにビルドできるようにする](remediation-setup-rebuild.md#configure-rebuild-no-cache)を参照してください。
+
+2. `config.yml`の対応付けで、`dockerfile`と同じ項目に`rebuild_workflow`を追加する
+
+    ```yaml
+    remediation:  # 修正計画と修正PRの設定
+      mappings:  # ワークロードとファイルの対応付け
+        - workload: deployment/example/web/app  # ログのworkload=の値
+          repository: example/application  # Dockerfileとworkflowのあるリポジトリ
+          base_branch: main  # workflowを起動するブランチ
+          manifest:  # マニフェストのイメージタグの更新
+            path: apps/web.yaml  # リポジトリのルートからのパス
+          dockerfile:  # ビルドに使うDockerfile
+            path: docker/Dockerfile  # リポジトリのルートからのパス
+          rebuild_workflow: build.yml  # 追加
+          dependencies:  # 言語パッケージの更新
+            directory: .  # 依存ファイルのあるディレクトリ
+    ```
+
+    ファイル名の制限は[再ビルドを起動するworkflow](configuration-remediation.md#remediation-rebuild-workflow)を参照してください。
+
+3. [`config.yml`を変えた場合の反映](#kubernetes-apply-config)のコマンドで変更を反映する
+
+4. 対象の所見があるスキャンの後に、Slackの通知の`再ビルド: CI の`で始まる行を確認する
+
+    結果の読み方は[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照してください。
 
 ## 稼働時の使用状況を有効にする {#kubernetes-runtime}
 
@@ -496,7 +597,7 @@ v0.10.0以前のマニフェストで本体を導入した場合や、本体の�
 脆弱性のあるapkパッケージのうち、Sensorが使用を確認しなかったものをイメージから削除する命令をDockerfileに追加するPRを作成します。
 対象は、apkを使い、Trivyが`alpine`・`wolfi`・`chainguard`と報告するイメージです。
 
-先に[Sensor](#kubernetes-runtime)と[修正PR](#kubernetes-pull-requests)を有効にし、ワークロードをDockerfileに対応付けてください。
+先に[Sensor](#kubernetes-runtime)を有効にし、[GitHub Appを登録](#kubernetes-fix-plans)してください。
 言語パッケージの更新と同じ[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)も必要です（詳細は[対象と前提](remediation-removal.md#removal-requirements)を参照）。
 
 apkで削除を試算する作業用Podのnamespaceを準備してから、設定を反映します。
@@ -529,25 +630,9 @@ apkで削除を試算する作業用Podのnamespaceを準備してから、設�
     runtime:
       enabled: true
     remediation:
-      enabled: true
-      github:
-        token: example-token  # Contents と Pull requests: Read and write（再ビルドも使う場合は Actions も Read and write）
       worker:
         kubernetes:
           namespace: kestrelynx-work  # 作業用Podの準備で指定した値
-      mappings:
-        - workload: deployment/example/web/app
-          repository: example/application
-          base_branch: main
-          manifest:
-            path: apps/web.yaml
-          dockerfile:
-            path: docker/Dockerfile
-          rebuild_workflow: build.yml  # 再ビルドを使う場合だけ
-          dependencies:
-            directory: .
-      pull_requests:
-        enabled: true
       package_removal:  # 追加
         enabled: true  # 追加
     ```

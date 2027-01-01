@@ -106,7 +106,7 @@ After you merge a PR and deploy the new image, the next scan carries history for
 
 <div class="kl-section" markdown>
 
-Demo remediation example (experimental)
+Demo remediation example
 { .kl-eyebrow }
 
 ## One PR, from proposal to resolution check
@@ -141,7 +141,7 @@ The candidate scan comparison records 17 targeted vulnerabilities resolved and 8
 
 Creating a candidate or PR does not fix the running image. Checking the comparison scope and running CI are required before merging. You rebuild and deploy the image.
 
-GitHub is the only supported source host, and language packages are retrieved only from public registries. [Remediation plans and pull requests (experimental) →](documentation/remediation.md)
+GitHub is the only supported source host, and language packages are retrieved only from public registries. [Remediation plans and pull requests →](documentation/remediation.md)
 
 </div>
 
@@ -191,9 +191,9 @@ Trivy scans report HIGH and CRITICAL vulnerabilities by default, including findi
 Setup
 { .kl-eyebrow }
 
-## Steps with Docker Compose
+## Starting KestreLynx and enabling remediation PRs with Docker Compose
 
-Setup requires a Docker host with Docker Compose. You can optionally configure a Slack Incoming Webhook, a Slack bot and channel, email, or a generic webhook for notifications.
+You need a Docker host with Docker Compose and a browser signed in to GitHub with the repository owner's account (or an organization owner's account if the repository belongs to an organization). Configuring a notification destination is optional.
 { .kl-section__lede }
 
 1. Create a working directory, change to it, and download `docker-compose.yml`.
@@ -213,18 +213,38 @@ Setup requires a Docker host with Docker Compose. You can optionally configure a
 
     If you are not configuring a notification destination, create an empty `config.yml` file.
 
-3. Start KestreLynx and check the logs for startup and scans.
+3. If you monitor private images, add `registries` at the top level of `config.yml`, replacing the hostname and credentials in the following example with your own.
+
+    ```yaml
+    registries:
+      - host: registry.example.com
+        username: example-puller
+        password: "example-read-token"
+    ```
+
+    For Docker Hub and `ghcr.io` settings, see [Configuring private image authentication](documentation/getting-started-compose.md#compose-registry-auth).
+
+4. Start KestreLynx.
 
     ```sh
     docker compose up -d
-    docker compose logs -f
     ```
 
-If you omit `schedule.daily_at`, KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes. Remediation planning and PR creation are disabled by default.
+5. In the directory containing `docker-compose.yml`, run the following command, replacing `<owner>` with the name of the GitHub user or organization that owns the source repository for your running containers.
+
+    ```sh
+    docker compose exec kestrelynx kestrelynx github register <owner>
+    ```
+
+6. Open the URL printed by the command in your browser and click “Create GitHub App” on GitHub to create the app.
+7. Copy the single line of text on the next page, paste it at the command's prompt, and press Enter to submit it.
+8. In the command output, open the link to install the app, select the repositories you want KestreLynx to work with (the repository that builds the image and the repository containing the Compose file), and install the app.
+
+Registering a GitHub App enables remediation plans and pull requests starting with the next scan, with no need to edit `config.yml` or restart KestreLynx. KestreLynx scans once at startup and then starts each subsequent scan 24 hours after the previous scan finishes.
 
 [Setup instructions →](documentation/getting-started.md)
 [Run on Kubernetes →](documentation/getting-started-kubernetes.md)
-[Enable remediation plans →](documentation/getting-started-compose.md#compose-fix-plans)
+[Preparing for remediation plans and pull requests →](documentation/remediation-setup.md)
 { .kl-more-links }
 
 </div>
@@ -242,7 +262,7 @@ If you omit `schedule.daily_at`, KestreLynx scans once at startup and then start
 - [Setup](documentation/getting-started.md)
 - [Configuration](documentation/configuration.md)
 - [How it works](documentation/how-it-works.md)
-- [Remediation plans and pull requests (experimental)](documentation/remediation.md)
+- [Remediation plans and pull requests](documentation/remediation.md)
 - [Runtime usage (experimental)](documentation/runtime-usage.md)
 
 </div>

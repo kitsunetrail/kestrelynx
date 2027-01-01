@@ -130,6 +130,9 @@ The following table shows how KestreLynx handles each result when it rechecks an
 | The removal is the same. | Leave the PR open without a new comment. |
 | The removal could not be checked. | Leave the decision for a later scan without a new comment. |
 
+In public repositories, PR comments give only the reason code when the removal conditions are no longer met.
+As in private repositories, the comments list the names of packages observed in use and show what KestreLynx would now propose.
+
 A recheck comment leaves the PR open and preserves its description. KestreLynx comments only once on the same result.
 
 For a merged PR, scan notifications show whether the removal has reached the running images.

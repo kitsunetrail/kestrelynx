@@ -36,8 +36,8 @@ The relationship between the display and PR, version meanings, and actions to ta
 | Display | PR | Version to the right of `→` | What to do |
 | --- | --- | --- | --- |
 | `Update` | Created | Adopted version (the version confirmed in the dependency files after an update) | Review and merge the PR ([Pull request contents](remediation-pr-results.md#pr-body-and-checks)) |
-| `Update candidate` (`remediation.pull_requests.enabled` is `false`) | Not created by configuration | Update target (the minimum version used when selecting an update), with the update not yet run | Change `remediation.pull_requests.enabled` to `true` to enable PR creation |
-| `Update candidate` (`remediation.pull_requests.enabled` is `true`) | Creation not confirmed | Adopted version (the version confirmed in the dependency files after an update) | [Address](remediation-troubleshooting.md#check-missing-pr) the reason shown immediately below or in a notification warning |
+| `Update candidate` (remediation PRs disabled) | Not created by configuration | Update target (the minimum version used when selecting an update), with the update not yet run | Register a GitHub App and omit `remediation.pull_requests.enabled`, or set it to `true` if you use a token |
+| `Update candidate` (remediation PRs enabled) | Creation not confirmed | Adopted version (the version confirmed in the dependency files after an update) | [Address](remediation-troubleshooting.md#check-missing-pr) the reason shown immediately below or in a notification warning |
 
 When the reason is “the result of a write to GitHub is unknown”, a PR may already exist on GitHub, and the result of checking GitHub again in the next cycle is displayed.
 

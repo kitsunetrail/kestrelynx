@@ -79,7 +79,16 @@ The following table shows what KestreLynx does for each enabled feature.
 PRs can update tags in Compose files, Kubernetes manifests, Kustomize, and Helm values, update Dockerfile base images, and update language packages.
 See [Supported input formats](remediation-reference.md#supported-inputs) for supported targets and input requirements.
 
-CI rebuilds are enabled for workloads whose Dockerfile mapping specifies `rebuild_workflow`.
+For automatic fix targets, KestreLynx uses the build workflows it finds for rebuilds when `remediation.rebuild.enabled` is `true`.
+Whether or not the workflow uses the build cache, it must meet all three of the following conditions.
+
+- `on` includes `workflow_dispatch`
+- `on.workflow_dispatch.inputs` declares `no_cache` with `type` omitted or set to `boolean` or `string`
+- The `with` section of the `docker/build-push-action` build step includes `pull: true`
+
+In a manual mapping, specifying `rebuild_workflow` in the same entry as `dockerfile` enables CI rebuilds regardless of the `remediation.rebuild.enabled` setting.
+
+See [Workflow for CI rebuilds](configuration-remediation.md#remediation-rebuild-workflow) for configuration instructions.
 Even when remediation PRs are disabled, KestreLynx writes to GitHub to start the specified workflow.
 
 The following limits apply when only plans are enabled.
@@ -88,6 +97,37 @@ The following limits apply when only plans are enabled.
 - Nothing is written to GitHub, while plans and delivery records are saved locally
 
 See [Basic settings](configuration-remediation.md#remediation-basics) for enablement and [Interpreting update results](remediation-update-results.md#interpreting-updates) for reading the results.
+
+### Credential checks {#credential-check}
+
+KestreLynx selects an authentication method for each repository owner in the following order.
+
+1. If a GitHub App is registered for the owner, use only that app
+2. If `remediation.github.tokens` contains a token for the owner, use that token
+3. If `remediation.github.token` is set, use the default token
+4. If none of these are available, read only public repositories anonymously
+
+See [GitHub tokens](configuration-remediation.md#remediation-github) for the `remediation.github.tokens` and `remediation.github.token` settings.
+
+On each scan, KestreLynx checks the owner credentials required for remediation PRs and CI rebuilds.
+The following table shows which owners require credentials and which authentication methods each feature supports.
+
+| Feature | Owners requiring credentials | Supported authentication methods |
+| --- | --- | --- |
+| Remediation PRs (`remediation.pull_requests.enabled` omitted) | Owners of all repositories in manual mappings | GitHub App only |
+| Remediation PRs (`remediation.pull_requests.enabled: true`) | Owners of all repositories in manual mappings | GitHub App or token |
+| CI rebuilds | Owners of all repositories whose manual mappings specify `rebuild_workflow` | GitHub App or token |
+
+KestreLynx disables the affected feature for all mappings only while required credentials are missing.
+Remediation planning continues, but disabling remediation PRs also disables package removal PRs.
+
+Credential changes take effect as follows.
+
+- Registering or unregistering a GitHub App takes effect starting with the next scan without a restart
+- Once you register GitHub Apps for all required owners, the feature is available starting with the next scan without a restart
+- Tokens added to `config.yml` take effect when you restart KestreLynx
+
+See [Checking GitHub authentication methods](remediation-troubleshooting.md#check-github-credentials) for how to check warnings and logs.
 
 ### Checked scope {#checked-scope}
 

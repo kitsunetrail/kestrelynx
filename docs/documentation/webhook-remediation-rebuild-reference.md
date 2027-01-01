@@ -76,7 +76,7 @@ Each element of `rebuilds[]` has the following fields for the target and start r
 | --- | --- | --- | --- |
 | `key` | string | Key identifying the target by repository, workflow, and branch | — |
 | `repository` | string | Target GitHub repository in `owner/repository` format | — |
-| `workflow` | string | Filename of the workflow specified in `rebuild_workflow` | — |
+| `workflow` | string | Filename specified in `rebuild_workflow` in a manual mapping, or the filename of the build workflow KestreLynx found automatically | — |
 | `base_branch` | string | Name of the branch on which to start the workflow | — |
 | `items` | array of strings | List of `dockerfile_items[].key` values in the current plan corresponding to this result | omitted when empty |
 | `status` | string | [Status value](remediation-reason-codes.md#rebuild-trigger-status) indicating the start result | — |
@@ -96,6 +96,9 @@ The values of `status` are as follows.
 | `skipped` | KestreLynx did not start the workflow and will reconsider it in the next cycle |
 | `deferred` | KestreLynx could not send the rebuild request and deferred it to the next cycle |
 | `blocked` | KestreLynx could not use the rebuild records and did not start the workflow |
+
+If the build workflow KestreLynx found is not [ready for rebuilds](remediation-setup-rebuild.md#check-rebuild-workflow), `status` is `skipped` and `reason` is `rebuild_no_dispatch_trigger`, `rebuild_no_cache_input`, or `rebuild_no_base_pull`.
+KestreLynx skips this check for workflows specified in `rebuild_workflow` under `remediation.mappings`.
 
 The webhook includes `deferred` results even when Slack or email does not show a line for the corresponding workflow.
 See [Delivery conditions by destination](notification-conditions.md#remediation-destination-conditions) for notification delivery conditions.

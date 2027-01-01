@@ -46,157 +46,129 @@ description: "DockerでKestreLynxを起動し、スキャン結果の通知を�
 
 4. [起動の確認](getting-started.md#verify-start)に従ってログを確認する
 
-## 修正計画を有効にする {#docker-fix-plans}
+## 非公開イメージの認証を設定する {#docker-registry-auth}
 
-配布イメージの更新候補だけを調べる場合は、`config.yml`に次の設定を加え、手順3に進んでください。
+監視対象に非公開イメージがある場合は、修正計画でそのイメージを読み取るための認証情報を`config.yml`のトップレベルの`registries`に設定します。
 
-```yaml
-remediation:
-  enabled: true
-```
-
-Dockerfileのベースイメージや言語パッケージも調べる場合は、対象のコンテナをGitHub上のファイルに対応付けます。
-
-1. 起動ログの`running workload`の行で、対象コンテナの`workload=`の値を確認する
-
-    ```bash
-    docker logs kestrelynx 2>&1 | grep "running workload"
-    ```
-
-    監視対象がComposeのサービスなら`compose/<project>/<service>`、`docker run`で起動したコンテナなら`container/<名前>`を使います。
-
-2. `config.yml`に[ソースの対応付け](remediation-setup.md#map-source)を加え、リポジトリ、ブランチ、ファイルの場所を実際の値に置き換える
+1. 次の例のホスト名と認証情報を実際の値に置き換え、`config.yml`のトップレベルに`registries`を追加する
 
     ```yaml
-    remediation:
-      enabled: true
-      # github:  # 非公開リポジトリの場合だけ
-      #   token: example-token  # Contents: Read
-      mappings:
-        - workload: container/example-api  # 手順1で確認した値
-          repository: example/application
-          base_branch: main
-          dockerfile:  # ベースイメージ
-            path: Dockerfile
-          dependencies:  # 言語パッケージ
-            directory: .
+    registries:  # イメージレジストリの認証情報
+      - host: registry.example.com  # レジストリのホスト名
+        username: example-puller  # ユーザー名
+        password: "example-read-token"  # パスワードまたはtoken
     ```
 
-    非公開リポジトリの場合は、`github`と`token`の行頭の`# `を外し、`example-token`を[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で用意したtokenに置き換えてください。
+    Docker Hubでは、`host: docker.io`と`token_hosts: [auth.docker.io]`を指定してください。
+    `ghcr.io`ではfine-grained tokenは使えないため、`password`に`read:packages`スコープのpersonal access token (classic)を指定してください。
 
-    `docker run`で起動した配布イメージについては、起動時のイメージタグを変更するPRは作りません。
+    各キーの説明は[イメージレジストリの認証](configuration.md#registries)を参照してください。
 
-3. 非公開イメージを使う場合は、`config.yml`のトップレベルに[レジストリの認証情報](remediation-setup.md#configure-registry-auth)を追加する
-
-    ```yaml
-    registries:
-      - host: registry.example.com
-        username: example-puller
-        password: "REPLACE_WITH_REGISTRY_READ_TOKEN"
-    ```
-
-    ホスト名と認証情報を実際の値に置き換えてください。
-
-4. 次のコマンドで変更を反映する
+2. 次のコマンドを実行して変更を反映する
 
     ```bash
     docker restart kestrelynx
     ```
 
-5. `docker logs -f kestrelynx`を実行し、`fix plan enabled`に`pull_requests=false`が出て`mappings`が設定した対応付けの件数と一致することと、スキャン後に`fix plan built`が出ることを確認する
+## GitHub App連携で修正を有効にする {#docker-github-app}
 
-    `fix plan built`の候補数（`update_candidate`・`dependency_update_candidates`・`dockerfile_update_candidates`）がすべて0でも、修正計画が無効という意味ではありません。
+この章では、GitHub Appを登録して修正計画と修正PRを有効にし、続けて再ビルドを設定します。
+修正先が自動で決まらなかった場合や、GitHub Appを使わない場合は、次の章の[手動の設定で修正を有効にする](#docker-manual)の手順を使ってください。
 
-    対象のイメージと更新候補は[通知](remediation-results.md#slack-fields)で、通知先を設定していない場合は[`plan.json`](remediation-pr-logic.md#stored-records)で確認してください。
-    対応付けを設定した場合は、`config.yml`でワークロードと更新先のファイルも確認してください。
+### 修正計画と修正PRを有効にする {#docker-fix-plans}
 
-## 修正PRを有効にする {#docker-pull-requests}
+GitHub Appを登録すると、`config.yml`の編集もKestreLynxの再起動もなしに、次のスキャンから修正計画と修正PRが有効になります。
+
+リポジトリの所有者のアカウントでGitHubにサインインしたブラウザを用意してください。
+所有者が組織の場合は、その組織のオーナーのアカウントでサインインしてください。
+
+次の4つの操作でGitHub Appを登録します。
+
+1. 次のコマンドの`<所有者>`を、稼働中のコンテナのソースがあるリポジトリを所有するユーザー名または組織名に置き換えて実行する
+
+    ```bash
+    docker exec -it kestrelynx kestrelynx github register <所有者>
+    ```
+
+2. コマンドが表示したURLをブラウザで開き、GitHubの画面で「Create GitHub App」を押す
+3. 続けて表示されるページの1行の文字列をコピーし、コマンドに貼り付けてEnterキーで送信する
+4. コマンドが表示したインストール用のリンクを開き、KestreLynxに扱わせるリポジトリ（イメージをビルドするリポジトリと、Composeを使う場合はComposeファイルを置いているリポジトリ）を選んでインストールする
+登録をやり直す場合、別のアカウントでサインインしていた場合、所有者が複数ある場合（所有者ごとにコマンドを実行）は、[GitHub Appを登録する](remediation-setup.md#register-github-app)を参照してください。
+
+KestreLynxは、`remediation.mappings`に書かれていない稼働中のワークロードの修正先を、アプリをインストールしたリポジトリから自動で決めます。
+次のスキャンの後に、ワークロードごとの修正先をログで確認できます。
+
+```bash
+docker logs kestrelynx 2>&1 | grep "automatic fix target"
+```
+
+PRの状態は、通知の[「Pull Request」の行](remediation-results.md#slack-fields)で確認してください。
+
+次の場合だけ、追加の設定をします。
+
+| 場合 | 行うこと |
+| --- | --- |
+| 修正先が決まらなかったワークロードがある | [修正先を手動で設定する](#docker-manual-targets) |
+| PRを作らず修正計画だけにする | `remediation.pull_requests.enabled: false`を設定して再起動する |
+| 複数のホストで動かす | 同じリポジトリをインストール先に選ぶのは1つのホストだけにする |
+| GitHub Appの代わりにtokenを使う | [GitHub Appの代わりにtokenを使う](#docker-token) |
+
+複数のホストでの設定は[PR作成の前提と注意](remediation-setup.md#enable-pr-creation)を参照してください。
+
+`config.yml`を変えた場合は、次のコマンドで変更を反映します。
+
+```bash
+docker restart kestrelynx
+```
 
 同じアプリケーションのコンテナを作り直すときは、`docker run --name`で同じ名前を指定してください。
 名前を別のアプリケーションに使い回すと、そのアプリケーションの所見に基づくPRが、設定に残ったリポジトリに作られることがあります。
 
-複数ホストで動かす場合は、[PR作成の前提と注意](remediation-setup.md#enable-pr-creation)に従い、同じファイルを更新するPRの作成を1つのインスタンスに任せてください。
-
-修正計画で更新対象を確認してから、対応付けたリポジトリへのPR作成を有効にします。
-
-1. `config.yml`で修正計画の対応付けを残し、次のように修正PRを有効にする
-
-    ```yaml
-    remediation:
-      enabled: true
-      github:  # 未設定なら追加、設定済みならtokenの権限を変更
-        token: example-token  # Contents と Pull requests: Read and write
-      mappings:
-        - workload: container/example-api
-          repository: example/application
-          base_branch: main
-          dockerfile:
-            path: Dockerfile
-          dependencies:
-            directory: .
-      pull_requests:  # 追加
-        enabled: true  # 追加
-    ```
-
-    `example-token`を[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で用意したtokenに置き換えてください。
-    再ビルドも使う場合は、Contents・Pull requests・ActionsのすべてにRead and writeの権限が必要です。
-
-2. 次のコマンドで変更を反映する
-
-    ```bash
-    docker restart kestrelynx
-    ```
-
-3. `docker logs -f kestrelynx`を実行し、`fix plan enabled`に`pull_requests=true`が出ることを確認する
-
-    次の通知の[「Pull Request」の行](remediation-results.md#slack-fields)でPRの状態を確認してください。
-
-## 再ビルドを設定する {#docker-rebuilds}
+### 再ビルドを設定する {#docker-rebuilds}
 
 再ビルドだけで所見が解消する見込みのイメージについて、GitHub Actionsのworkflowを起動できるようにします。
 
-1. 対象リポジトリのビルド用workflowに手動で起動する方法を追加する
+1. 対象リポジトリのビルド用workflowに、手動で起動する方法と`no_cache`の入力を追加する
 
     ```yaml
     on:  # 既存の起動方法は残す
       workflow_dispatch:  # 追加
+        inputs:  # 追加
+          no_cache:  # 追加
+            type: boolean  # 追加
+            required: false  # 追加
+            default: false  # 追加
     ```
 
-    [必須の入力](remediation-setup-rebuild.md#configure-workflow-dispatch)を確認し、ビルドキャッシュを使う場合は[`no_cache`の設定](remediation-setup-rebuild.md#configure-rebuild-no-cache)を追加してください。
+    [必須の入力](remediation-setup-rebuild.md#configure-workflow-dispatch)を確認してください。
 
-2. 同じタグのベースイメージを取り直すように、`docker/build-push-action`のビルド手順を変更する
+2. ベースイメージを取り直し、`no_cache`が`true`のときにキャッシュを使わないように、`docker/build-push-action`のビルド手順に次の設定を追加する
 
     ```yaml
     with:
       pull: true  # 追加
+      no-cache: ${{ inputs.no_cache == true }}  # 追加
     ```
 
-    `docker build`を使う場合は`--pull`を追加してください。
+    `docker build`を使うworkflowは自動では見つかりません。
+    [手書きの対応付けでworkflowを指定](#docker-rebuild-mapping)してください。
 
-3. 編集したworkflowのファイルを対応付けの`base_branch`にコミットする
+3. 編集したworkflowのファイルをリポジトリの既定のブランチにコミットする
 
-    `base_branch`がリポジトリの既定のブランチと異なる場合は、既定のブランチにも同じworkflowのファイルを置いてください。
-
-4. `config.yml`で修正計画の対応付けに再ビルド用のworkflowを追加する
+4. 自動で決まった修正先で再ビルドを起動するために、`config.yml`に次の設定を追加する
 
     ```yaml
     remediation:
-      enabled: true
-      github:  # 未設定なら追加、設定済みならtokenの権限を変更
-        token: example-token  # Contents: Read、Actions: Read and write
-      mappings:
-        - workload: container/example-api
-          repository: example/application
-          base_branch: main
-          dockerfile:
-            path: Dockerfile  # workflowが使うDockerfile
-          rebuild_workflow: build.yml  # 追加（.github/workflows/直下のファイル名）
-          dependencies:
-            directory: .
+      rebuild:
+        enabled: true  # 自動で見つけたビルド用のworkflowのうち、準備が済んだものを起動する
     ```
 
-    `example-token`を[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で用意したtokenに置き換えてください。
-    修正PRも使う場合は、[修正PRの設定](#docker-pull-requests)の`pull_requests`と両方の機能に必要なtokenの権限を残してください。
+    `remediation.rebuild.enabled: true`をすでに設定している場合は、手順4と5は不要です。
+    あとから準備したworkflowも次のスキャンから対象になります。
+
+    起動するとworkflow全体が動き、デプロイまで行うworkflowではデプロイまで進みます。
+
+    手書きの対応付けを使っているワークロードでは、[Dockerfileの対応付けに`rebuild_workflow`を追加](#docker-rebuild-mapping)してください。
 
 5. 次のコマンドで変更を反映する
 
@@ -204,13 +176,147 @@ Dockerfileのベースイメージや言語パッケージも調べる場合は�
     docker restart kestrelynx
     ```
 
-6. 対象の所見があるスキャンの後に、Slackの通知の`再ビルド: CI の`で始まる行を確認する
+6. 次のスキャンの後に、次のコマンドでログの`automatic fix target`の行に`rebuilt by`が出ることを確認する
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "automatic fix target"
+    ```
+
+    `not rebuilt by`が出た場合は[workflowの準備の確認](remediation-setup-rebuild.md#check-rebuild-workflow)を参照してください。
+
+7. 対象の所見があるスキャンの後に、Slackの通知の`再ビルド: CI の`で始まる行を確認する
 
     汎用Webhookでは[再ビルドのフィールド](webhook-remediation-rebuild-reference.md)を確認してください。
     [通知先を設定しない場合](configuration-notifications.md#no-notify-destination)は、`docker logs -f kestrelynx`で`rebuild request`と`rebuild problem`の行を確認してください。
 
     結果の読み方は[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照してください。
     workflowが起動しない場合は[workflowが起動しない場合の確認](remediation-troubleshooting.md#check-missing-rebuild)を参照してください。
+
+## 手動の設定で修正を有効にする {#docker-manual}
+
+この章では`config.yml`にGitHubのtoken、修正先の対応付け、再ビルドのworkflowを書く手順を説明します。
+
+### GitHub Appの代わりにtokenを使う {#docker-token}
+
+GitHub Appを登録しない場合は、`config.yml`にGitHubのtokenを書いて修正PRを有効にします。
+
+1. 対象リポジトリに限定したfine-grained tokenを用意する
+
+    必要な権限は[tokenを使う](remediation-setup.md#use-github-token)の表を参照してください。
+
+2. tokenを実際の値に変更し、`config.yml`に次の設定を追加して修正PRを有効にする
+
+    ```yaml
+    remediation:  # 修正計画と修正PRの設定
+      github:  # GitHubの認証情報
+        token: example-token  # 手順1で用意したtoken
+      pull_requests:  # 修正PRの設定
+        enabled: true  # 修正PRの有効化
+    ```
+
+    対象リポジトリの所有者が複数ある場合のtokenの書き方は[tokenを使う](remediation-setup.md#use-github-token)を参照してください。
+    修正PRを作らず修正計画だけにする場合は、`pull_requests.enabled`の設定（2行）の代わりに、`remediation`直下に`enabled: true`（`remediation.enabled`）を指定してください。
+
+    tokenを含む設定ファイルは所有者だけが読めるようにし、リポジトリへのコミット対象から外してください。
+
+3. [修正先を手動で設定する](#docker-manual-targets)の手順に従って、対象のワークロードすべての対応付けを追加し、変更を反映する
+
+4. 起動ログの`fix plan enabled`の行に`pull_requests=true`が出ることを確認する
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "fix plan enabled"
+    ```
+
+    手順2で修正PRを作らず修正計画だけにした場合は、同じ行に`pull_requests=false`が出ます。
+
+### 修正先を手動で設定する {#docker-manual-targets}
+
+`remediation.mappings`に、ワークロードごとの修正先（リポジトリ、ブランチ、ファイルの場所）を書きます。
+GitHub Appを登録した場合は修正先が自動で決まらなかったワークロードに、GitHub Appの代わりにtokenを使う場合は対象のワークロードすべてに対応付けを書きます。
+
+手書きの対応付けがあるワークロードでは、対応付けに書いたファイルだけが修正先になります。
+
+1. 起動ログの`running workload`の行で、対応付けを書くワークロードの`workload=`の値を確認する
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "running workload"
+    ```
+
+    GitHub Appを登録している場合は、`automatic fix target: not decided`の行で修正先が決まらなかったワークロードを確認できます。
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "automatic fix target: not decided"
+    ```
+
+    修正先が決まらなかった理由の読み方は[修正先が自動で決まらない場合の確認](remediation-troubleshooting.md#check-automatic-target)を参照してください。
+
+2. `config.yml`に対応付けを追加し、リポジトリ、ブランチ、ファイルの場所を実際の値に変更する
+
+    ```yaml
+    remediation:  # 修正計画と修正PRの設定
+      mappings:  # ワークロードとファイルの対応付け
+        - workload: container/example-api  # 手順1で確認したworkload=の値
+          repository: example/application  # 対象ファイルのあるリポジトリ
+          base_branch: main  # 修正PRの宛先のブランチ
+          dockerfile:  # ベースイメージの更新
+            path: Dockerfile  # リポジトリのルートからのパス
+          dependencies:  # 言語パッケージの更新
+            directory: .  # 依存ファイルのあるディレクトリ
+    ```
+
+    更新したいファイルの指定だけを残してください。
+    キーの一覧は[docker runの対応付け](configuration-remediation.md#remediation-mappings-docker-run)、依存ファイルのディレクトリの決め方は[ソースの対応付け](remediation-setup.md#map-source)を参照してください。
+
+3. 次のコマンドで変更を反映する
+
+    ```bash
+    docker restart kestrelynx
+    ```
+
+4. 起動ログの`fix plan enabled`の行で、`mappings`の値が設定した対応付けの件数と一致することを確認する
+
+    ```bash
+    docker logs kestrelynx 2>&1 | grep "fix plan enabled"
+    ```
+
+### 再ビルドのworkflowを手動で指定する {#docker-rebuild-mapping}
+
+手書きの対応付けを使っている場合や、workflowで`docker build`を使っている場合は、再ビルドを起動するために、対象のワークロードの対応付けにworkflowのファイル名を書きます。
+手書きの対応付けでは、`remediation.rebuild.enabled`の設定は不要です。
+
+1. workflowのファイルを対応付けの`base_branch`に置き、手動で起動する方法（`workflow_dispatch`）を追加する
+
+    `no_cache`の入力が必要なのはビルドキャッシュを使う場合だけです。
+    `base_branch`がリポジトリの既定のブランチと異なる場合は、既定のブランチにも同じworkflowのファイルが必要です。
+
+    詳細は[キャッシュを使わずにビルドできるようにする](remediation-setup-rebuild.md#configure-rebuild-no-cache)を参照してください。
+
+2. `config.yml`の対応付けで、`dockerfile`と同じ項目に`rebuild_workflow`を追加する
+
+    ```yaml
+    remediation:  # 修正計画と修正PRの設定
+      mappings:  # ワークロードとファイルの対応付け
+        - workload: container/example-api  # ログのworkload=の値
+          repository: example/application  # Dockerfileとworkflowのあるリポジトリ
+          base_branch: main  # workflowを起動するブランチ
+          dockerfile:  # ビルドに使うDockerfile
+            path: Dockerfile  # リポジトリのルートからのパス
+          rebuild_workflow: build.yml  # 追加
+          dependencies:  # 言語パッケージの更新
+            directory: .  # 依存ファイルのあるディレクトリ
+    ```
+
+    ファイル名の制限は[再ビルドを起動するworkflow](configuration-remediation.md#remediation-rebuild-workflow)を参照してください。
+
+3. 次のコマンドで変更を反映する
+
+    ```bash
+    docker restart kestrelynx
+    ```
+
+4. 対象の所見があるスキャンの後に、Slackの通知の`再ビルド: CI の`で始まる行を確認する
+
+    結果の読み方は[workflowの起動と確認の結果](remediation-update-results.md#workflow-results)を参照してください。
 
 ## 稼働時の使用状況を有効にする {#docker-runtime}
 
@@ -244,7 +350,7 @@ cgroup v2を使うDockerホストが必要です（詳細は[稼働時の使用�
 脆弱性のあるapkパッケージのうち、Sensorが使用を確認しなかったものをイメージから削除する命令をDockerfileに追加するPRを作成します。
 対象は、apkを使い、Trivyが`alpine`・`wolfi`・`chainguard`と報告するイメージです。
 
-先に[Sensor](#docker-runtime)と[修正PR](#docker-pull-requests)を有効にし、ワークロードをDockerfileに対応付けてください。
+先に[Sensor](#docker-runtime)を有効にし、[GitHub Appを登録](#docker-fix-plans)してください。
 詳細は[対象と前提](remediation-removal.md#removal-requirements)を参照してください。
 
 1. `config.yml`の既存の設定に、次の例で`# 追加`を付けた2行を加える
@@ -252,21 +358,7 @@ cgroup v2を使うDockerホストが必要です（詳細は[稼働時の使用�
     ```yaml
     runtime:
       enabled: true
-    remediation:
-      enabled: true
-      github:
-        token: example-token  # Contents と Pull requests: Read and write（再ビルドも使う場合は Actions も Read and write）
-      mappings:
-        - workload: container/example-api
-          repository: example/application
-          base_branch: main
-          dockerfile:
-            path: Dockerfile
-          rebuild_workflow: build.yml  # 再ビルドを使う場合だけ
-          dependencies:
-            directory: .
-      pull_requests:
-        enabled: true
+    remediation:  # この行がなければ追加
       package_removal:  # 追加
         enabled: true  # 追加
     ```

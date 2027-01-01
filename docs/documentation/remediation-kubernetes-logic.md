@@ -12,24 +12,81 @@ For the terms used on this page, see [Terms](index.md#terms).
 
 ## Kubernetes image references and pulling images again {#kubernetes-image-references}
 
-KestreLynx checks whether the image reference in the Pod spec matches the reference of the running image.
-It does this before looking for candidates for a published image.
+### Determining the running image name {#kubernetes-running-image-name}
 
-It normalizes abbreviated repository names and compares tags and digests.
-The running image reference normally comes from the Pod's `status.containerStatuses[].image`.
+When retrieving the container list, KestreLynx first determines the running image name from the Pod status.
+The following table shows which value KestreLynx uses for the running image name based on the container status.
+
+| Container status | Value used as the running image name |
+| --- | --- |
+| `image` in the container status is an image name (the usual case) | `status.containerStatuses[].image` |
+| `image` is a config ID and `imageID` contains a repository and digest | The repository and digest from `imageID` |
+| `image` is a config ID and `imageID` does not contain a repository | The original `image` value |
+| The name determined from the status differs from the image name in the Pod spec, but KestreLynx confirms that both names refer to the same image | The image name in the Pod spec |
+
+KestreLynx determines the name the same way when checking the image used by an ordinary init container.
+It performs this check even when remediation plans are disabled and uses the name from the Pod spec in notifications if it selects that name.
+
+#### When `image` in the container status is a config ID {#kubernetes-config-id-image}
 
 With containerd, `image` can be the image config ID (`sha256:…`) when the node holds the image without a tag.
 This can happen, for example, after pulling an image specified only by digest.
 
 When `image` is a config ID, KestreLynx uses the same container's `imageID` to choose the running image reference.
-
-| Contents of `imageID` | Value used as the running image reference |
-| --- | --- |
-| A reference containing a repository and digest, such as `ghcr.io/example/app@sha256:…` | The repository and digest from `imageID` |
-| A value without a repository | The original `image` value |
+An example of an `imageID` containing a repository and digest is `ghcr.io/example/app@sha256:…`.
 
 Using the repository and digest avoids displaying only the config ID in the notification's image field.
 It also allows comparison with a digest reference in the Pod spec.
+
+#### Using the image name in the Pod spec {#kubernetes-spec-image-name}
+
+When a node holds the same image under multiple tags, `image` in the container status may report a different tag from the one in the Pod spec.
+For example, building a commit that leaves the image content unchanged can give the same image a new tag.
+
+KestreLynx checks whether the two names refer to the same image when all of the following conditions are met.
+
+- The image name in the Pod spec differs from the running image name determined from the status
+- The image name in the Pod spec, the name determined from `image` in the container status, and `imageID` in the status all refer to the same repository
+- `imageID` contains a digest, and the OS and architecture of the node running the container are known
+
+How KestreLynx checks whether the names refer to the same image depends on the image name in the Pod spec.
+
+| Image name in the Pod spec | Check |
+| --- | --- |
+| The digest in the Pod spec matches the digest in `imageID` | KestreLynx treats the names as referring to the same image without a registry lookup |
+| All other cases | KestreLynx resolves the tag in the Pod spec (or the digest if specified) and the digest in `imageID` through the registry and checks whether they point to the same image manifest for the OS and architecture of the node running the container |
+
+KestreLynx uses the result to determine the running image name as follows.
+
+| Result | Running image name |
+| --- | --- |
+| Both names refer to the same image | The name from the Pod spec, with the repository name written as reported in the status and the tag and digest from the spec |
+| The image content differs, or KestreLynx cannot read the registry to confirm that the images are the same | The name determined from the status |
+
+#### Registry lookups {#kubernetes-spec-name-lookup}
+
+For the communication destinations and the information KestreLynx retrieves to match image names, see [Matching Kubernetes image names](outbound-communication.md#kubernetes-image-lookup).
+KestreLynx uses the [`registries` credentials](outbound-communication.md#registry-credential-destinations) for authentication.
+
+Each time KestreLynx retrieves the container list, registry lookups are limited to 20 image names and 30 seconds in total.
+KestreLynx looks up the remaining names the next time it retrieves the container list.
+
+KestreLynx normally remembers confirmed matches between image names until it restarts.
+While a match is stored, KestreLynx skips registry lookups under the same conditions.
+
+KestreLynx logs a message beginning with `image names of pod specs:` when it selects the name from the Pod spec after a registry lookup or cannot compare the images through the registry.
+
+#### Detection history when the image name changes {#kubernetes-name-switch-history}
+
+When the running image name switches from the name reported in the status to the name in the Pod spec or switches back, KestreLynx carries over the detection history to the new name.
+The first detection date, mutes, and other history carry over even if that scan fails.
+
+When the detection history carries over, the Slack notification for that scan shows the [“Image reference updated”](slack-package-display.md#image-change-labels) line once, just as it does for a tag update.
+
+### Matching image names in remediation plans {#kubernetes-image-comparison}
+
+Before looking for candidates for a published image, KestreLynx compares the image name in the Pod spec with the running image name determined as described above.
+It normalizes abbreviated repository names and compares tags and digests.
 
 KestreLynx groups the running containers it observed by their running image reference.
 The group includes containers from different Pods or workloads, and each container's spec reference is compared with its running image reference.
@@ -133,7 +190,7 @@ The following references and content must match.
 
 | Check | Values that must match |
 | --- | --- |
-| Image reference | The references in the init container's spec and status, and the running container's reference |
+| Image reference | The image name in the init container's spec, the init container's image name [determined the same way](#kubernetes-running-image-name), and the running container's image name |
 | Image content | The content of the image used by the init container and that of the running container's image |
 
 Once the references and content match, KestreLynx uses the compared running container's scan results to check the init container.

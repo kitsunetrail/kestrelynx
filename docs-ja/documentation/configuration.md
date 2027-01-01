@@ -66,6 +66,9 @@ Kubernetesモードで`schedule.run_on_start`が有効な場合、最初のス�
 | `password` | はい | なし | 空白・制御文字を含まない、空でないパスワードまたはアクセストークンです。 |
 | `token_hosts` | いいえ | `[]` | 認証情報を送ってよい追加のtoken serviceのホスト一覧で、各値の形式は`host`と同じです。Docker Hubの認証には`host: docker.io`と`token_hosts: [auth.docker.io]`を指定します。 |
 
+GitHub Container Registry（`ghcr.io`）からイメージを取得するには、`password`に`read:packages`スコープのpersonal access token (classic)を指定してください。
+fine-grained personal access tokenは使えません。
+
 Trivyが使う環境変数と`token_hosts`の制限の例外、および送付先とリダイレクトの制限は[認証情報の送付範囲](outbound-communication.md#credential-destinations)、設定手順は[非公開イメージの認証](remediation-setup.md#configure-registry-auth)を参照してください。
 
 ## スケジュール {#schedule}

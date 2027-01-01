@@ -86,7 +86,7 @@ The table shows where each image name comes from and which parts must match.
 | Source | Value read | Parts that must match |
 | --- | --- | --- |
 | The Pod declaration in the cluster | The target container `image` in the Pod spec | Image repository name and tag |
-| The image actually running | The target container image name obtained from Pod status | Image repository name and tag |
+| The image actually running | The target container’s image name as described in [Determining the running image name](remediation-kubernetes-logic.md#kubernetes-running-image-name) | Image repository name and tag |
 | The manifest on GitHub | The `image` of the container being edited | Image repository name and tag |
 
 The document and container to edit are selected using the following conditions.

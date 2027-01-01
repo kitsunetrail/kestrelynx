@@ -1,5 +1,5 @@
 ---
-description: "Trace outbound connections from KestreLynx and Trivy, check where GitHub tokens and registry credentials go, and see how work containers use the network."
+description: "See where KestreLynx and Trivy connect, where GitHub App credentials, GitHub tokens, and image registry credentials go, and how work containers use the network."
 ---
 
 # Outbound communication
@@ -34,6 +34,7 @@ The table lists communication conditions based on enabled features and work need
 | [Java advisories](#java-runtime-download) | [`scan.java_runtime.enabled`](configuration.md#scan) is enabled (default: enabled) | None |
 | [Image layers for Java runtime checks](#java-runtime-download) | Java runtime checks and [`scan.java_runtime.read_images`](configuration.md#scan) are enabled (both enabled by default) and layers need to be fetched | Image repository name and digests to the registry, or image ID to Docker Engine |
 | [CVE record downloads](#cve-record-download) | Only when [`scan.cve_record_severity.enabled`](configuration.md#scan) is enabled (default: enabled) and Trivy reports CVEs with `UNKNOWN` severity during a scan | CVE IDs with UNKNOWN severity |
+| [Matching Kubernetes image names](#kubernetes-image-lookup) | The image name in the Pod spec differs from the one determined from the container status and a registry lookup is needed | Image repository name, tag, and digest |
 | [Trivy downloads](#trivy-downloads) | [Every time a scan runs](configuration.md#schedule) | Names, tags, and digests of requested images |
 | [GitHub communication](#github-communication) | Reads require [remediation planning](configuration-remediation.md#remediation-basics), and writes require remediation PRs or [CI rebuilds](configuration-remediation.md#remediation-rebuild-workflow) (each disabled by default) | Repository and source identifiers, PR contents, workflow filename, branch, inputs, and run ID |
 | [Image candidate downloads](#candidate-registry-communication) | [Remediation planning](configuration-remediation.md#remediation-basics) is enabled (default: disabled) | Image names, tags, and digests |
@@ -151,6 +152,28 @@ Setting `scan.cve_record_severity.enabled` to `false` disables retrieval and sev
 
 See [Severity](scan-logic.md#severity) for scoring rules and retrieval failure handling, and [Threat intelligence updates](scan-logic.md#intel-cache) for refresh rules.
 
+### Matching Kubernetes image names {#kubernetes-image-lookup}
+
+During Kubernetes scans, KestreLynx itself checks with the registry whether the image name in the Pod spec and the name determined from the container status refer to the same image.
+
+This communication occurs only if the two names differ for at least one container.
+It can occur even when remediation plans are disabled.
+
+The following table lists the destinations used to match image names, when communication occurs, and what KestreLynx retrieves.
+
+| Destination | When communication occurs | Information retrieved |
+| --- | --- | --- |
+| Registry specified by the image name (`registry-1.docker.io` for Docker Hub) | A registry lookup is needed | Image manifest and image configuration (config) |
+| Token service specified by the registry (`auth.docker.io` for Docker Hub) | Only when the registry requires authentication | Temporary token for reading from the registry |
+| Redirect destination returned by the registry | Only when the registry returns an HTTPS redirect | Information requested from the registry |
+
+Requests include the image repository name, tag, and digest.
+
+KestreLynx uses the credentials in `registries` for authentication.
+The restrictions in [Credential destinations](#registry-credential-targets) and [When KestreLynx reads registries](#registry-credential-kestrelynx) apply to credential destinations and the addresses KestreLynx can connect to.
+
+See [Determining the running image name](remediation-kubernetes-logic.md#kubernetes-running-image-name) for registry lookup conditions and limits.
+
 ### Trivy downloads {#trivy-downloads}
 
 Trivy retrieves the following data for ordinary scans and scans that compare states before and after updates in remediation plans.
@@ -174,10 +197,16 @@ See [Scan comparison conditions](remediation-logic.md#comparison-conditions) for
 A remediation plan proposes updates to resolve vulnerabilities.
 [Source mappings](configuration-remediation.md#remediation-mappings) associate running containers with GitHub repositories and files.
 
-KestreLynx specifies repository names, branches, file paths, and similar identifiers in the following reads and writes to `api.github.com`.
+The main KestreLynx program and the GitHub App registration command make the following read and write requests to `api.github.com`.
 
 | Operation | Information retrieved or sent | When communication occurs |
 | --- | --- | --- |
+| Read | Whether the owner is a user or an organization (`GET /users/{owner}`, anonymously) | GitHub App registration starts |
+| Write | Code exchanged for the app credentials (`POST /app-manifests/{code}/conversions`, anonymously) | The registration command retrieves the app ID and private key during GitHub App registration |
+| Read | List of app installations (`GET /app/installations`) | KestreLynx checks whether the app is installed for the owner during registration or app authentication |
+| Write | Request for an installation access token (`POST /app/installations/{id}/access_tokens`) | KestreLynx accesses a repository through the installed app |
+| Read | App name and permissions (`GET /app`) | KestreLynx checks the permissions configured for the app |
+| Read | Account name of the token user (`GET /user`) | KestreLynx authenticates with a token and checks the author before posting a recheck comment on a package removal PR |
 | Read | Configured repositories, branches, and source files | Remediation planning checks sources |
 | Read | Information used to match existing PRs and past operation results | PR processing is enabled |
 | Write | Create commits, branches, and PRs, and replace older PRs | PR processing is enabled and write conditions are met |
@@ -185,6 +214,9 @@ KestreLynx specifies repository names, branches, file paths, and similar identif
 | Read | Specified workflow file under `.github/workflows/` at the commit used for the plan | KestreLynx checks the `no_cache` declaration for an upgrade of all OS packages |
 | Write | Repository name, workflow filename, `base_branch`, a request to return run information, and the value of `no_cache` if needed | KestreLynx requests a rebuild |
 | Read | Run status and result retrieved by run ID | KestreLynx obtained the run ID at startup and checks the run result in the next cycle or a later cycle |
+
+During [GitHub App registration](remediation-setup.md#register-github-app), your browser opens `kestrelynx.dev` (the start, callback, and completion pages) and `github.com`.
+The KestreLynx host does not connect to `kestrelynx.dev` or `github.com` for registration.
 
 Enabling [CI rebuilds](configuration-remediation.md#remediation-rebuild-workflow) causes writes to GitHub even when remediation PRs are disabled.
 A rebuild request sends the string `"true"` as a workflow input only when `no_cache` is specified.
@@ -396,31 +428,34 @@ See [Checking for new releases](configuration.md#release-check) for the setting 
 
 This section explains credential destinations and the restrictions applied by each program.
 
-### GitHub tokens {#github-token-destinations}
+### GitHub credentials {#github-token-destinations}
 
-KestreLynx selects tokens from [GitHub access settings](configuration-remediation.md#remediation-github) using the following rules.
+This section explains where KestreLynx sends GitHub App credentials and GitHub tokens from `config.yml`.
+
+The following table lists the destination for each type of credential.
+
+| Credential | Destination |
+| --- | --- |
+| GitHub App private key | Never sent outside the KestreLynx host |
+| Short-lived JWT signed with the private key | Only `api.github.com` over HTTPS |
+| Issued installation access token | Only `api.github.com` over HTTPS |
+| GitHub tokens in `config.yml` (`remediation.github.tokens` and `remediation.github.token`) | Only `api.github.com` over HTTPS |
+
+KestreLynx does not include any of these credentials in the inputs of workflows it starts for rebuilds.
+
+See [Credential checks](remediation-logic.md#credential-check) for the credentials used for each owner.
+See [GitHub tokens](configuration-remediation.md#remediation-github) for required token permissions.
+
 The owner is the `owner` part of the repository name `owner/name`.
+The following table shows how KestreLynx handles redirects for each type of GitHub request.
 
-- Use the token in `remediation.github.tokens` matching the target repository owner
-- If no owner entry matches, use the default `remediation.github.token`
-- If no token is available and the only operation is reading source files from a public repository, send no token
-
-If a token required for remediation PRs or CI rebuilds is missing, KestreLynx reports a configuration error at startup.
-
-Starting a rebuild requires Contents: Read and Actions: Read and write permissions for the target repository.
-A token with Actions: Read and write permissions can also cancel and rerun workflows.
-
-The only write KestreLynx performs for a rebuild is to start the specified workflow.
-KestreLynx does not include the GitHub token in workflow inputs.
-
-The following rules govern token destinations and redirects.
-Redirects within `api.github.com` are handled differently for reads and writes.
-
-- Send tokens only to `api.github.com` over HTTPS and reject redirects to other hosts
-- For read requests redirected to another owner, select the token again for the destination owner
-- For read requests, reject redirects to URLs without an owner when owner-specific tokens are configured and the redirected request carries a token
-- For read requests with only the default token configured, follow redirects to URLs without an owner as well
-- Never follow redirects for write requests, regardless of token configuration
+| Request | Redirect destination | Credential settings | Redirect handling |
+| --- | --- | --- | --- |
+| All requests | Another host or a non-HTTPS URL | — | Reject |
+| Requests authenticated as a GitHub App (requests with a JWT) and write requests | Within `api.github.com` | — | Do not follow |
+| Read requests | URL on `api.github.com` containing an owner | — | Follow and select credentials again for the owner at the redirect destination |
+| Read requests | URL on `api.github.com` without an owner | The redirected request carries credentials and either a GitHub App is registered or per-owner tokens (`remediation.github.tokens`) are configured | Reject |
+| Read requests | URL on `api.github.com` without an owner | No GitHub App is registered and only the default token (`remediation.github.token`) is configured | Follow |
 
 ### Image registry credentials {#registry-credential-destinations}
 
@@ -431,7 +466,7 @@ The programs that use the credentials and their purposes are listed below.
 
 | Program using credentials | When they are used | How destinations are restricted |
 | --- | --- | --- |
-| KestreLynx | Reading update candidate tags and image information for remediation plans | Sends requests itself and restricts destinations |
+| KestreLynx | Matching Kubernetes image names or reading update candidate tags and image information for remediation plans | Sends requests itself and restricts destinations |
 | Trivy | Downloading images to scan | KestreLynx checks destinations before passing credentials to Trivy |
 
 #### Credential destinations {#registry-credential-targets}

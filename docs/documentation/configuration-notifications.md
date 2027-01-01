@@ -38,6 +38,10 @@ KestreLynx logs a warning at startup and on every scan, then writes the followin
 | --- | --- |
 | `scan results` | Scan totals for images scanned, images with findings, findings by severity, images with an unsupported OS, and scan errors, plus new and resolved counts since the previous scan in `diff` mode |
 | `image results` | One entry per image with findings, showing the image name, affected package count, how many of those packages have fixes, and findings by severity |
+| `fix plan item` | One entry per running image with `image` and `category` (decision), plus `reason`, `candidate` (target image), and `detail` when available |
+| `fix plan dockerfile item` | One entry per Dockerfile `FROM` instruction with `repo`, `path`, and `category`, plus `base` (current base image), `reason`, `candidate` (target base image), and `detail` when available |
+| `fix plan dependency item` | One entry per dependency file directory with `repo`, `directory`, and `category`, plus `manager`, `reason`, and `detail` when available |
+| `fix plan removal item` | When package removal PRs are enabled, one entry per Dockerfile build stage with `repo`, `path`, and `category`, plus `stage`, `reason`, and `detail` when available |
 | `pull request unit` | When remediation PRs are enabled, the status, repository, and path for each update unit, the PR number and URL if a PR exists, and the reason if available |
 | `pull request problem` | When remediation PRs are enabled, a warning about a problem preventing PR creation |
 | `rebuild request` | Repository, workflow, branch, start result, link to the run, run result, result of the check of the running images, and the reason if available |

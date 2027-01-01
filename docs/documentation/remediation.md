@@ -4,10 +4,6 @@ description: "See how KestreLynx uses findings in running images to propose upda
 
 # Remediation plans and pull requests
 
-!!! warning "Experimental feature"
-
-    Remediation plans and fix pull requests are experimental features. Their configuration, notifications, and PR formats may change.
-
 ## Overview {#overview}
 
 Remediation plans propose changes based on findings in running images. Enable fix PRs to open pull requests for eligible changes in the configured GitHub repositories.

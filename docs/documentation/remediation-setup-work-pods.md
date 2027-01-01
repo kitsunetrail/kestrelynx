@@ -11,7 +11,7 @@ KestreLynx runs npm, pnpm, pip, uv, Go, Gradle, Rust, Ruby, and PHP updates in d
 
 Maven updates use KestreLynx to edit `pom.xml` and Trivy to scan it, so they do not require work Pod setup.
 
-First, follow [Preparing GitHub access](remediation-setup.md#prepare-github-access) to configure a GitHub token with the permissions required for remediation PRs.
+First, follow [Preparing GitHub access](remediation-setup.md#prepare-github-access) to register a GitHub App for each owner or configure a GitHub token with the permissions required for remediation PRs.
 Only if you are updating language packages, follow [Mapping the source](remediation-setup.md#map-source) to set `dependencies.directory` in the target entry in `remediation.mappings`.
 
 Prepare work Pods in this order.
@@ -21,7 +21,7 @@ Prepare work Pods in this order.
 3. Run the commands in [Applying the manifests](#work-pod-apply)
 4. Follow [Configuration](#work-pod-config) to configure the work namespace, then return to the appropriate section of the Kubernetes setup guide
 
-    - For language package updates, return to [Enabling remediation pull requests](getting-started-kubernetes.md#kubernetes-pull-requests)
+    - For language package updates, return to [Enabling remediation plans and pull requests](getting-started-kubernetes.md#kubernetes-fix-plans)
     - For package removal pull requests, return to [Enabling package removal pull requests](getting-started-kubernetes.md#kubernetes-removal)
 
 See [Terms](index.md#terms) for the terminology used on this page.
@@ -203,5 +203,5 @@ Add the work Pod settings, then return to the Kubernetes setup guide.
 
 2. Return to the appropriate section of the Kubernetes setup guide
 
-    - For language package updates, return to [Enabling remediation pull requests](getting-started-kubernetes.md#kubernetes-pull-requests) to enable PR creation, apply the configuration, and verify startup and processing results
+    - For language package updates, return to [Enabling remediation plans and pull requests](getting-started-kubernetes.md#kubernetes-fix-plans), apply the work namespace settings, and check the fix targets and PR status in the scan after GitHub App registration
     - For package removal pull requests, return to [Enabling package removal pull requests](getting-started-kubernetes.md#kubernetes-removal)

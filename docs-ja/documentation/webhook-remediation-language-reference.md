@@ -181,7 +181,7 @@ description: "language_itemsには、KestreLynxのWebhookが依存ファイル�
 | `files` | objectの配列 | [取得したファイル](#language-source-file-fields)の一覧 | 省略 |
 | `absent` | stringの配列 | 入力の確認時に探したものの、存在しなかったファイルのリポジトリ内パス | 省略 |
 | `trees` | objectの配列 | Rustワークスペース内のパッケージを`*`で集めたディレクトリ、Rubyの依存ファイルや読み込み先を探したディレクトリ、またはPHPで依存のコードやmerge-pluginの読み込み先を探したディレクトリのパス（`path`）と計画時のGitツリーのSHA（`sha`） | 省略 |
-| `origin` | string | 取得元の設定の由来 | `""` |
+| `origin` | string | 取得元の決まり方 | `""` |
 | `confidence` | string | 稼働イメージと取得元の対応付けの根拠 | `""` |
 
 `origin`の値は次のとおりです。
@@ -189,12 +189,18 @@ description: "language_itemsには、KestreLynxのWebhookが依存ファイル�
 | 値 | 意味 |
 | --- | --- |
 | `config` | 利用者の設定で指定した取得元 |
+| `automatic` | KestreLynxが自動で決めた取得元 |
+
+同じ依存ファイルのディレクトリに関わるワークロードのうち、1つでも`remediation.mappings`に書いた対応付けがあれば、`origin`は`config`です。
 
 `confidence`の値は次のとおりです。
 
 | 値 | 意味 |
 | --- | --- |
 | `asserted` | 利用者が明示した対応付け |
+| `inferred` | KestreLynxが読み取った内容から決めた対応付けで、人が明示しておらず、検証もしていない |
+
+`origin`が`automatic`のとき、`confidence`は`inferred`です。
 
 依存ファイルと稼働パッケージの名前や版が一致しても、そのファイルから稼働イメージをビルドしたことまでは確認していません。
 確認する範囲は[ソースの確認](remediation-logic.md#source-verification)を参照してください。

@@ -12,24 +12,81 @@ Kubernetesのマニフェスト、Kustomize、Helmのvaluesについて、タグ
 
 ## Kubernetesのイメージ名と再取得 {#kubernetes-image-references}
 
-Podのspecに書かれたイメージ名が、稼働イメージの名前と同じかを確かめます。
-配布イメージの候補を調べる前に行います。
+### 稼働イメージの名前の決め方 {#kubernetes-running-image-name}
 
-リポジトリ名の省略を補って正規化し、タグとdigestを比較します。
-稼働イメージの名前には、通常はPodの`status.containerStatuses[].image`を使います。
+KestreLynxは、コンテナの一覧を取得するとき、まずPodの状態から稼働イメージの名前を決めます。
+コンテナの状態に応じて、稼働イメージの名前に使う値は次のとおりです。
+
+| コンテナの状態 | 稼働イメージの名前に使う値 |
+| --- | --- |
+| 状態の`image`がイメージ名（通常） | `status.containerStatuses[].image` |
+| 状態の`image`がconfigのIDで、`imageID`がリポジトリとdigestを含む | `imageID`のリポジトリとdigest |
+| 状態の`image`がconfigのIDで、`imageID`がリポジトリを含まない | 元の`image`の値 |
+| 状態から決めた名前がspecのイメージ名と違い、同じイメージと確認できた | specのイメージ名 |
+
+通常のinit containerが使ったイメージを確認するときも、同じ方法で名前を決めます。
+修正計画が無効でもこの確認を行い、specの名前を採用した場合は通知にもその名前を使います。
+
+#### 状態の`image`がconfigのIDの場合 {#kubernetes-config-id-image}
 
 containerdでは、ノードがイメージをタグなしで保持していると、`image`がイメージconfigのID（`sha256:…`）になることがあります。
 例えば、digestだけで指定して取得した場合が該当します。
 
 `image`がconfigのIDの場合は、同じコンテナの`imageID`を確認して、稼働イメージの名前を選びます。
-
-| `imageID`の内容 | 稼働イメージの名前に使う値 |
-| --- | --- |
-| `ghcr.io/example/app@sha256:…`のようなリポジトリとdigestを含む名前 | `imageID`のリポジトリとdigest |
-| リポジトリを含まない値 | 元の`image`の値 |
+`ghcr.io/example/app@sha256:…`は、リポジトリとdigestを含む`imageID`の例です。
 
 リポジトリとdigestを使える場合は、通知のイメージ欄にconfigのIDだけが表示されるのを避けられます。
 Podのspecに書かれたdigestを含むイメージ名とも照合できます。
+
+#### specのイメージ名を使う場合 {#kubernetes-spec-image-name}
+
+ノードが1つのイメージを複数のタグで保持していると、コンテナの状態の`image`がPodのspecとは別のタグを報告することがあります。
+例えば、イメージの中身が変わらないコミットをビルドして、同じイメージに新しいタグが付いた場合です。
+
+次の条件をすべて満たす場合に、2つの名前が同じイメージを指すかどうかを確認します。
+
+- specのイメージ名と、状態から決めた稼働イメージの名前が違う
+- specのイメージ名、状態の`image`から決めた名前、状態の`imageID`が同じリポジトリを指す
+- `imageID`にdigestがあり、実行ノードのOSとアーキテクチャが分かる
+
+同じイメージかどうかの確かめ方は、specのイメージ名によって異なります。
+
+| specのイメージ名 | 確かめ方 |
+| --- | --- |
+| specに書かれたdigestが`imageID`のdigestと同じ | レジストリに問い合わせずに、同じイメージとして扱う |
+| それ以外 | specのタグ（digestの指定があればdigest）と`imageID`のdigestをレジストリで解決し、実行ノードのOSとアーキテクチャで同じイメージマニフェストを指すかを比べる |
+
+確かめた結果に応じて、稼働イメージの名前を次のように決めます。
+
+| 確かめた結果 | 稼働イメージの名前 |
+| --- | --- |
+| 同じイメージ | specの名前（リポジトリ名は状態が報告する書き方のまま、タグとdigestはspecのもの） |
+| イメージの中身が違う、またはレジストリを読めずに同じイメージと確認できない | 状態から決めた名前 |
+
+#### レジストリへの問い合わせ {#kubernetes-spec-name-lookup}
+
+イメージ名の照合に使う通信先と取得する情報は、[Kubernetesのイメージ名の照合](outbound-communication.md#kubernetes-image-lookup)を参照してください。
+認証には[`registries`の認証情報](outbound-communication.md#registry-credential-destinations)を使います。
+
+1回の一覧取得でレジストリに問い合わせるイメージ名は20件まで、問い合わせの時間は合計30秒までです。
+残りの名前は次回の一覧取得で問い合わせます。
+
+同じイメージと確認できた名前は、通常はKestreLynxの再起動まで記憶します。
+記憶している間は、同じ条件でレジストリに問い合わせません。
+
+レジストリでの確認によりspecの名前を採用したときや、レジストリで比較できなかったときは、`image names of pod specs:`で始まるメッセージをログに記録します。
+
+#### 名前が切り替わったときの検出履歴 {#kubernetes-name-switch-history}
+
+稼働イメージの名前が状態の報告する名前からspecの名前に切り替わったときも、元の名前に戻ったときも、検出履歴を新しい名前に引き継ぎます。
+その回のスキャンに失敗しても、初回検出の日付やミュートなどは引き継がれます。
+
+引き継いだ回のSlack通知には、タグを更新したときと同じ[「イメージ参照の更新」](slack-package-display.md#image-change-labels)の行を1回表示します。
+
+### 修正計画でのイメージ名の照合 {#kubernetes-image-comparison}
+
+配布イメージの候補を調べる前に、Podのspecに書かれたイメージ名と、上の方法で決めた稼働イメージの名前を照合します。
+リポジトリ名の省略を補って正規化し、タグとdigestを比較します。
 
 確認するコンテナは、KestreLynxが観測した稼働コンテナから、稼働イメージの名前が同じものを集めます。
 Podやワークロードが異なっていても含め、各コンテナのspecのイメージ名を、そのコンテナの稼働イメージ名と比べます。
@@ -133,7 +190,7 @@ KestreLynxは、通常のinit containerが使ったイメージをPodのstatus�
 
 | 確認項目 | 一致が必要な内容 |
 | --- | --- |
-| イメージ名 | init containerのspec・statusと稼働コンテナのイメージ名 |
+| イメージ名 | init containerのspecのイメージ名、[同じ方法で決めた](#kubernetes-running-image-name)init containerのイメージ名、稼働コンテナのイメージ名 |
 | イメージの中身 | init containerが使用したイメージと稼働コンテナのイメージの中身 |
 
 名前と中身の一致を確認できた場合は、比較した稼働コンテナのスキャン結果をinit containerの確認に使います。

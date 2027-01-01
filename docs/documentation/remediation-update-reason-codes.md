@@ -379,11 +379,18 @@ See [Rebuild status values](remediation-reason-codes.md#rebuild-status-values) f
 
 ### Correcting workflow settings {#rebuild-workflow-reasons}
 
-The following reasons apply when the workflow lacks a trigger or the rebuild request does not match the declared inputs.
+For automatic fix targets, KestreLynx checks for `workflow_dispatch`, the `no_cache` input, and `pull: true`, in that order, before sending a rebuild request.
+If more than one is missing, only the first applicable reason appears in the notification and in the webhook's `rebuilds[].reason`.
+
+For manual mappings, `rebuild_no_dispatch_trigger` appears when GitHub rejects the rebuild request because the workflow lacks `workflow_dispatch`.
+
+The following table lists reasons related to workflow settings and how to correct them.
 
 | Code | Meaning | Details |
 | --- | --- | --- |
 | `rebuild_no_dispatch_trigger` | ``the workflow has no `workflow_dispatch` trigger`` | Add `workflow_dispatch` to `on` in the target workflow |
+| `rebuild_no_cache_input` | ``the workflow's `workflow_dispatch` does not declare the `no_cache` input`` | Declare `no_cache` under `on.workflow_dispatch.inputs` and omit `type` or set it to `boolean` or `string` |
+| `rebuild_no_base_pull` | ``the build step of the workflow has no `pull: true` `` | Add `pull: true` to `with` in the `docker/build-push-action` build step |
 | `rebuild_unexpected_input` | ``the workflow's `workflow_dispatch` does not declare an input the request carries`` | Check the `on.workflow_dispatch.inputs.no_cache` declaration in the workflow on `base_branch` |
 | `rebuild_required_input` | ``the workflow's `workflow_dispatch` has a required input the request does not carry`` | Review the required inputs so that the workflow can start without inputs |
 
@@ -405,7 +412,7 @@ The following reasons apply when GitHub does not accept the token or the specifi
 | `rebuild_ref_not_found` | ``the branch named by `base_branch` was not found`` | Set `base_branch` in the mapping to the name of a branch in the target repository |
 
 The token also needs read access to Contents in the target repository.
-See [Preparing GitHub access](remediation-setup.md#prepare-github-access) for token permissions and [Specifying the workflow in the Dockerfile mapping](remediation-setup-rebuild.md#map-rebuild-workflow) for a mapping example.
+See [Preparing GitHub access](remediation-setup.md#prepare-github-access) for GitHub App registration and token permissions and [Specifying the workflow in the Dockerfile mapping](remediation-setup-rebuild.md#map-rebuild-workflow) for a mapping example.
 
 ### Requests GitHub did not accept {#rebuild-refusal-reasons}
 

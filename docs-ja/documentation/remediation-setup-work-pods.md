@@ -11,7 +11,7 @@ npm・pnpm・pip・uv・Go・Gradle・Rust・Ruby・PHPの更新は、利用者�
 
 Mavenの更新はKestreLynxによる`pom.xml`の編集とTrivyの検査で行うため、作業用Podの準備は不要です。
 
-先に[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)で、修正PRに必要な権限を持つGitHub tokenを設定してください。
+先に[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)に従い、所有者ごとにGitHub Appを登録するか、修正PRに必要な権限を持つtokenを設定してください。
 言語パッケージを更新する場合だけ、[ソースの対応付け](remediation-setup.md#map-source)に従い、更新対象の`remediation.mappings`に`dependencies.directory`を設定してください。
 
 作業用Podの準備は、次の順に進めます。
@@ -21,7 +21,7 @@ Mavenの更新はKestreLynxによる`pom.xml`の編集とTrivyの検査で行う
 3. [マニフェストの適用](#work-pod-apply)のコマンドを実行する
 4. [設定](#work-pod-config)に従って作業用namespaceを設定し、目的に応じてKubernetesのセットアップの次の手順に戻る
 
-    - 言語パッケージの更新を準備する場合は、[修正PRを有効にする](getting-started-kubernetes.md#kubernetes-pull-requests)に戻る
+    - 言語パッケージの更新を準備する場合は、[修正計画と修正PRを有効にする](getting-started-kubernetes.md#kubernetes-fix-plans)に戻る
     - パッケージの削除PRを準備する場合は、[パッケージの削除PRを有効にする](getting-started-kubernetes.md#kubernetes-removal)に戻る
 
 このページで使う用語は[用語](index.md#terms)を参照してください。
@@ -203,5 +203,5 @@ Podの安全策と実行条件は[作業用Podの実行](remediation-worker-logi
 
 2. 目的に応じてKubernetesのセットアップの次の手順に戻る
 
-    - 言語パッケージの更新を準備する場合は、[修正PRを有効にする](getting-started-kubernetes.md#kubernetes-pull-requests)に戻り、PR作成を有効にして設定を反映し、起動と処理結果を確認する
+    - 言語パッケージの更新を準備する場合は、[修正計画と修正PRを有効にする](getting-started-kubernetes.md#kubernetes-fix-plans)に戻り、作業用namespaceの設定を反映して、GitHub Appの登録後のスキャンで修正先とPRの状態を確認する
     - パッケージの削除PRを準備する場合は、[パッケージの削除PRを有効にする](getting-started-kubernetes.md#kubernetes-removal)に戻る

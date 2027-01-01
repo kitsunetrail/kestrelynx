@@ -1,5 +1,5 @@
 ---
-description: "Configure GitHub access, source mappings, CI rebuilds, processing limits, package removal, and work containers for KestreLynx remediation plans and PRs."
+description: "Configure GitHub tokens, source mappings, rebuild workflows, processing limits, package removal, and work containers for KestreLynx remediation plans and PRs."
 ---
 
 # Settings for remediation plans and pull requests
@@ -8,29 +8,48 @@ See the [remediation overview](remediation.md#contents) for an entry point and [
 
 ## Basic settings {#remediation-basics}
 
-Configure whether to enable remediation plans and remediation PRs and where to store records.
-To enable CI rebuilds, first enable remediation plans, then set [`rebuild_workflow`](#remediation-rebuild-workflow) for each mapping.
+Configure whether to enable remediation plans, remediation PRs, and CI rebuilds for automatic fix targets, and where to store records.
+To start a rebuild with a manual mapping, use [`rebuild_workflow`](#remediation-rebuild-workflow).
 
 See [Plan and PR execution scope](remediation-logic.md#plan-and-pr-execution) for the processing enabled by each setting, and [Stored files](remediation-pr-logic.md#stored-records) for stored content.
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
-| `remediation.enabled` | no | `false` | Enable remediation plans in Docker or Kubernetes mode. |
-| `remediation.pull_requests.enabled` | no | `false` | Enable remediation pull requests. Requires remediation plans and a GitHub token. |
+| `remediation.enabled` | no | Depends on GitHub App registration | On Docker and Kubernetes, `true` enables remediation plans and `false` disables them even if a GitHub App is registered. |
+| `remediation.pull_requests.enabled` | no | Depends on GitHub App registration | With `true`, KestreLynx creates remediation PRs using a GitHub App or a token, and with `false`, it creates no remediation PRs even if a GitHub App is registered. |
+| `remediation.rebuild.enabled` | no | `false` | When set to `true`, KestreLynx starts the build workflows it finds for automatic fix targets that are ready for rebuilds. |
 | `remediation.storage_dir` | no | `/var/lib/kestrelynx/remediation` | Absolute directory for plans, delivery records, PR records, rebuild request records, the tool cache, the fetched runtime table, and records of fetched work images. |
+
+If you omit either of the following settings, KestreLynx checks for registered GitHub Apps on each scan and acts as follows.
+
+| Omitted setting | Behavior |
+| --- | --- |
+| `remediation.enabled` | Remediation plans are enabled if at least one GitHub App is registered. |
+| `remediation.pull_requests.enabled` | If at least one GitHub App is registered, KestreLynx enables remediation PRs and uses only GitHub Apps for writes, without using tokens from `config.yml`. |
+
+If you omit `remediation.enabled`, any of the following settings enables remediation plans regardless of GitHub App registration.
+
+- `remediation.pull_requests.enabled: true`
+- `remediation.rebuild.enabled: true`
+- `remediation.package_removal.enabled: true`
+- `rebuild_workflow`
+
+Specifying both `remediation.rebuild.enabled: true` and `remediation.enabled: false` causes a configuration error.
+
+When KestreLynx starts a rebuild with `remediation.rebuild.enabled: true`, the entire workflow runs, including deployment if the workflow deploys the image.
+For instructions, see “Enabling CI rebuilds” in the setup guide for [Docker](getting-started-docker.md#docker-rebuilds), [Docker Compose](getting-started-compose.md#compose-rebuilds), or [Kubernetes](getting-started-kubernetes.md#kubernetes-rebuilds).
 
 Changing `state.path` does not change the storage location specified by `remediation.storage_dir`.
 
-## GitHub access {#remediation-github}
+## GitHub tokens {#remediation-github}
 
-Configure the tokens used to read source files on GitHub, create and manage remediation PRs, start rebuilds, and check run results.
+Configure GitHub tokens for repositories whose owners have no registered GitHub App.
+KestreLynx does not use the tokens configured in this section for repositories whose owners have a registered GitHub App.
 
-When remediation PRs are enabled, every repository in `remediation.mappings` requires a token.
-Even when remediation PRs are disabled, the repository in each mapping that specifies `rebuild_workflow` requires a token.
+For instructions, see “Using a token instead of a GitHub App” in the setup guide for [Docker](getting-started-docker.md#docker-token), [Docker Compose](getting-started-compose.md#compose-token), or [Kubernetes](getting-started-kubernetes.md#kubernetes-token).
+See [Credential checks](remediation-logic.md#credential-check) for the authentication method selected for each owner and how KestreLynx handles missing credentials.
 
-If the owner of a repository that requires a token is not listed in `tokens` and no default token is configured, KestreLynx reports a startup error.
-
-KestreLynx selects tokens from the following settings.
+The following table lists the GitHub token settings.
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
@@ -59,14 +78,16 @@ See [Credential destinations](outbound-communication.md#credential-destinations)
 
 ## Source mappings {#remediation-mappings}
 
-Use `remediation.mappings` to specify the GitHub repository and source files associated with each running container.
-KestreLynx reads these files to create remediation plans and uses them as update targets when remediation PRs are enabled.
+For running workloads not listed in `remediation.mappings`, KestreLynx [automatically selects the fix target](remediation-setup.md#automatic-targets) from the repositories the GitHub App is installed on.
+If KestreLynx cannot determine the fix target or you use a token instead of a GitHub App, write a mapping between the workload and the files on GitHub.
 
+For workloads and repositories with a manual mapping, KestreLynx uses only the sources listed in the mapping.
 All sources in one entry use the same `repository` and `base_branch`.
-For sources in different repositories or on different branches, create separate entries with the same `workload`.
 
-To start a rebuild, specify `dockerfile` and [`rebuild_workflow`](#remediation-rebuild-workflow) in the same entry.
+For sources in different repositories or on different branches, create separate entries with the same `workload`.
 See [Supported input formats](remediation-reference.md#supported-inputs) for supported file formats.
+
+To start a rebuild with a manual mapping, specify [`rebuild_workflow`](#remediation-rebuild-workflow) in the same entry as `dockerfile`.
 
 Use the following option to configure the list of mappings.
 
@@ -196,11 +217,14 @@ See [Kustomize PR configuration](remediation-setup-kubernetes-tags.md#kustomize-
 
 ## Workflow for CI rebuilds {#remediation-rebuild-workflow}
 
-Specify the GitHub Actions workflow that KestreLynx may start for each mapping between a running container and a Dockerfile.
+In a manual mapping, set `rebuild_workflow` in the same entry as `dockerfile` to specify the GitHub Actions workflow to use for rebuilds.
+For an example, see [Specifying the workflow in the Dockerfile mapping](remediation-setup-rebuild.md#map-rebuild-workflow).
+
+Use the following key to specify the workflow.
 
 | Option | Required | Default | Description |
 | --- | --- | --- | --- |
-| `remediation.mappings[].rebuild_workflow` | no | none | Specifying the filename of a workflow directly under `.github/workflows/` enables CI rebuilds for that mapping. |
+| `remediation.mappings[].rebuild_workflow` | no | none | Specify the filename of the rebuild workflow directly under `.github/workflows/`. |
 
 Use a filename such as `build.yml` that meets the following requirements.
 
@@ -208,10 +232,13 @@ Use a filename such as `build.yml` that meets the following requirements.
 - Only ASCII letters, digits, `.`, `_`, and `-` are allowed, and the filename must not start with `.` or `-`
 - Paths containing directory names, empty strings, and `null` are not allowed
 
-CI rebuilds require `remediation.enabled: true`, `dockerfile` in the same mapping, and a [GitHub token](#remediation-github) for the target repository.
-You can use CI rebuilds even when `remediation.pull_requests.enabled` is `false`.
+Specifying `rebuild_workflow` enables CI rebuilds even if you omit `remediation.rebuild.enabled`.
+It also enables remediation plans if you omit `remediation.enabled` and causes a configuration error if you set `remediation.enabled: false`.
 
-KestreLynx starts the entire workflow on `base_branch` in the `repository` specified in the same mapping.
+For each owner of a repository whose manual mapping specifies `rebuild_workflow`, [register a GitHub App](remediation-setup.md#register-github-app) or [configure a token](#remediation-github).
+See [Credential checks](remediation-logic.md#credential-check) for how KestreLynx handles missing credentials.
+
+Even when `remediation.pull_requests.enabled` is `false`, KestreLynx starts the entire workflow on `base_branch` in `repository`.
 You cannot select individual jobs.
 
 See [Required workflow inputs and the default branch](remediation-setup-rebuild.md#configure-workflow-dispatch) for requirements for `workflow_dispatch` inputs and the default branch, and [CI rebuilds and checks of running images](remediation-rebuild-logic.md) for eligible targets.
@@ -245,7 +272,7 @@ These options configure package removal PRs that use Sensor observations.
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `remediation.package_removal.enabled` | `false` | Enable package removal PRs. Requires `remediation.pull_requests.enabled` and `runtime.enabled` to be `true`. |
+| `remediation.package_removal.enabled` | `false` | To enable package removal PRs with `true`, set `runtime.enabled: true` and either register a GitHub App with `remediation.pull_requests.enabled` omitted or set `remediation.pull_requests.enabled: true`. |
 | `remediation.package_removal.observation_days` | `7` | Set the minimum observation period from each container's startup to an integer from 1 to 90 days. |
 | `remediation.package_removal.keep` | `[]` | List up to 256 distinct apk package names to exclude from removal. |
 

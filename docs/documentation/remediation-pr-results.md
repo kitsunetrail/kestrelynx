@@ -1,6 +1,6 @@
 ---
 title: Fix pull request contents
-description: "Read the What, Change, and Verification sections of a KestreLynx fix PR using a Compose example, and identify resolved, remaining, and introduced findings."
+description: "Read a KestreLynx remediation PR using a Compose example. See resolved, remaining, and introduced findings and what PRs in public repositories omit."
 ---
 
 # Fix pull request contents
@@ -10,8 +10,10 @@ For Slack notifications, see [Remediation plans in Slack](remediation-results.md
 
 ## Pull request contents {#pr-body-and-checks}
 
-Pull request bodies have three sections: “What”, “Change”, and “Verification”.
+In private repositories, the three sections of a pull request body are “What”, “Change”, and “Verification”.
 Kubernetes pull requests also include the “What this change relies on” and “After merging” sections described in [Kubernetes pull requests](#kubernetes-pr-results) (only “After merging” for Dockerfile pull requests).
+
+PRs in public repositories use a different format. See [PRs in public repositories](#public-repository-pr).
 
 The example below shows a Compose pull request body.
 
@@ -327,6 +329,80 @@ KestreLynx adds a comment if it finds any of the following after opening the PR.
 - Repeating the calculation on the current running images gives a different list of packages to remove or different Dockerfile instructions from those in the PR.
 
 The comment leaves the PR open and unchanged, so read it before deciding whether to merge.
+
+## PRs in public repositories {#public-repository-pr}
+
+PRs in public repositories have shorter bodies that omit information about the runtime environment.
+This applies both to automatic fix targets and to fix targets specified in `remediation.mappings`.
+
+### Information omitted from the PR body {#public-pr-omitted-information}
+
+Service names and image references in the file being edited appear as locations of changes or as values before and after the change.
+The PR body omits the following information from the runtime environment.
+
+- Workload names, namespaces, and container names
+- Running image references and digests
+- Tools that manage Kubernetes workloads
+- Baseline and candidate scan IDs
+- Sensor observation targets and times
+
+If you later make a private repository public, KestreLynx leaves the bodies of existing PRs unchanged.
+
+### Example PR body {#public-pr-body-example}
+
+The following example shows the body of a PR that updates a Compose image tag in a public repository.
+
+> **What this changes**
+>
+> - File: `compose.yml` (branch `main` at `0123456789abcdef0123456789abcdef01234567`)
+> - `services.web.image`: `nginx:1.25.3` → `nginx:1.25.4`
+> - `services.worker.image`: `nginx:1.25.3` → `nginx:1.25.4`
+> - Candidate: `1.25.4` (`sha256:1111111111111111111111111111111111111111111111111111111111111111`)
+>
+> **Vulnerabilities**
+>
+> Resolved by this change (2):
+>
+> - `CVE-2026-0001`: `libc6` (`CRITICAL`)
+> - `CVE-2026-0002`: `openssl` (`HIGH`)
+>
+> Remaining after this change (1):
+>
+> - `CVE-2026-0003`: `zlib1g` (`MEDIUM`)
+>
+> **Scan**
+>
+> - Trivy: `0.70.0`
+> - Vulnerability database built at: 2026-10-09T00:00:00Z
+
+### Differences by PR type {#public-pr-kinds}
+
+The table compares “What this changes” and “Scan” for each PR type with the Compose tag update above.
+
+| PR type | Changes listed in “What this changes” | Candidate tag and digest line | “Scan” section |
+| --- | --- | --- | --- |
+| Compose tag update (example above) | Locations in the file, such as `services.web.image` | Yes | Yes |
+| Dockerfile base image update | Dockerfile line numbers, such as `line 3` | Yes | Yes |
+| Language package update | One line per package in the form `package name`: `current version` → `updated version` | No | Yes |
+| Package removal | “Adds these instructions:” followed by the instructions added to the Dockerfile and a line for each package removed in the form `package name`: `version` → removed | No | No |
+
+For some PR types, “Vulnerabilities” includes the following additional text.
+
+| PR type | Text added to “Vulnerabilities” |
+| --- | --- |
+| Package removal | A sentence at the end of “Vulnerabilities” giving the number of days without observed use, for example, “The packages this change removes were not seen in use during at least 14 days of observation.” |
+| Jobs and CronJobs in Kubernetes manifests | A note that the change does not affect existing Jobs |
+
+### Branch names, PR titles, and commit messages {#public-pr-names}
+
+KestreLynx also uses information from the file being edited for branch names, PR titles, and commit messages.
+The table shows how KestreLynx constructs each item in public repositories.
+
+| Item | How KestreLynx constructs it in public repositories |
+| --- | --- |
+| Descriptive part of the branch name | Derived from the path of the file being edited (from service or workload names in private repositories) |
+| `kestrelynx/…/` prefix and final 12 characters of the branch name | Generated in the same way as in private repositories |
+| Image name in the PR title and commit message | Taken from the edited file |
 
 ## Resolved, remaining, and introduced findings, and what KestreLynx has not verified {#verification-results}
 

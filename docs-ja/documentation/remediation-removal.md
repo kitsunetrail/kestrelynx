@@ -6,7 +6,7 @@ description: "KestreLynxが削除を提案するapkパッケージの条件と�
 
 !!! warning "実験的な機能"
 
-    修正計画と修正PRは実験的な機能です。設定・通知・PRの形式は今後変わることがあります。
+    パッケージの削除PRは実験的な機能です。設定・通知・PRの形式は今後変わることがあります。
 
 KestreLynxは、脆弱性のあるapkパッケージのうち、Sensorが観測期間に使用を確認しなかったもの（`not_observed`）について、イメージからそのパッケージを削除する命令をDockerfileに足すPRを作成します。
 パッケージの削除PRは既定では無効です。
@@ -37,7 +37,7 @@ USER node
 | --- | --- |
 | イメージのOS | apkを使い、Trivyが`alpine`・`wolfi`・`chainguard`と報告するイメージが対象です（Debian・Ubuntu・RHEL系などは対象外）。 |
 | Sensor | [Docker](getting-started-docker.md#docker-runtime)・[Docker Compose](getting-started-compose.md#compose-runtime)・[Kubernetes](getting-started-kubernetes.md#kubernetes-runtime)のいずれかの手順でSensorを導入し、`runtime.enabled: true`を設定します。 |
-| 修正PR | `remediation.enabled`と`remediation.pull_requests.enabled`を有効にし、[ワークロードをDockerfileに対応付けます](remediation-setup.md#map-source)。 |
+| 修正PR | 修正PRが有効であること（GitHub Appを登録して`remediation.pull_requests.enabled`を省略するか、`true`を指定）と、ワークロードのDockerfileが[自動](remediation-setup.md#automatic-targets)または[手書きの対応付け](remediation-setup.md#map-source)で決まっていることが必要です。 |
 | Kubernetes | 言語パッケージの更新と同じ[作業用Podの準備](remediation-setup-work-pods.md#kubernetes-language-updates)を済ませます。 |
 
 ## 有効化 {#enable-removal}

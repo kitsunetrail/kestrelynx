@@ -1,5 +1,5 @@
 ---
-description: "KestreLynxの修正計画と修正PRに使うGitHubアクセス、ソースの対応付け、再ビルドを起動するworkflow、処理の上限、パッケージの削除、作業用コンテナの設定を説明します。"
+description: "KestreLynxの修正計画と修正PRに使うGitHubのtoken、ソースの対応付け、再ビルドを起動するworkflow、処理の上限、パッケージの削除、作業用コンテナの設定を説明します。"
 ---
 
 # 修正計画と修正PRの設定
@@ -8,29 +8,48 @@ description: "KestreLynxの修正計画と修正PRに使うGitHubアクセス、
 
 ## 基本設定 {#remediation-basics}
 
-修正計画の有効化、修正PRの有効化、記録の保存先を設定します。
-再ビルドの起動は、修正計画を有効にしたうえで、対応付けごとに[`rebuild_workflow`](#remediation-rebuild-workflow)で指定します。
+修正計画の有効化、修正PRの有効化、自動で決まった修正先での再ビルドの有効化、記録の保存先を設定します。
+手書きの対応付けで再ビルドを起動する場合は、[`rebuild_workflow`](#remediation-rebuild-workflow)を使います。
 
 各設定で行う処理は[計画とPRの実行範囲](remediation-logic.md#plan-and-pr-execution)、保存する内容は[保存ファイル](remediation-pr-logic.md#stored-records)を参照してください。
 
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `remediation.enabled` | いいえ | `false` | Docker・Kubernetesモードで修正計画を有効にします。 |
-| `remediation.pull_requests.enabled` | いいえ | `false` | 修正PRを有効にします。修正計画の有効化とGitHub tokenが必要です。 |
+| `remediation.enabled` | いいえ | GitHub Appの登録に従う | Docker・Kubernetesで、`true`なら修正計画を有効にし、`false`ならGitHub Appを登録していても無効にします。 |
+| `remediation.pull_requests.enabled` | いいえ | GitHub Appの登録に従う | `true`ならGitHub Appまたはtokenで修正PRを作り、`false`ならGitHub Appを登録していても修正PRを作りません。 |
+| `remediation.rebuild.enabled` | いいえ | `false` | `true`なら、自動で決まった修正先で、KestreLynxが見つけたビルド用のworkflowのうち準備が済んだものを起動します。 |
 | `remediation.storage_dir` | いいえ | `/var/lib/kestrelynx/remediation` | 計画、配信記録、PR記録、再ビルドの起動の記録、ツールキャッシュ、取得した実行環境の一覧、取得した作業用イメージの記録を保存する絶対パスのディレクトリです。 |
+
+有効化の設定を省略すると、スキャンのたびにGitHub Appの登録を確認し、次の表のとおりに動作します。
+
+| 省略した設定 | 動作 |
+| --- | --- |
+| `remediation.enabled` | GitHub Appが1つでも登録済みなら修正計画が有効になります。 |
+| `remediation.pull_requests.enabled` | GitHub Appが1つでも登録済みなら修正PRが有効になり、書き込みにはGitHub Appだけを使い、`config.yml`のtokenは使いません。 |
+
+`remediation.enabled`を省略しても、次のいずれかを設定すると、GitHub Appの登録にかかわらず修正計画が有効になります。
+
+- `remediation.pull_requests.enabled: true`
+- `remediation.rebuild.enabled: true`
+- `remediation.package_removal.enabled: true`
+- `rebuild_workflow`
+
+`remediation.rebuild.enabled: true`と`remediation.enabled: false`を一緒に指定すると設定エラーになります。
+
+`remediation.rebuild.enabled: true`を設定して再ビルドを起動すると、workflow全体が動き、デプロイまで行うworkflowではデプロイまで進みます。
+設定の手順は、[Docker](getting-started-docker.md#docker-rebuilds)・[Docker Compose](getting-started-compose.md#compose-rebuilds)・[Kubernetes](getting-started-kubernetes.md#kubernetes-rebuilds)のセットアップの「再ビルドを設定する」を参照してください。
 
 `state.path`を変えても、`remediation.storage_dir`の保存先は変わりません。
 
-## GitHubアクセス {#remediation-github}
+## GitHubのtoken {#remediation-github}
 
-GitHubのソースの読み取り、修正PRの作成・管理、再ビルドの起動と実行の結果の確認に使うtokenを設定します。
+GitHub Appを登録しない所有者のリポジトリに使うGitHubのtokenを設定します。
+GitHub Appを登録した所有者のリポジトリには、この節で設定したtokenを使いません。
 
-修正PRを有効にする場合は、`remediation.mappings`のすべてのリポジトリにtokenが必要です。
-修正PRが無効でも、`rebuild_workflow`を指定した対応付けのリポジトリにはtokenが必要です。
+設定の手順は、[Docker](getting-started-docker.md#docker-token)・[Docker Compose](getting-started-compose.md#compose-token)・[Kubernetes](getting-started-kubernetes.md#kubernetes-token)のセットアップの「GitHub Appの代わりにtokenを使う」を参照してください。
+所有者ごとに選ばれる認証手段と、認証情報が足りない場合の動作は[認証情報の確認](remediation-logic.md#credential-check)を参照してください。
 
-tokenが必要なリポジトリの所有者が`tokens`になく、既定のtokenも設定されていない場合は、起動時にエラーになります。
-
-tokenは次の設定から選びます。
+GitHubのtokenの設定項目を次の表に示します。
 
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
@@ -59,14 +78,16 @@ tokenの送付先は[認証情報の送付範囲](outbound-communication.md#cred
 
 ## ソースの対応付け {#remediation-mappings}
 
-`remediation.mappings`には、稼働中のコンテナに対応するGitHubリポジトリとファイルの場所を設定します。
-KestreLynxは、そのファイルを読んで修正計画を作り、修正PRを有効にした場合は更新対象として使います。
+`remediation.mappings`に書かれていない稼働中のワークロードの修正先は、GitHub Appをインストールしたリポジトリから[自動で決まります](remediation-setup.md#automatic-targets)。
+修正先が決まらなかった場合や、GitHub Appの代わりにtokenを使う場合は、ワークロードとGitHub上のファイルの対応付けを書いてください。
 
+手書きの対応付けがあるワークロードとリポジトリでは、対応付けに書いたソースだけを使います。
 1つの項目に書いたソースは、同じ`repository`と`base_branch`を使います。
-リポジトリやブランチが異なるソースは、同じ`workload`を指定した別の項目に分けてください。
 
-再ビルドを起動する場合は、同じ項目に`dockerfile`と[`rebuild_workflow`](#remediation-rebuild-workflow)を指定します。
+リポジトリやブランチが異なるソースは、同じ`workload`を指定した別の項目に分けてください。
 対応するファイル形式は[対応する入力形式](remediation-reference.md#supported-inputs)を参照してください。
+
+手書きの対応付けで再ビルドを起動する場合は、`dockerfile`と同じ項目に[`rebuild_workflow`](#remediation-rebuild-workflow)を指定します。
 
 対応付けの一覧は次の項目で設定します。
 
@@ -196,11 +217,14 @@ Kubernetesのコンテナの対応付けに使う設定項目を示します。
 
 ## 再ビルドを起動するworkflow {#remediation-rebuild-workflow}
 
-再ビルドの起動を許可するGitHub Actionsのworkflowを、稼働中のコンテナとDockerfileの対応付けごとに指定します。
+手書きの対応付けで再ビルドに使うGitHub Actionsのworkflowを、`dockerfile`と同じ項目の`rebuild_workflow`に指定します。
+設定例は[Dockerfileの対応付けにworkflowを指定する](remediation-setup-rebuild.md#map-rebuild-workflow)を参照してください。
+
+workflowの指定に使うキーは次のとおりです。
 
 | 設定項目 | 必須 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `remediation.mappings[].rebuild_workflow` | いいえ | なし | `.github/workflows/`直下のworkflowのファイル名を指定すると、その対応付けで再ビルドの起動が有効になります。 |
+| `remediation.mappings[].rebuild_workflow` | いいえ | なし | 再ビルドに使うworkflowのファイル名を、`.github/workflows/`直下のファイルから指定します。 |
 
 ファイル名は`build.yml`のように、次の形式で指定してください。
 
@@ -208,10 +232,13 @@ Kubernetesのコンテナの対応付けに使う設定項目を示します。
 - 使える文字はASCIIの英数字・`.`・`_`・`-`で、先頭の`.`と`-`は不可
 - ディレクトリ名を含むパス、空文字列、`null`は不可
 
-`remediation.enabled: true`、同じ対応付けの`dockerfile`、対象リポジトリの[GitHub token](#remediation-github)が必要です。
-`remediation.pull_requests.enabled`が`false`でも利用できます。
+`rebuild_workflow`を指定すると、`remediation.rebuild.enabled`を設定していなくても再ビルドを起動します。
+`remediation.enabled`を省略していても修正計画が有効になり、`remediation.enabled: false`と一緒に指定すると設定エラーになります。
 
-同じ対応付けの`repository`にあるworkflow全体を、`base_branch`で起動します。
+手書きの対応付けで`rebuild_workflow`を指定したリポジトリの所有者ごとに、[GitHub Appの登録](remediation-setup.md#register-github-app)または[tokenの設定](#remediation-github)が必要です。
+認証情報が足りない場合の動作は[認証情報の確認](remediation-logic.md#credential-check)を参照してください。
+
+`remediation.pull_requests.enabled`が`false`でも、`repository`にあるworkflow全体を`base_branch`で起動します。
 個別のjobは選べません。
 
 `workflow_dispatch`の必須の入力と既定のブランチの要件は[workflowの必須の入力と既定のブランチ](remediation-setup-rebuild.md#configure-workflow-dispatch)、起動対象は[再ビルドの起動と稼働中のイメージの確認](remediation-rebuild-logic.md)を参照してください。
@@ -245,7 +272,7 @@ Sensorの観測を使うパッケージの削除PRは、次の項目で設定し
 
 | 設定項目 | 既定値 | 説明 |
 | --- | --- | --- |
-| `remediation.package_removal.enabled` | `false` | パッケージの削除PRを有効にします。`remediation.pull_requests.enabled`と`runtime.enabled`が`true`であることが必要です。 |
+| `remediation.package_removal.enabled` | `false` | `true`で削除PRを有効にするには、`runtime.enabled: true`に加え、`remediation.pull_requests.enabled`を省略してGitHub Appを登録するか、`remediation.pull_requests.enabled: true`を指定します。 |
 | `remediation.package_removal.observation_days` | `7` | 各コンテナの起動時から必要な観測日数を1〜90日の整数で指定します。 |
 | `remediation.package_removal.keep` | `[]` | 削除から除くapkパッケージの名前を、重複なしで256個まで指定します。 |
 

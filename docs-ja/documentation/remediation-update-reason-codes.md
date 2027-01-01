@@ -379,11 +379,18 @@ Webhookでは、起動先ごとの`rebuilds[].reason`と、起動を止めてい
 
 ### workflowの設定を直す {#rebuild-workflow-reasons}
 
-workflowに起動の入口がない場合や、起動の要求と入力の宣言が合わない場合の理由を示します。
+自動で決まった修正先では、起動の要求を送る前に、`workflow_dispatch`、`no_cache`の入力、`pull: true`の順に確認します。
+足りないものが複数ある場合、通知とWebhookの`rebuilds[].reason`には最初に該当する理由だけが出ます。
+
+手書きの対応付けでは、`workflow_dispatch`がなくGitHubが起動の要求を断ったときに`rebuild_no_dispatch_trigger`が出ます。
+
+workflowの設定に関する理由と直し方は次のとおりです。
 
 | コード | 意味 | 詳しい説明 |
 | --- | --- | --- |
 | `rebuild_no_dispatch_trigger` | ``workflow に `workflow_dispatch` の入口がない`` | 対象のworkflowの`on`に`workflow_dispatch`を追加する |
+| `rebuild_no_cache_input` | ``workflow の `workflow_dispatch` に `no_cache` の入力が宣言されていない`` | `on.workflow_dispatch.inputs`に`no_cache`を宣言し、`type`を省略するか`boolean`または`string`にする |
+| `rebuild_no_base_pull` | ``workflow のビルド手順に `pull: true` がない`` | `docker/build-push-action`のビルド手順の`with`に`pull: true`を追加する |
 | `rebuild_unexpected_input` | ``workflow の `workflow_dispatch` に、要求に含めた入力が宣言されていない`` | `base_branch`のworkflowで`on.workflow_dispatch.inputs.no_cache`の宣言を確認する |
 | `rebuild_required_input` | ``workflow の `workflow_dispatch` に、要求に含めていない必須の入力がある`` | 入力を省略してもworkflowを起動できるように、必須の入力を見直す |
 
@@ -405,7 +412,7 @@ GitHubがtokenを受け付けなかった場合や、指定したworkflowやブ�
 | `rebuild_ref_not_found` | `` `base_branch` のブランチが見つからない `` | 対応付けの`base_branch`に、起動先のリポジトリにあるブランチ名を指定する |
 
 tokenには、起動先のリポジトリのContentsを読み取る権限も必要です。
-tokenの権限は[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)、対応付けの例は[Dockerfileの対応付けにworkflowを指定する](remediation-setup-rebuild.md#map-rebuild-workflow)を参照してください。
+GitHub Appの登録とtokenの権限は[GitHubアクセスの準備](remediation-setup.md#prepare-github-access)、対応付けの例は[Dockerfileの対応付けにworkflowを指定する](remediation-setup-rebuild.md#map-rebuild-workflow)を参照してください。
 
 ### GitHubが起動を受け付けなかった場合 {#rebuild-refusal-reasons}
 

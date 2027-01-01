@@ -16,7 +16,7 @@ For installation on Kubernetes, see [Enabling runtime usage](getting-started-kub
 
 Runtime usage does not change vulnerability priority.
 
-[Remediation plans and pull requests (experimental)](remediation.md) do not require
+[Remediation plans and pull requests](remediation.md) do not require
 the Sensor and can be used with `runtime.enabled: false`.
 
 Only [package removal PRs](remediation-removal.md#removal-requirements) use Sensor observations to select removal candidates.

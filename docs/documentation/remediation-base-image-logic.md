@@ -177,17 +177,17 @@ The findings used for this check are selected as follows.
 | Current base | All findings within the severity range, including those without a fixed version |
 | Language runtimes themselves | Findings in `rebuild_runtimes` determined by [Rebuild estimates for floating tags](#rebuild-check) |
 
-Packages are matched by type, class (OS or language package), name, and location.
+KestreLynx matches packages by type, class (OS or language package), and name, and also uses the location for some package types.
 `PkgPath` and `Target` are package location information reported by the Trivy scanner.
 
-The table shows the location used for each package type and when location matching leaves a finding undetermined.
+The table shows the location used for each package type and when a finding is left undetermined because the package cannot be matched.
 
 | Package type | Location used for matching | When matching is not possible |
 | --- | --- | --- |
 | OS package | Match by package name without using a path | The base's OS cannot be identified |
-| `node-pkg` | Use `PkgPath` as reported | `PkgPath` is empty |
-| `python-pkg` | Use `PkgPath` with the package's own version removed from `.dist-info` or `.egg-info` components | `PkgPath` is empty |
-| `jar` | Use `PkgPath` with the package's own version removed when the filename ends in `-<version>.jar` | `PkgPath` is empty |
+| `node-pkg` | Use `PkgPath` as reported | The running image contains at least two versions of a package with the same name and an empty `PkgPath` |
+| `python-pkg` | Use `PkgPath` with the package's own version removed from `.dist-info` or `.egg-info` components | The running image contains at least two versions of a package with the same name and an empty `PkgPath` |
+| `jar` | Use `PkgPath` with the package's own version removed when the filename ends in `-<version>.jar` | The running image contains at least two versions of a package with the same name and an empty `PkgPath` |
 | Other types | Use `PkgPath`, or a `Target` containing `/` as a path when `PkgPath` is empty | `PkgPath` is empty and `Target` contains no `/` |
 
 For example, the following paths differ only in pip's own version and are matched as the same location.
@@ -196,6 +196,20 @@ For example, the following paths differ only in pip's own version and are matche
 | --- | --- |
 | `25.0.1` | `usr/local/lib/python3.12/site-packages/pip-25.0.1.dist-info/METADATA` |
 | `25.3` | `usr/local/lib/python3.12/site-packages/pip-25.3.dist-info/METADATA` |
+
+In the official Python image, Trivy reports a `PkgPath` for pip itself but omits it for packages bundled with pip, such as certifi, msgpack, and urllib3.
+
+For `node-pkg`, `python-pkg`, and `jar` packages with an empty `PkgPath`, KestreLynx matches by type, class, and name alone if the running image contains exactly one version with that name and an empty `PkgPath`.
+KestreLynx treats packages with the same name as being in different locations if one has a `PkgPath` and the other has an empty `PkgPath`.
+
+KestreLynx applies the following rules when checking packages with an empty `PkgPath` against the current base.
+
+- If the current base contains two or more versions with the same name and an empty `PkgPath`, KestreLynx leaves the finding undetermined, as it does for multiple versions at the same location in the base.
+- If the current base has no package with the same name and an empty `PkgPath`, KestreLynx counts the package in `other_not_in_base`.
+- If the running image contains at most one version with the same name and an empty `PkgPath`, KestreLynx includes fixable findings unique to the current base in `only_in_base`.
+
+For example, KestreLynx matches certifi `2026.6.17` in the running image and certifi `2026.10.19` in the current base by name if neither has a `PkgPath`.
+If the current base does not have the target CVE, KestreLynx includes the finding in `gone`.
 
 A finding is also left undetermined when any of the following applies.
 

@@ -22,7 +22,7 @@ Prepare the following items based on how you run KestreLynx and which features y
     - Slack bot token and channel
     - Webhook URL
     - Email over TLS-only SMTP
-- To create remediation PRs or start rebuilds, the target GitHub repository and a [token with the required permissions](remediation-setup.md#prepare-github-access)
+- To create remediation PRs or start rebuilds, the target GitHub repository and a [registered GitHub App or configured GitHub token](remediation-setup.md#prepare-github-access) for each owner
 
 ## Setup instructions by environment {#environments}
 

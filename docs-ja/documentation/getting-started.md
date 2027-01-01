@@ -22,7 +22,7 @@ KestreLynxはDockerホストごとに1つのコンテナとして、またはKub
     - Slack Bot Tokenとチャンネル
     - Webhook URL
     - TLS必須のSMTPメール
-- 修正PRの作成または再ビルドの起動を使う場合は、対象のGitHubリポジトリと[必要な権限を持つtoken](remediation-setup.md#prepare-github-access)
+- 修正PRの作成または再ビルドの起動を使う場合は、対象のGitHubリポジトリと、所有者ごとの[GitHub Appの登録またはtokenの設定](remediation-setup.md#prepare-github-access)
 
 ## 環境ごとの手順 {#environments}
 

@@ -58,9 +58,9 @@ type Config struct {
 // user-facing key; Kind is not configurable — it's set by the composition
 // root to match whichever Runtime Adapter it wired up.
 // ReleaseCheckConfig is the lookup of the newest release of KestreLynx. When
-// it is on, every scan cycle asks the registry the project publishes its
-// image in which release is the newest, and the notification says so when
-// the running one is older.
+// it is on, a scan asks the registry the project publishes in which release
+// is the newest, unless an answer less than 20 hours old is kept, and the
+// notification says so when the running one is older.
 type ReleaseCheckConfig struct {
 	Enabled bool
 }

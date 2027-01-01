@@ -1,8 +1,10 @@
 package worker
 
 import (
+	"fmt"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -84,10 +86,14 @@ func TestCargoJobValidate(t *testing.T) {
 		"a replacement":              func(j *Job) { j.Replacements = []Input{{Path: "Cargo.lock", SHA256: h}} },
 		"node runtime":               func(j *Job) { j.Runtime = testRuntime(ManagerNpm) },
 		"a version off":              func(j *Job) { j.Runtime.Version = "1.99.0" },
-		"a series off":               func(j *Job) { j.Runtime.Version = "1.101.0" },
-		"pip":                        func(j *Job) { j.Runtime.Pip = "26.2.1" },
-		"a scratch step":             func(j *Job) { j.Steps[0].Scratch = true },
-		"no packages":                func(j *Job) { j.Steps[0].Packages = nil },
+		"a series off": func(j *Job) {
+			// The series after the row's, whichever series the row is of.
+			minor, _ := strconv.Atoi(strings.Split(j.Runtime.Version, ".")[1])
+			j.Runtime.Version = fmt.Sprintf("1.%d.0", minor+1)
+		},
+		"pip":            func(j *Job) { j.Runtime.Pip = "26.2.1" },
+		"a scratch step": func(j *Job) { j.Steps[0].Scratch = true },
+		"no packages":    func(j *Job) { j.Steps[0].Packages = nil },
 		"two packages": func(j *Job) {
 			j.Steps[0].Packages = append(j.Steps[0].Packages, Package{Name: "syn", From: "2.0.0", Version: "2.0.1"})
 		},

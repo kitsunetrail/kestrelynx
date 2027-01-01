@@ -279,6 +279,28 @@ func TestProgramSHA256(t *testing.T) {
 
 func TestLongTermSupportAndTheDefaultNodeRuntime(t *testing.T) {
 	day := func(s string) time.Time { v, _ := time.Parse("2006-01-02", s); return v }
+	// The rows are fixed for the test: the table gains and loses series, and
+	// the cases below name the series and the days their support changes.
+	var node, python RuntimeSpec
+	for _, r := range Runtimes() {
+		if r.HasImage() && r.Kind == KindNode {
+			node = r
+		}
+		if r.HasImage() && r.Kind == KindPython {
+			python = r
+		}
+	}
+	if node.ID == "" || python.ID == "" {
+		t.Fatal("the table has no Node.js or no Python row with an image")
+	}
+	series := func(s, lts, eol string) RuntimeSpec {
+		r := node
+		r.ID, r.Series, r.Version, r.LTSFrom, r.EOL = "node"+s, s, s+".0.0", lts, eol
+		return r
+	}
+	t.Cleanup(OverrideRuntimesForTest([]RuntimeSpec{
+		series("22", "2024-10-29", "2027-04-30"), series("24", "2025-10-28", "2028-04-30"), series("26", "2026-10-28", "2029-04-30"), python,
+	}))
 	n26, _ := LookupRuntime("node26")
 	for _, c := range []struct {
 		now  string
@@ -288,8 +310,7 @@ func TestLongTermSupportAndTheDefaultNodeRuntime(t *testing.T) {
 			t.Errorf("node26 on %s: in LTS = %v, want %v", c.now, got, c.want)
 		}
 	}
-	p313, _ := LookupRuntime("python3.13")
-	if p313.InLTS(day("2026-10-13")) {
+	if python.InLTS(day("2026-10-13")) {
 		t.Error("a Python series is never in long-term support")
 	}
 	for _, c := range []struct{ now, want string }{

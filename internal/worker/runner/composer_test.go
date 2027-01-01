@@ -357,11 +357,11 @@ func TestComposerEnvironmentRefusals(t *testing.T) {
 		"another plugin API":          {func(c *composerEnv, j *worker.Job) { j.Runtime.ComposerPluginAPI = "2.9.0" }, "plugin API"},
 		"another runtime API":         {func(c *composerEnv, j *worker.Job) { j.Runtime.ComposerRuntimeAPI = "2.1.0" }, "runtime API"},
 		"composer --version is another": {func(c *composerEnv, j *worker.Job) {
-			c.rewrite(c.composer, "Composer version 2.11.3", "Composer version 2.11.2")
+			c.rewrite(c.composer, "Composer version "+j.Runtime.Version, "Composer version 2.11.2")
 		}, "composer --version reports"},
 		"composer --version prints no version": {func(c *composerEnv, j *worker.Job) { c.rewrite(c.composer, "Composer version", "Compozer version") }, "composer --version reports"},
 		"composer --version prints it twice": {func(c *composerEnv, j *worker.Job) {
-			c.rewrite(c.composer, `echo "Composer version`, `echo "Composer version 2.11.3 x"; echo "Composer version`)
+			c.rewrite(c.composer, `echo "Composer version`, `echo "Composer version `+j.Runtime.Version+` x"; echo "Composer version`)
 		}, "composer --version reports"},
 		"composer --version fails": {func(c *composerEnv, j *worker.Job) { c.rewrite(c.composer, "exit 0 ;;", "exit 1 ;;") }, "composer --version"},
 		"php prints junk":          {func(c *composerEnv, j *worker.Job) { c.rewrite(c.php, "php=", "xx=1\nphp=") }, "printed"},

@@ -3,7 +3,10 @@ package worker
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +48,100 @@ func copyRow(t *testing.T, doc map[string]any, id string) map[string]any {
 		t.Fatal(err)
 	}
 	return m
+}
+
+// numbers returns the numbers of a series or a version (3.15, 9.9.4).
+func numbers(t *testing.T, v string) []int {
+	t.Helper()
+	var out []int
+	for _, part := range strings.Split(v, ".") {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			t.Fatalf("%q is not made of numbers", v)
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// kindRows returns the rows of a kind that have an image, the oldest series
+// first.
+func kindRows(t *testing.T, doc map[string]any, kind string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, r := range docRows(doc) {
+		if m := r.(map[string]any); m["kind"] == kind && m["image"] != nil {
+			out = append(out, m)
+		}
+	}
+	if len(out) == 0 {
+		t.Fatalf("no %s row has an image", kind)
+	}
+	slices.SortFunc(out, func(a, b map[string]any) int {
+		return slices.Compare(numbers(t, a["series"].(string)), numbers(t, b["series"].(string)))
+	})
+	return out
+}
+
+// newSeriesRow returns a copy of the newest row of a kind (node, python or
+// golang) as the row of the series after the newest one the table has, with
+// the version that is the series and patch. No row of the table has its id,
+// whatever the table holds.
+func newSeriesRow(t *testing.T, doc map[string]any, kind, patch string) map[string]any {
+	t.Helper()
+	var newest []int
+	for _, r := range docRows(doc) {
+		if m := r.(map[string]any); m["kind"] == kind {
+			if n := numbers(t, m["series"].(string)); slices.Compare(n, newest) > 0 {
+				newest = n
+			}
+		}
+	}
+	rows := kindRows(t, doc, kind)
+	row := copyRow(t, doc, rows[len(rows)-1]["id"].(string))
+	newest[len(newest)-1]++
+	parts := make([]string, len(newest))
+	for i, n := range newest {
+		parts[i] = strconv.Itoa(n)
+	}
+	series := strings.Join(parts, ".")
+	was := row["version"].(string)
+	row["id"], row["series"], row["version"] = kind+series, series, series+patch
+	row["exact_tag"] = strings.Replace(row["exact_tag"].(string), was, series+patch, 1)
+	return row
+}
+
+// newGradleRow returns a copy of a Gradle row that has the record of its test
+// as the row of the minor release after the newest Gradle of the table, with
+// its version and JDK. No row of the table has its id.
+func newGradleRow(t *testing.T, doc map[string]any) (row map[string]any, version string, jdk int) {
+	t.Helper()
+	var from string
+	newest := []int{0, 0}
+	for _, r := range docRows(doc) {
+		m := r.(map[string]any)
+		if m["kind"] != "gradle" {
+			continue
+		}
+		if n := numbers(t, m["version"].(string)); slices.Compare(n, newest) > 0 {
+			newest = n
+		}
+		if tested, _ := m["tested"].(map[string]any); tested["linux/amd64"] != nil && m["image"] != nil {
+			from = m["id"].(string)
+		}
+	}
+	if from == "" {
+		t.Fatal("no Gradle row has the record of its test")
+	}
+	row = copyRow(t, doc, from)
+	version = fmt.Sprintf("%d.%d.0", newest[0], newest[1]+1)
+	tag := version + "-jdk" + row["jdk"].(string)
+	row["id"], row["version"], row["tag"], row["exact_tag"] = "gradle"+tag, version, tag, tag
+	jdk, err := strconv.Atoi(row["jdk"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return row, version, jdk
 }
 
 func encodeDoc(t *testing.T, doc map[string]any) []byte {
@@ -272,8 +369,7 @@ func TestAdoptRuntimeTableLeavesOutWhatTheBuildCannotRun(t *testing.T) {
 	future := map[string]any{"id": "php8.5", "kind": "php", "series": map[string]any{"shape": "unknown"}, "image": 7}
 	py4 := copyRow(t, doc, "python3.13")
 	py4["id"], py4["series"], py4["version"] = "python4.0", "4.0", "4.0.1"
-	uncovered := copyRow(t, doc, "node24")
-	uncovered["id"], uncovered["series"], uncovered["version"] = "node30", "30", "30.1.0"
+	uncovered := newSeriesRow(t, doc, "node", ".1.0")
 	uncovered["covered_paths"] = []any{"/tmp", "/var/tmp", "/run/lock", "/srv/cache"}
 	doc["runtimes"] = append(docRows(doc), future, py4, uncovered)
 
@@ -285,7 +381,7 @@ func TestAdoptRuntimeTableLeavesOutWhatTheBuildCannotRun(t *testing.T) {
 		t.Errorf("%d rows are used, want the %d the build can run", got.Len(), built)
 	}
 	want := []DroppedRuntime{
-		{ID: "node30", Reason: "a path this build does not cover"},
+		{ID: uncovered["id"].(string), Reason: "a path this build does not cover"},
 		{ID: "php8.5", Reason: "a kind this build does not have"},
 		{ID: "python4.0", Reason: "an id this build cannot read"},
 	}
@@ -298,26 +394,31 @@ func TestAdoptRuntimeTableTakesNewRowsAndRemovals(t *testing.T) {
 	now := tableNow(t)
 	doc := tableDoc(t)
 
-	// A new series of each language and a new pair of Gradle and a JDK.
-	node := copyRow(t, doc, "node24")
-	node["id"], node["series"], node["version"], node["exact_tag"] = "node28", "28", "28.0.1", "28.0.1-trixie-slim"
-	golang := copyRow(t, doc, "golang1.27")
-	golang["id"], golang["series"], golang["version"] = "golang1.28", "1.28", "1.28.0"
-	python := copyRow(t, doc, "python3.15")
-	python["id"], python["series"], python["version"] = "python3.16", "3.16", "3.16.0"
-	gradle := copyRow(t, doc, "gradle9.8.2-jdk21")
-	gradle["id"], gradle["version"], gradle["tag"], gradle["exact_tag"] = "gradle9.10.0-jdk25", "9.10.0", "9.10.0-jdk25", "9.10.0-jdk25"
-	gradle["jdk"] = "25"
+	// A new series of each language and a new pair of Gradle and a JDK. They
+	// come after the newest ones of the table, so the table update can add any
+	// row without one of them being there already.
+	node := newSeriesRow(t, doc, "node", ".0.1")
+	golang := newSeriesRow(t, doc, "golang", ".0")
+	python := newSeriesRow(t, doc, "python", ".0")
+	gradle, gradleVersion, gradleJDK := newGradleRow(t, doc)
+	var added []string
+	for _, r := range []map[string]any{node, golang, python, gradle} {
+		added = append(added, r["id"].(string))
+	}
 	// An older version of a row and a row taken out are taken as they are.
-	docRow(t, doc, "node22")["version"] = "22.0.1"
+	older := kindRows(t, doc, "node")[0]
+	olderID, olderVersion := older["id"].(string), older["series"].(string)+".0.1"
+	older["version"] = olderVersion
+	removedID := kindRows(t, doc, "python")[0]["id"].(string)
 	var rows []any
 	for _, r := range docRows(doc) {
-		if r.(map[string]any)["id"] != "python3.11" {
+		if r.(map[string]any)["id"] != removedID {
 			rows = append(rows, r)
 		}
 	}
 	// A row that keeps its dates and loses its image.
-	old := docRow(t, doc, "golang1.26")
+	old := kindRows(t, doc, "golang")[0]
+	oldID := old["id"].(string)
 	for _, k := range []string{"image", "tag", "exact_tag", "index_digest", "platforms", "covered_paths", "volumes_empty", "version", "tested"} {
 		delete(old, k)
 	}
@@ -330,23 +431,23 @@ func TestAdoptRuntimeTableTakesNewRowsAndRemovals(t *testing.T) {
 	t.Cleanup(func() { SetRuntimeTable(EmbeddedRuntimeTable()) })
 	SetRuntimeTable(got)
 
-	for _, id := range []string{"node28", "golang1.28", "python3.16", "gradle9.10.0-jdk25"} {
+	for _, id := range added {
 		if r, ok := LookupRuntime(id); !ok || !r.HasImage() {
 			t.Errorf("%s is not a runtime with an image", id)
 		}
 	}
-	if r, _ := LookupRuntime("node22"); r.Version != "22.0.1" {
-		t.Errorf("node22 is %s, want the version of the table", r.Version)
+	if r, _ := LookupRuntime(olderID); r.Version != olderVersion {
+		t.Errorf("%s is %s, want the version of the table", olderID, r.Version)
 	}
-	if _, ok := LookupRuntime("python3.11"); ok {
+	if _, ok := LookupRuntime(removedID); ok {
 		t.Error("a row the table no longer has is still there")
 	}
-	if r, ok := LookupRuntime("golang1.26"); !ok || r.HasImage() {
+	if r, ok := LookupRuntime(oldID); !ok || r.HasImage() {
 		t.Error("a row that lost its image is gone or still has one")
 	}
 	// The record of the test came with the copied row, so the new pair is
 	// found; without it the pair is in the table and is not run.
-	if _, err := FindGradleRuntime("9.10.0", 25, "linux/amd64"); err != nil {
+	if _, err := FindGradleRuntime(gradleVersion, gradleJDK, "linux/amd64"); err != nil {
 		t.Errorf("the new pair is not found: %v", err)
 	}
 	delete(gradle, "tested")
@@ -355,10 +456,10 @@ func TestAdoptRuntimeTableTakesNewRowsAndRemovals(t *testing.T) {
 		t.Fatal(err)
 	}
 	SetRuntimeTable(got)
-	if _, ok := LookupRuntime("gradle9.10.0-jdk25"); !ok {
+	if _, ok := LookupRuntime(gradle["id"].(string)); !ok {
 		t.Error("a Gradle row without a test record is left out of the table")
 	}
-	if _, err := FindGradleRuntime("9.10.0", 25, "linux/amd64"); !errors.Is(err, ErrGradleVersionUnsupported) {
+	if _, err := FindGradleRuntime(gradleVersion, gradleJDK, "linux/amd64"); !errors.Is(err, ErrGradleVersionUnsupported) {
 		t.Errorf("a Gradle row without a test record is run: %v", err)
 	}
 }

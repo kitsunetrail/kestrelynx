@@ -180,7 +180,7 @@ func TestIntegrationApkSimulate(t *testing.T) {
 	}
 
 	passed := true
-	volumesBefore := dockerVolumes(t)
+	volumesBefore := unusedVolumes(t)
 	for _, name := range []string{"node24", "alpine322", "wolfi"} {
 		t.Run(name, func(t *testing.T) {
 			c := loadApkCase(t, name)
@@ -263,9 +263,7 @@ func TestIntegrationApkSimulate(t *testing.T) {
 	for _, wc := range clients {
 		assertNoLeftovers(t, wc)
 	}
-	if after := dockerVolumes(t); !slices.Equal(after, volumesBefore) {
-		t.Errorf("volumes before %v, after %v", volumesBefore, after)
-	}
+	requireNoVolumeLeft(t, volumesBefore)
 	if path := os.Getenv("KESTRELYNX_IT_TESTED_RUNTIMES"); path != "" && !t.Failed() && passed {
 		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 		if err != nil {

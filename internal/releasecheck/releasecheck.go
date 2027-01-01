@@ -1,15 +1,23 @@
 // Package releasecheck looks up the newest release of KestreLynx and says
 // whether the running build is older.
 //
-// The newest release is the image the tag latest names in the repository the
-// project publishes its image in. Its version and commit are read from the
-// annotations of the image index, so the lookup fetches the index once and
-// nothing of the image itself. Nothing about the installation is sent.
+// The project publishes the version and the commit of the newest release as
+// the annotations of a small artifact, in a repository of its own next to the
+// image. A lookup fetches the manifest of that artifact once and nothing of
+// the image. Nothing about the installation is sent. The answer is kept on
+// disk and used again until it is refreshAfter old, so neither a restart nor
+// a second scan of the day looks it up again.
 package releasecheck
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"time"
@@ -19,10 +27,14 @@ import (
 )
 
 const (
-	// Repository is where the project publishes its image.
-	Repository = "ghcr.io/kitsunetrail/kestrelynx"
-	// Tag names the newest release: it moves only when a release is published.
-	Tag = "latest"
+	// Repository is where the project publishes what its newest release is
+	// (.github/workflows/release-info.yml).
+	Repository = "ghcr.io/kitsunetrail/kestrelynx-release"
+	// Tag is the tag of the form this package reads: the version and the
+	// commit as annotations. It moves when a release is published.
+	Tag = "1"
+	// SavedName is the file the last answer is kept in.
+	SavedName = "newest-release.json"
 
 	versionAnnotation  = "org.opencontainers.image.version"
 	revisionAnnotation = "org.opencontainers.image.revision"
@@ -30,6 +42,9 @@ const (
 	releasePage = "https://github.com/kitsunetrail/kestrelynx/releases/tag/v"
 
 	defaultTimeout = 20 * time.Second
+	// refreshAfter is the age past which the kept answer is looked up again.
+	// Slightly under a day so a daily schedule looks it up every cycle.
+	refreshAfter = 20 * time.Hour
 )
 
 // Registry reads the annotations of what a tag names (implemented by
@@ -44,17 +59,21 @@ type Checker struct {
 	running  string  // as shown: "0.3.0" or "0.3.0-5-g9423492"
 	base     version // the release the build was made from
 	revision string  // the commit the build was made from; "" when unknown
+	dir      string  // where the last answer is kept
 	timeout  time.Duration
+	now      func() time.Time
 	log      *slog.Logger
 }
 
 // New returns the checker of a build. build is what
 // scripts/describe-release.sh printed for the commit the build was made from,
 // the release tag alone ("v0.3.0") or followed by the distance from it
-// ("v0.3.0-5-g9423492"); revision is that commit. ok is false when build names no release, as in a build made
-// outside the project's publishing workflow: such a build cannot be placed
-// before or after a release, and nothing is looked up for it.
-func New(reg Registry, build, revision string, log *slog.Logger) (c *Checker, ok bool) {
+// ("v0.3.0-5-g9423492"); revision is that commit. dir is the directory the
+// last answer is kept in, which holds nothing else. ok is false when build
+// names no release, as in a build made outside the project's publishing
+// workflow: such a build cannot be placed before or after a release, and
+// nothing is looked up for it.
+func New(reg Registry, build, revision, dir string, log *slog.Logger) (c *Checker, ok bool) {
 	base, running, ok := parseBuild(build)
 	if !ok || reg == nil {
 		return nil, false
@@ -62,37 +81,119 @@ func New(reg Registry, build, revision string, log *slog.Logger) (c *Checker, ok
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Checker{reg: reg, running: running, base: base, revision: revision, timeout: defaultTimeout, log: log}, true
+	return &Checker{reg: reg, running: running, base: base, revision: revision, dir: dir, timeout: defaultTimeout, now: time.Now, log: log}, true
 }
 
-// Check looks up the newest release once. It returns the release when it is
-// newer than the running build and nil otherwise. A lookup that fails, or a
-// newest release that does not state its version, is logged and is nil too:
-// the scan and its notification go on without it.
+// Check returns the newest release when it is newer than the running build and
+// nil otherwise. The answer of an earlier lookup is used until it is
+// refreshAfter old. A lookup that fails, or that finds no version, is logged
+// and leaves the earlier answer in use however old it is: a release it named
+// is still published. Without an earlier answer it is nil, and the scan and
+// its notification go on without it.
 func (c *Checker) Check(ctx context.Context) *analyze.NewRelease {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
-	defer cancel()
-	a, err := c.reg.Annotations(ctx, Repository, Tag)
-	if err != nil {
-		c.log.Warn("the newest release could not be looked up; the notification says nothing about a newer release", "err", err)
-		return nil
-	}
-	latest, ok := parseRelease(a.Annotations[versionAnnotation])
+	n, ok := c.newest(ctx)
 	if !ok {
-		c.log.Info("the newest release does not state its version; the running build is not compared with it")
 		return nil
 	}
 	// The build of the commit a release was made from is that release,
 	// although it was built before the release tag existed and so names the
 	// release before it.
-	if rev := a.Annotations[revisionAnnotation]; c.revision != "" && rev == c.revision {
+	if c.revision != "" && n.revision == c.revision {
 		return nil
 	}
-	if !c.base.less(latest) {
+	if !c.base.less(n.version) {
 		return nil
 	}
-	c.log.Info("a newer release is published", "running", c.running, "latest", latest.String())
-	return &analyze.NewRelease{Running: c.running, Latest: latest.String(), URL: releasePage + latest.String()}
+	latest := n.version.String()
+	c.log.Info("a newer release is published", "running", c.running, "latest", latest)
+	return &analyze.NewRelease{Running: c.running, Latest: latest, URL: releasePage + latest}
+}
+
+// newestRelease is what a lookup found.
+type newestRelease struct {
+	version  version
+	revision string
+}
+
+// newest returns the newest release, from the kept answer or from a lookup.
+// ok is false when neither has one.
+func (c *Checker) newest(ctx context.Context) (n newestRelease, ok bool) {
+	kept, at, err := c.load()
+	have := err == nil
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		c.log.Warn("the kept answer about the newest release cannot be read; it is looked up again", "err", err)
+	}
+	now := c.now()
+	// An answer dated in the future was kept before the clock was set back.
+	if have && !at.After(now) && now.Sub(at) < refreshAfter {
+		return kept, true
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	a, err := c.reg.Annotations(ctx, Repository, Tag)
+	if err != nil {
+		c.log.Warn("the newest release could not be looked up", "earlier_answer_used", have, "err", err)
+		return kept, have
+	}
+	v, ok := parseRelease(a.Annotations[versionAnnotation])
+	if !ok {
+		c.log.Warn("the published information about the newest release states no version", "earlier_answer_used", have)
+		return kept, have
+	}
+	n = newestRelease{version: v, revision: a.Annotations[revisionAnnotation]}
+	if err := c.save(n, now); err != nil {
+		c.log.Warn("the answer about the newest release could not be kept; the next scan looks it up again", "err", err)
+	}
+	return n, true
+}
+
+// savedFile is the form of SavedName.
+type savedFile struct {
+	Schema    int       `json:"schema"`
+	CheckedAt time.Time `json:"checked_at"`
+	Version   string    `json:"version"`
+	Revision  string    `json:"revision,omitempty"`
+}
+
+func (c *Checker) load() (newestRelease, time.Time, error) {
+	body, err := os.ReadFile(filepath.Join(c.dir, SavedName))
+	if err != nil {
+		return newestRelease{}, time.Time{}, err
+	}
+	var s savedFile
+	if err := json.Unmarshal(body, &s); err != nil {
+		return newestRelease{}, time.Time{}, fmt.Errorf("parse %s: %w", SavedName, err)
+	}
+	v, ok := parseRelease(s.Version)
+	if s.Schema != 1 || !ok {
+		return newestRelease{}, time.Time{}, fmt.Errorf("%s holds no release this build can read", SavedName)
+	}
+	return newestRelease{version: v, revision: s.Revision}, s.CheckedAt, nil
+}
+
+// save replaces the kept answer in one step, so a reader never sees half of it.
+func (c *Checker) save(n newestRelease, at time.Time) error {
+	body, err := json.Marshal(savedFile{Schema: 1, CheckedAt: at.UTC(), Version: n.version.String(), Revision: n.revision})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(c.dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(c.dir, SavedName+".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // nothing is left of it after the rename
+	_, err = tmp.Write(append(body, '\n'))
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), filepath.Join(c.dir, SavedName))
 }
 
 // version is a release number.

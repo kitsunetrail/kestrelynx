@@ -47,12 +47,19 @@ func TestIntegrationGoGet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, id := range []string{"golang1.26", "golang1.27"} {
+	// Every Go row that has an image, whichever series the table holds.
+	var goRows []worker.RuntimeSpec
+	for _, r := range worker.Runtimes() {
+		if r.Kind == worker.KindGolang && r.HasImage() {
+			goRows = append(goRows, r)
+		}
+	}
+	if len(goRows) == 0 {
+		t.Fatal("the table has no Go row with an image")
+	}
+	for _, spec := range goRows {
+		id := spec.ID
 		t.Run(id, func(t *testing.T) {
-			spec, ok := worker.LookupRuntime(id)
-			if !ok || !spec.HasImage() {
-				t.Fatalf("no runtime %s", id)
-			}
 			var b [16]byte
 			if _, err := rand.Read(b[:]); err != nil {
 				t.Fatal(err)

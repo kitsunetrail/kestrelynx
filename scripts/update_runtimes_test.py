@@ -1066,6 +1066,27 @@ class RustTest(unittest.TestCase):
         reg2.tags["1.100-slim-trixie"] = b'{"manifests": []}'
         self.assertFalse(self.resolve(table_of(self.old_row()), reg2)[0])
 
+    def test_nothing_changes_while_the_newer_release_has_no_support_dates(self):
+        # The image of a release can be there before endoflife.date lists it.
+        reg, index, per = rust_registry()
+
+        def unlisted(version, today):
+            raise u.Failure("endoflife.date lists no Rust 1.100")
+        table = table_of({"id": "node24", "kind": "node"}, self.old_row())
+        before = json.dumps(table)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            changed, report = self.resolve(table, reg, facts=unlisted)
+        self.assertFalse(changed)
+        self.assertIn("rust1.100 does not replace rust1.99", err.getvalue())
+        self.assertEqual(json.dumps(table), before)
+        self.assertEqual(reg.gets, [])
+        self.assertEqual(report, ["- rust1.100: Rust 1.100.0 is stable but its support dates cannot be read yet (endoflife.date lists no Rust 1.100); the row stays"])
+        # The row is replaced once the dates are there.
+        changed, report = self.resolve(table, reg)
+        self.assertTrue(changed)
+        self.assertEqual(table["runtimes"][1]["version"], "1.100.0")
+
     def test_the_configuration_has_to_say_what_the_work_program_relies_on(self):
         for name, kw in {
             "version": dict(env=["RUST_VERSION=1.99.1", "RUSTUP_HOME=/usr/local/rustup", "CARGO_HOME=/usr/local/cargo"]),

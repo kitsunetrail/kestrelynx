@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"path/filepath"
 
 	"github.com/kitsunetrail/kestrelynx/internal/config"
 	"github.com/kitsunetrail/kestrelynx/internal/registry"
@@ -18,13 +19,16 @@ var release = ""
 
 // buildReleaseCheck returns the lookup of the newest release of KestreLynx,
 // or nil when release_check.enabled is false or the build names no release
-// to compare with. The image is public and is asked without credentials,
-// also when the configuration has a login for its host.
+// to compare with. What the project publishes about its newest release is
+// public and is read without credentials, also when the configuration has a
+// login for its host. The answer is kept in a directory next to the diff
+// state, like the advisory data.
 func buildReleaseCheck(cfg config.Config, log *slog.Logger) runner.ReleaseChecker {
 	if !cfg.ReleaseCheck.Enabled {
 		return nil
 	}
-	c, ok := releasecheck.New(registry.New(registry.Options{}), release, version, log)
+	c, ok := releasecheck.New(registry.New(registry.Options{}), release, version,
+		filepath.Join(filepath.Dir(cfg.State.Path), "release-check"), log)
 	if !ok {
 		log.Info("release check: this build names no release, so newer releases are not looked up")
 		return nil

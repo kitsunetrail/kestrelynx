@@ -83,7 +83,8 @@ type RuntimeRefresher interface {
 
 // ReleaseChecker looks up the newest release of KestreLynx itself and returns
 // it when it is newer than the running build, nil otherwise (implemented by
-// releasecheck.Checker). A failed lookup is its own to log and is nil too.
+// releasecheck.Checker). Whether it looks again or uses an earlier answer is
+// up to it, and so is logging a failed lookup.
 type ReleaseChecker interface {
 	Check(ctx context.Context) *analyze.NewRelease
 }

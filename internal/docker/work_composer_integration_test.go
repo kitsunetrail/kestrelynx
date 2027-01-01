@@ -207,7 +207,7 @@ func TestIntegrationComposerUpdate(t *testing.T) {
 	}
 
 	passed := false
-	volumesBefore := dockerVolumes(t)
+	volumesBefore := unusedVolumes(t)
 	t.Run("one package moves and its dependency stays", func(t *testing.T) {
 		pkgs := []worker.Package{{Name: "monolog/monolog", Version: "3.8.0"}}
 		files, result, res := run(t, "one", pkgs)
@@ -295,9 +295,7 @@ func TestIntegrationComposerUpdate(t *testing.T) {
 	})
 	assertNoLeftovers(t, wc)
 	// The volume of /work went with each container.
-	if after := dockerVolumes(t); !slices.Equal(after, volumesBefore) {
-		t.Errorf("volumes before %v, after %v", volumesBefore, after)
-	}
+	requireNoVolumeLeft(t, volumesBefore)
 	// The table update records the runtime that was run and passed, and no
 	// other, as tested: the id is added to the file of the other tests.
 	if path := os.Getenv("KESTRELYNX_IT_TESTED_RUNTIMES"); path != "" && !t.Failed() && passed {

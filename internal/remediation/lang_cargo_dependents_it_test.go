@@ -23,14 +23,13 @@ import (
 func TestIntegrationCargoDependents(t *testing.T) {
 	e := itSetup(t)
 	var runtimeID string
-	now := time.Now()
 	for _, r := range worker.Runtimes() {
-		if r.Kind == worker.KindRust && r.HasImage() && !r.EndOfLife(now) {
+		if r.Kind == worker.KindRust && r.HasImage() {
 			runtimeID = r.ID
 		}
 	}
 	if runtimeID == "" {
-		t.Fatal("no Rust runtime of the table is in support")
+		t.Fatal("no Rust runtime of the table has an image")
 	}
 
 	t.Run("two_versions", func(t *testing.T) {

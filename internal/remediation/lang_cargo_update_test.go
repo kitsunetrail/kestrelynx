@@ -650,11 +650,20 @@ func TestCargoUpdate_Environment(t *testing.T) {
 	f.cfg.cargoRuntimeID = "golang1.26"
 	wantCargoOutcome(t, f.run(), CategoryManual, ReasonCargoRuntimeUnavailable, "")
 
-	// A runtime past the end of its support is not used.
+	// The Rust row is used after the day its support is taken to end, which
+	// is the day the next release is due: the table has no other Rust until
+	// the official image of that release is there.
 	f = newTokioFlow(t)
 	rust, _ := worker.LookupRuntime(rustRowID(t))
 	f.cfg.Now = func() time.Time { return rust.EOLDate().Add(48 * time.Hour) }
-	wantCargoOutcome(t, f.run(), CategoryManual, ReasonRuntimeEndOfLife, "")
+	it := f.run()
+	if it.Reason == ReasonRuntimeEndOfLife || len(f.work.jobs) != 1 || f.work.jobs[0].Runtime.ID != rust.ID {
+		t.Fatalf("got %s %s (%s), jobs %+v", it.Category, it.Reason, it.Detail, f.work.jobs)
+	}
+	// The record of the update does not say the row is supported, nor until when.
+	if rt := it.Update.Runtime; rt == nil || rt.ID != rust.ID || rt.Support != "" || rt.EOL != "" {
+		t.Errorf("runtime record = %+v", rt)
+	}
 }
 
 // The releases are looked up in the index within the budget of lookups an

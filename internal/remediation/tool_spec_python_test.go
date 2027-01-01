@@ -23,6 +23,7 @@ func pySpec(t *testing.T, requires string, files map[string]string, toolSection 
 }
 
 func TestPythonSelection(t *testing.T) {
+	useSnapshotTable(t)
 	file := func(v string) map[string]string { return map[string]string{".python-version": v + "\n"} }
 	cases := []struct {
 		name     string
@@ -105,6 +106,7 @@ func TestPythonSelection(t *testing.T) {
 }
 
 func TestPythonWithoutRequiresPythonKeepsTheDefaultRuntime(t *testing.T) {
+	useSnapshotTable(t)
 	spec, uerr := pySpec(t, "", nil, "")
 	if uerr != nil || spec.Runtime != defaultPythonRuntime || spec.RuntimeBasis != "" {
 		t.Errorf("spec = %+v, %v", spec, uerr)

@@ -294,7 +294,7 @@ The values of `support` are listed below.
 | `maintenance` | Node.js maintenance period. |
 | `security` | Python security-fix period. |
 | `bugfix` | Python bug-fix period. |
-| `supported` | Go, Rust, and Ruby support period. |
+| `supported` | Go and Ruby support period. |
 
 The values of `basis` are listed below.
 
@@ -310,7 +310,7 @@ The following fields have additional notes.
 - `image` and `digest`
     - `image` uses a reference such as `node@sha256:…`, and `digest` uses the `sha256:…` format
 - `support` and `eol`
-    - Omitted for Gradle and Composer runtimes
+    - Omitted for Gradle, Composer, and Rust runtimes
 - `engines_floor`
     - Recorded when the lowest Node.js version allowed by the project's declarations differs from the Node.js version in the selected runtime
 

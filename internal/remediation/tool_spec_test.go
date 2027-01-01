@@ -58,6 +58,7 @@ func withField(manifest, field string) string {
 }
 
 func TestToolSpec_NodeDeclarationsBeforeAnyRun(t *testing.T) {
+	useSnapshotTable(t)
 	pm := defaultTool(ManagerPnpm)
 	nm := defaultTool(ManagerNpm)
 	cases := []struct {
@@ -243,6 +244,7 @@ func uvFiles(dir string, pyproject string, extra map[string]string) map[string]s
 }
 
 func TestToolSpec_PythonAndUvDeclarationsBeforeAnyRun(t *testing.T) {
+	useSnapshotTable(t)
 	req := func(spec string) string {
 		return strings.Replace(uvPyproject, `requires-python = ">=3.12"`, `requires-python = "`+spec+`"`, 1)
 	}

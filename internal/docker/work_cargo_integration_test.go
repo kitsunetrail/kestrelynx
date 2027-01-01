@@ -148,7 +148,7 @@ func TestIntegrationCargoUpdate(t *testing.T) {
 			[]string{`version = "1.18.0"`}, []string{`name = "tokio"`}, []worker.Package{{Name: "tokio", From: "1.18.0"}}},
 	}
 	passed := map[string]bool{}
-	volumesBefore := dockerVolumes(t)
+	volumesBefore := unusedVolumes(t)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			dir := filepath.Join("testdata", "cargo", c.dir)
@@ -249,9 +249,7 @@ func TestIntegrationCargoUpdate(t *testing.T) {
 	}
 	assertNoLeftovers(t, wc)
 	// The volume of /work went with each container.
-	if after := dockerVolumes(t); !slices.Equal(after, volumesBefore) {
-		t.Errorf("volumes before %v, after %v", volumesBefore, after)
-	}
+	requireNoVolumeLeft(t, volumesBefore)
 	// The table update records the runtime that was run and passed, and no
 	// other, as tested: the id is added to the file of the other tests.
 	if path := os.Getenv("KESTRELYNX_IT_TESTED_RUNTIMES"); path != "" && !t.Failed() {
@@ -270,14 +268,40 @@ func TestIntegrationCargoUpdate(t *testing.T) {
 	}
 }
 
-// dockerVolumes lists the names of the volumes of the daemon, ordered.
-func dockerVolumes(t *testing.T) []string {
+// unusedVolumes lists the names of the volumes of the daemon that no container
+// uses. The volume of a container that was deleted without it is one of them,
+// and the volume of a container that is there is not: other tests run
+// containers with volumes of their own on the same daemon at the same time.
+func unusedVolumes(t *testing.T) []string {
 	t.Helper()
-	out, err := exec.Command("docker", "volume", "ls", "-q").Output()
+	out, err := exec.Command("docker", "volume", "ls", "-q", "--filter", "dangling=true").Output()
 	if err != nil {
 		t.Fatalf("docker volume ls: %v", err)
 	}
-	v := strings.Fields(string(out))
-	slices.Sort(v)
-	return v
+	return strings.Fields(string(out))
+}
+
+// requireNoVolumeLeft requires that no volume is without a container that was
+// not so in before, the list unusedVolumes gave before the jobs ran. The
+// daemon lists the volume of a container it is deleting as unused for a
+// moment, so a volume counts only when it is still there a few looks later.
+func requireNoVolumeLeft(t *testing.T, before []string) {
+	t.Helper()
+	var left []string
+	for look := 0; look < 4; look++ {
+		if look > 0 {
+			time.Sleep(time.Second)
+		}
+		now := unusedVolumes(t)
+		var still []string
+		for _, v := range now {
+			if !slices.Contains(before, v) && (look == 0 || slices.Contains(left, v)) {
+				still = append(still, v)
+			}
+		}
+		if left = still; len(left) == 0 {
+			return
+		}
+	}
+	t.Errorf("volumes left without a container: %v", left)
 }

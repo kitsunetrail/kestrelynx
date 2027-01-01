@@ -13,20 +13,61 @@ import (
 // Tests that judge dates or the order of series against the table as it was
 // when they were written call useSnapshotTable: Node.js up to 26 and Python up
 // to 3.15. A row the table update adds later (a newer series) is left out of
-// them, so that adding it does not change what they expect. No other test, the
-// integration tests in particular, is given anything but the real table.
+// them, so that adding it does not change what they expect, and a series
+// whose row has been left without an image since, after the end of its
+// support, runs updates as it did. No other test, the integration tests in
+// particular, is given anything but the real table.
 const (
 	snapshotNodeMax   = 26
 	snapshotPythonMax = 15
 )
 
+// snapshotDay is a day of the snapshot: every series of snapshotSeries is in
+// support on it. A test that calls useSnapshotTable and does not set its own
+// day judges the end of support on this one.
+var snapshotDay = time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC)
+
+// snapshotSeries are the series updates ran in when the snapshot was taken,
+// with the version, the start of long-term support, the end of support and
+// the state each had.
+var snapshotSeries = map[string]struct{ version, ltsFrom, eol, support string }{
+	"node22":     {"22.24.0", "2024-10-29", "2027-04-30", "maintenance"},
+	"node24":     {"24.24.0", "2025-10-28", "2028-04-30", "maintenance"},
+	"node26":     {"26.15.1", "2026-10-28", "2029-04-30", "lts"},
+	"python3.11": {"3.11.18", "", "2027-10-31", "security"},
+	"python3.12": {"3.12.16", "", "2028-10-31", "security"},
+	"python3.13": {"3.13.18", "", "2029-10-31", "security"},
+	"python3.14": {"3.14.11", "", "2030-10-31", "bugfix"},
+	"python3.15": {"3.15.3", "", "2031-10-31", "bugfix"},
+}
+
 func useSnapshotTable(t *testing.T) {
 	t.Helper()
+	rows := worker.Runtimes()
 	var keep []worker.RuntimeSpec
-	for _, r := range worker.Runtimes() {
+	for _, r := range rows {
 		n, err := strconv.Atoi(strings.TrimPrefix(r.Series, "3."))
 		if err == nil && ((r.Kind == worker.KindNode && n > snapshotNodeMax) || (r.Kind == worker.KindPython && n > snapshotPythonMax)) {
 			continue
+		}
+		if s, ok := snapshotSeries[r.ID]; ok && !r.HasImage() {
+			// The image is the one of a series that still has one: the tests
+			// read the version and the dates of a row, not what its image holds.
+			var with worker.RuntimeSpec
+			for _, o := range rows {
+				if o.Kind == r.Kind && o.HasImage() {
+					with = o
+				}
+			}
+			if with.ID == "" {
+				t.Fatalf("no %s row of the table has an image", r.Kind)
+			}
+			id, series := r.ID, r.Series
+			r = with
+			r.Tag = strings.Replace(with.Tag, with.Series, series, 1)
+			r.ExactTag = strings.Replace(with.ExactTag, with.Version, s.version, 1)
+			r.ID, r.Series, r.Version = id, series, s.version
+			r.LTSFrom, r.EOL, r.Support = s.ltsFrom, s.eol, s.support
 		}
 		keep = append(keep, r)
 	}
@@ -94,6 +135,11 @@ func TestEveryRuntimeWithAnImageHasDefaultManagerVersions(t *testing.T) {
 	// series added later is judged by the pair check when it is chosen.
 	for _, id := range []string{"node22", "node24", "node26"} {
 		r, _ := worker.LookupRuntime(id)
+		if !r.HasImage() {
+			// The row has been left without an image since: no update runs
+			// in it.
+			continue
+		}
 		for _, m := range []toolfetch.Manager{toolfetch.ManagerNpm, toolfetch.ManagerPnpm} {
 			v := toolfetch.DefaultVersion(m, id)
 			text, known := toolfetch.NodeEngines(m, v)

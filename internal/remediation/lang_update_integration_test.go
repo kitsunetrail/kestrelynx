@@ -3,7 +3,10 @@ package remediation
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -179,7 +182,7 @@ func TestIntegrationLangUpdate(t *testing.T) {
 			func(f map[string]string) { f[".nvmrc"] = "22\n" }, "", "", "", ""},
 		{"pnpm_node22_from_nvmrc", ManagerPnpm, "pnpm", []string{"package.json", "pnpm-lock.yaml"}, minimist, "minimist",
 			func(f map[string]string) { f[".nvmrc"] = "22\n" }, "", "", "", ""},
-		{"pnpm_node22_from_engine_ranges", ManagerPnpm, "pnpm", []string{"package.json", "pnpm-lock.yaml"}, minimist, "minimist",
+		{"pnpm_lowest_node_from_engine_ranges", ManagerPnpm, "pnpm", []string{"package.json", "pnpm-lock.yaml"}, minimist, "minimist",
 			declare(`"engines": {"node": ">=20", "pnpm": ">=11"}`), "", "", itDefaultToolVersions[ManagerPnpm], "default_in_range"},
 		// Node.js 26 with every manager release the build fetches: the frozen
 		// check and the lock made again run on it.
@@ -238,12 +241,65 @@ func TestIntegrationLangUpdate(t *testing.T) {
 		{"go_collateral", ManagerGo, "go", goFiles, xnet("CVE-2024-45338", "0.33.0"), "golang.org/x/net", nil, "", "", "", ""},
 		{"go_line_raised", ManagerGo, "go", goFiles, xnet("CVE-2026-33814", "0.53.0"), "golang.org/x/net", nil, "", "", "", ""},
 	}
+	now := time.Now()
+	// lowestInSupport names the lowest series of a kind that has an image and
+	// is in support now: what a project that declares no series, or a range
+	// every series is in, runs in.
+	lowestInSupport := func(kind worker.RuntimeKind) string {
+		var id string
+		var lowest []int
+		for _, r := range worker.Runtimes() {
+			if r.Kind != kind || !r.HasImage() || r.EndOfLife(now) {
+				continue
+			}
+			var n []int
+			for _, part := range strings.Split(r.Series, ".") {
+				v, err := strconv.Atoi(part)
+				if err != nil {
+					t.Fatalf("the series of %s is %q", r.ID, r.Series)
+				}
+				n = append(n, v)
+			}
+			if id == "" || slices.Compare(n, lowest) < 0 {
+				id, lowest = r.ID, n
+			}
+		}
+		if id == "" {
+			t.Fatalf("no %s runtime of the table is in support", kind)
+		}
+		return id
+	}
+	// namedRuntime is the runtime the name of a case names (node24 in
+	// npm_node24_from_nvmrc, python3.12 in uv_python312_from_file), "" when it
+	// names none.
+	named := regexp.MustCompile(`(node|python3)([0-9]+)`)
+	namedRuntime := func(name string) string {
+		m := named.FindStringSubmatch(name)
+		switch {
+		case m == nil:
+			return ""
+		case m[1] == "node":
+			return "node" + m[2]
+		}
+		return "python3." + m[2]
+	}
+	// A case that names a series runs while updates run in the series. After
+	// the end of its support the cases of the other series are left.
+	kept := cases[:0]
+	for _, c := range cases {
+		if id := namedRuntime(c.name); id != "" {
+			if r, ok := worker.LookupRuntime(id); !ok || !r.HasImage() || r.EndOfLife(now) {
+				continue
+			}
+		}
+		kept = append(kept, c)
+	}
+	cases = kept
 	// One case per runtime of the table that is in support and has an image,
 	// made from the table: each is chosen by a declaration (.nvmrc for npm and
 	// pnpm, .python-version for uv) and runs the update and the check after it.
 	// A series the table gains is covered without a case being written.
 	tableRuntime := map[string]string{}
-	now := time.Now()
 	for _, r := range worker.Runtimes() {
 		if !r.HasImage() || r.EndOfLife(now) {
 			continue
@@ -294,6 +350,9 @@ func TestIntegrationLangUpdate(t *testing.T) {
 			up, err := NewLangUpdater(e.config(LangUpdateConfig{
 				GitHub: ghFor(files), Images: map[string]ImageEnv{"img": env},
 				MaxJobs: 4, JobIDPrefix: "it",
+				// The day the cases were chosen on, so that a run across the
+				// end of a support judges every case alike.
+				Now: func() time.Time { return now },
 			}))
 			if err != nil {
 				t.Fatal(err)
@@ -315,22 +374,26 @@ func TestIntegrationLangUpdate(t *testing.T) {
 				t.Errorf("executed flags = %v %v", got.UpdateExecuted, got.PostUpdateCheckExecuted)
 			}
 			// What the update ran in and with is on record.
-			wantRuntime := map[DependencyManager]string{ManagerNpm: defaultNodeRuntime(time.Now()), ManagerPnpm: defaultNodeRuntime(time.Now()), ManagerUv: "python3.13", ManagerPip: "python3.13", ManagerGo: "golang1.26"}[c.manager]
-			if c.manager == ManagerUv {
-				wantRuntime = "python3.11"
+			// The uv fixture's requires-python and the go lines of the Go
+			// fixture allow every series, so both run in the lowest one.
+			var wantRuntime string
+			switch c.manager {
+			case ManagerNpm, ManagerPnpm:
+				wantRuntime = defaultNodeRuntime(now)
+			case ManagerUv:
+				wantRuntime = lowestInSupport(worker.KindPython)
+			case ManagerPip:
+				wantRuntime = "python3.13"
+			case ManagerGo:
+				wantRuntime = lowestInSupport(worker.KindGolang)
+			}
+			if c.name == "pnpm_lowest_node_from_engine_ranges" {
+				wantRuntime = lowestInSupport(worker.KindNode)
 			}
 			if id, ok := tableRuntime[c.name]; ok {
 				wantRuntime = id
-			}
-			for _, series := range []string{"22", "24", "26"} {
-				if strings.Contains(c.name, "node"+series) {
-					wantRuntime = "node" + series
-				}
-			}
-			for _, minor := range []string{"12", "13", "14", "15"} {
-				if strings.Contains(c.name, "python3"+minor) {
-					wantRuntime = "python3." + minor
-				}
+			} else if id := namedRuntime(c.name); id != "" {
+				wantRuntime = id
 			}
 			if rt := got.Update.Runtime; rt == nil || rt.ID != wantRuntime || rt.Version == "" || rt.Digest == "" {
 				t.Errorf("runtime record = %+v, want %s", rt, wantRuntime)
@@ -416,9 +479,10 @@ func TestIntegrationLangUpdate(t *testing.T) {
 		})
 	}
 	// Cargo: one cargo update of a single crate, in each Rust runtime of the
-	// table that is in support, with the real crates.io index.
+	// table, with the real crates.io index. The end of a Rust row's support
+	// does not stop updates in it, so it does not leave the row out here.
 	for _, r := range worker.Runtimes() {
-		if r.Kind != worker.KindRust || !r.HasImage() || r.EndOfLife(now) {
+		if r.Kind != worker.KindRust || !r.HasImage() {
 			continue
 		}
 		t.Run("cargo_"+r.ID, func(t *testing.T) {
@@ -447,7 +511,7 @@ func TestIntegrationLangUpdate(t *testing.T) {
 		// own integration test runs are recorded by that test. The Composer row
 		// is run by TestIntegrationComposerUpdate here and in internal/docker,
 		// the apk rows by TestIntegrationApkSimulate in internal/docker.
-		if r.HasImage() && r.Kind != worker.KindGradle && r.Kind != worker.KindComposer && r.Kind != worker.KindApk && !r.EndOfLife(now) && !ran[r.ID] {
+		if r.HasImage() && r.Kind != worker.KindGradle && r.Kind != worker.KindComposer && r.Kind != worker.KindApk && !runtimeRefusedPastSupport(r, now) && !ran[r.ID] {
 			t.Errorf("the runtime %s is in the table and in support, and no case ran in it and passed", r.ID)
 		}
 	}

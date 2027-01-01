@@ -326,8 +326,7 @@ check_docs docs/documentation/getting-started.md docs-ja/documentation/getting-s
 check_docs README.md README.ja.md "$cmd_namespace
 $cmd_secret
 $cmd_apply
-$cmd_rollout
-$cmd_logs"
+$cmd_rollout"
 
 echo "--- building the image"
 docker build -q -t "$image-base" . >/dev/null

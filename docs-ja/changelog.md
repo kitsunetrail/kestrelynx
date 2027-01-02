@@ -11,6 +11,7 @@ KestreLynxの各版の主な変更をまとめています。版のリンクを�
 
 | 版 | 公開日 | 主な変更 |
 | --- | --- | --- |
+| [v0.15.1](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.15.1) | 2027年1月2日 | コンテナイメージをArtifact Hubの一覧に載せるために必要な情報をイメージに追加 |
 | [v0.15.0](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.15.0) | 2027年1月1日 | GitHub Appの登録だけで修正計画と修正PRを有効にできるよう変更 |
 | [v0.14.7](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.7) | 2026年12月30日 | Rustの新しい安定版が出た後にCargoの依存関係を更新する修正PRが作成されなくなる不具合を修正 |
 | [v0.14.6](https://github.com/kitsunetrail/kestrelynx/releases/tag/v0.14.6) | 2026年12月21日 | 新しいリリースの確認で取得したリリース情報を保存し、20時間は再利用するよう変更 |

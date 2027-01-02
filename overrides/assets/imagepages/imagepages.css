@@ -1,0 +1,488 @@
+/* Image comparison pages. Colours come from the site stylesheet; the ones it
+   does not have are declared here for both schemes. One rem is 20px. */
+
+[data-md-color-scheme="default"] {
+  --kl-img-new: #9a4a06;
+  --kl-img-critical: #9f1d1d;
+  --kl-img-remaining: #aab4bd;
+}
+
+[data-md-color-scheme="slate"] {
+  --kl-img-new: #e8a35c;
+  --kl-img-critical: #f28b8b;
+  --kl-img-remaining: #68747f;
+}
+
+.md-typeset .kl-images {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2.2rem;
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 1rem 0 2rem;
+  font-size: 0.75rem;
+  line-height: 1.7;
+}
+
+.md-typeset .kl-images > * {
+  min-width: 0;
+}
+
+.md-typeset .kl-images p,
+.md-typeset .kl-images h1,
+.md-typeset .kl-images h2,
+.md-typeset .kl-images h3 {
+  margin: 0;
+  letter-spacing: normal;
+}
+
+.md-typeset .kl-img-heading,
+.md-typeset .kl-img-section,
+.md-typeset .kl-img-panel,
+.md-typeset .kl-img-block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.md-typeset .kl-img-heading {
+  gap: 0.6rem;
+}
+
+.md-typeset .kl-img-section,
+.md-typeset .kl-img-panel {
+  gap: 0.7rem;
+}
+
+.md-typeset .kl-img-block {
+  gap: 0.8rem;
+}
+
+.md-typeset .kl-images .kl-img-h1 {
+  color: var(--kl-ink);
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.md-typeset .kl-images .kl-img-h2 {
+  padding-top: 0;
+  border-top: 0;
+  color: var(--kl-ink);
+  font-size: 1.05rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+
+/* Links carry no underline here: most of them sit in table cells. */
+.md-typeset .kl-images a {
+  text-decoration: none;
+}
+
+.md-typeset .kl-images .kl-img-h3 {
+  color: var(--kl-ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+/* The switches name the panel when the script runs. */
+.md-typeset .kl-images.kl-img--js .kl-img-h3 {
+  display: none;
+}
+
+.md-typeset .kl-images .kl-img-lead {
+  font-size: 0.8rem;
+}
+
+/* A sentence that wraps is split into lines of about the same length, and
+   Japanese is not split inside a phrase where the browser can tell. */
+.md-typeset .kl-images p,
+.md-typeset .kl-images li {
+  text-wrap: pretty;
+}
+
+.md-typeset .kl-images .kl-img-lead {
+  text-wrap: balance;
+}
+
+.md-typeset .kl-images:lang(ja) p,
+.md-typeset .kl-images:lang(ja) li {
+  word-break: auto-phrase;
+}
+
+.md-typeset .kl-img-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  color: var(--kl-muted);
+  font-size: 0.65rem;
+}
+
+.md-typeset .kl-img-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.2rem;
+  font-size: 0.65rem;
+}
+
+.md-typeset .kl-img-value {
+  color: var(--kl-ink);
+  font-family: var(--kl-mono);
+  overflow-wrap: anywhere;
+}
+
+.md-typeset .kl-img-muted {
+  color: var(--kl-muted);
+}
+
+.md-typeset .kl-images .kl-img-note {
+  color: var(--kl-muted);
+  font-size: 0.675rem;
+}
+
+/* ---------------------------------------------------------------- tables */
+
+.md-typeset .kl-img-tablebox {
+  max-width: 100%;
+  overflow-x: auto;
+  background: var(--kl-surface);
+  border: 1px solid var(--kl-line);
+  border-radius: 6px;
+}
+
+.md-typeset .kl-img-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.7rem;
+}
+
+.md-typeset .kl-img-table th {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--kl-line-strong);
+  color: var(--kl-muted);
+  font-size: 0.6rem;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.md-typeset .kl-img-table td {
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--kl-line);
+  vertical-align: middle;
+}
+
+.md-typeset .kl-img-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.md-typeset .kl-img-table .kl-img-n {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.md-typeset .kl-img-strong {
+  color: var(--kl-ink);
+  font-weight: 600;
+}
+
+.md-typeset .kl-img-nowrap {
+  white-space: nowrap;
+}
+
+.md-typeset .kl-img-license {
+  color: var(--kl-ink);
+  white-space: nowrap;
+}
+
+.md-typeset .kl-img-tag {
+  font-family: var(--kl-mono);
+  font-size: 0.675rem;
+  white-space: nowrap;
+}
+
+.md-typeset .kl-img-id {
+  font-family: var(--kl-mono);
+  font-size: 0.65rem;
+  white-space: nowrap;
+}
+
+.md-typeset .kl-img-packages {
+  min-width: 9rem;
+  font-family: var(--kl-mono);
+  font-size: 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+.md-typeset .kl-images a.kl-img-name {
+  font-weight: 600;
+}
+
+.md-typeset .kl-img-count-resolved {
+  color: var(--kl-accent);
+  font-weight: 600;
+}
+
+.md-typeset .kl-img-count-new {
+  color: var(--kl-img-new);
+}
+
+.md-typeset .kl-img-sev {
+  color: var(--kl-muted);
+}
+
+.md-typeset .kl-img-sev--critical {
+  color: var(--kl-img-critical);
+  font-weight: 600;
+}
+
+.md-typeset .kl-img-sev--high {
+  color: var(--kl-img-new);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------- bars and legend */
+
+.md-typeset .kl-img-bar {
+  display: flex;
+  width: 9rem;
+  height: 0.4rem;
+  overflow: hidden;
+  background: var(--kl-line);
+  border-radius: 4px;
+}
+
+.md-typeset .kl-img-resolved {
+  background: var(--kl-accent);
+}
+
+.md-typeset .kl-img-remaining {
+  background: var(--kl-img-remaining);
+}
+
+.md-typeset .kl-img-new {
+  background: var(--kl-img-new);
+}
+
+.md-typeset .kl-img-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  color: var(--kl-muted);
+  font-size: 0.65rem;
+}
+
+.md-typeset .kl-img-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.md-typeset .kl-img-key {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+}
+
+/* -------------------------------------------------------------- controls */
+
+.md-typeset .kl-img-tools,
+.md-typeset .kl-img-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.4rem;
+  align-items: flex-end;
+}
+
+/* The filter and the switches do nothing without the script. */
+.md-typeset .kl-images:not(.kl-img--js) .kl-img-filter,
+.md-typeset .kl-images:not(.kl-img--js) .kl-img-controls {
+  display: none;
+}
+
+.md-typeset .kl-img-filter {
+  display: flex;
+  flex: 0 1 16rem;
+  flex-direction: column;
+  gap: 0.2rem;
+  color: var(--kl-muted);
+  font-size: 0.6rem;
+}
+
+.md-typeset .kl-img-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  background: var(--kl-surface);
+  border: 1px solid var(--kl-line-strong);
+  border-radius: 6px;
+  color: var(--kl-ink);
+  font: inherit;
+  font-size: 0.75rem;
+}
+
+.md-typeset .kl-img-count {
+  margin-left: auto;
+  padding-bottom: 0.4rem;
+  color: var(--kl-muted);
+  font-size: 0.65rem;
+}
+
+.md-typeset .kl-img-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.md-typeset .kl-img-switch-label {
+  color: var(--kl-muted);
+  font-size: 0.6rem;
+}
+
+.md-typeset .kl-img-segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  overflow: hidden;
+  border: 1px solid var(--kl-line-strong);
+  border-radius: 6px;
+}
+
+.md-typeset .kl-img-segment {
+  padding: 0.25rem 0.7rem;
+  background: var(--kl-surface);
+  border: 0;
+  border-right: 1px solid var(--kl-line-strong);
+  margin-right: -1px;
+  color: var(--kl-body);
+  font: inherit;
+  font-size: 0.675rem;
+  cursor: pointer;
+}
+
+.md-typeset .kl-img-segment[aria-pressed="true"] {
+  background: var(--kl-ink);
+  color: var(--kl-surface);
+  font-weight: 600;
+}
+
+.md-typeset .kl-img-segment:focus-visible {
+  outline: 2px solid var(--kl-accent);
+  outline-offset: -2px;
+}
+
+.md-typeset .kl-images.kl-img--js .kl-img-panel:not(.kl-img-panel--on) {
+  display: none;
+}
+
+/* ------------------------------------------------ tag figures and notes */
+
+.md-typeset .kl-img-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem 1.2rem;
+  padding: 0.9rem 1.2rem;
+  background: var(--kl-surface);
+  border: 1px solid var(--kl-line);
+  border-radius: 6px;
+}
+
+.md-typeset .kl-img-stat {
+  flex: 1 1 6rem;
+}
+
+.md-typeset .kl-img-stat-label {
+  color: var(--kl-muted);
+  font-size: 0.6rem;
+}
+
+.md-typeset .kl-img-stat-value {
+  color: var(--kl-ink);
+  font-size: 1.2rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.md-typeset .kl-img-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  color: var(--kl-muted);
+  font-size: 0.675rem;
+}
+
+.md-typeset .kl-img-notes-head {
+  color: var(--kl-body);
+  font-weight: 600;
+}
+
+.md-typeset .kl-images .kl-img-list {
+  margin: 0.3rem 0 0;
+  padding-left: 1rem;
+}
+
+.md-typeset .kl-images .kl-img-list li {
+  margin: 0;
+}
+
+.md-typeset .kl-img-more-link {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------- cta */
+
+.md-typeset .kl-img-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem 1.6rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.2rem 1.4rem;
+  background: var(--kl-surface);
+  border: 1px solid var(--kl-line-strong);
+  border-radius: 6px;
+}
+
+.md-typeset .kl-img-cta-body {
+  display: flex;
+  flex: 1 1 21rem;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.md-typeset .kl-img-cta-head {
+  color: var(--kl-ink);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.md-typeset .kl-img-cta-links {
+  display: flex;
+  gap: 1.1rem;
+  align-items: center;
+}
+
+.md-typeset .kl-images a.kl-img-button {
+  padding: 0.55rem 1rem;
+  background: var(--kl-accent);
+  border-radius: 6px;
+  color: var(--kl-on-accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.md-typeset .kl-images a.kl-img-button:hover,
+.md-typeset .kl-images a.kl-img-button:focus-visible {
+  background: var(--kl-accent-hover);
+  color: var(--kl-on-accent);
+}
+
+.md-typeset .kl-img-cta-link {
+  font-weight: 600;
+  white-space: nowrap;
+}

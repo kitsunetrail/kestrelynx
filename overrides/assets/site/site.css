@@ -371,6 +371,17 @@ body {
   }
 }
 
+/* Up to this width the section links sit closer, so that the row fits. */
+@media screen and (min-width: 76.25em) and (max-width: 89.9375em) {
+  .kl-wordmark {
+    margin-right: 24px;
+  }
+
+  .kl-topnav {
+    gap: 20px;
+  }
+}
+
 /* The row has room for the release from here up. */
 @media screen and (min-width: 80em) {
   .kl-wordmark:has(+ .kl-header__release) {

@@ -14,6 +14,7 @@ on:
       - "scripts/check_doc_alternates.py"
       - "scripts/docs_indexnow.py"
       - "scripts/check_github_app_pages.py"
+      - "tools/imagepages/**"
       - "deploy/github-app/**"
       - ".github/workflows/docs.yml"
   pull_request:
@@ -28,6 +29,7 @@ on:
       - "scripts/check_doc_alternates.py"
       - "scripts/docs_indexnow.py"
       - "scripts/check_github_app_pages.py"
+      - "tools/imagepages/**"
       - "deploy/github-app/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
@@ -42,12 +44,57 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The results of the image scans, which the Image pages workflow stores on
+  # GHCR. The job runs no code of the repository, and it is the only one that
+  # may read the package. A pull request is built with a small sample instead.
+  image-results:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    permissions:
+      packages: read
+    env:
+      REPOSITORY: ghcr.io/${{ github.repository_owner }}/kestrelynx-image-inventory
+      ORAS_VERSION: "1.4.0"
+      ORAS_SHA256: "d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1"
+    steps:
+      - name: Install oras
+        run: |
+          set -eu
+          mkdir -p "$HOME/.local/bin"
+          archive="$RUNNER_TEMP/oras.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          echo "${ORAS_SHA256}  ${archive}" | sha256sum -c -
+          tar -xz -C "$HOME/.local/bin" -f "$archive" oras
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Fetch the results
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          echo "$GITHUB_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          oras pull "${REPOSITORY}:results" --output results
+          test -s results/results.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-results
+          path: results/results.tar.gz
+          retention-days: 1
+
   build:
+    # A build that cannot have the results fails, and the site stays as it is.
+    needs: image-results
+    if: ${{ !cancelled() && (needs.image-results.result == 'success' || needs.image-results.result == 'skipped') }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -63,6 +110,33 @@ jobs:
           mkdocs build --strict
           mkdocs build --strict --config-file mkdocs.ja.yml
           python scripts/check_doc_alternates.py site
+      # The image comparison pages are written around the images page MkDocs
+      # built.
+      - name: Download the image scan results
+        if: github.event_name != 'pull_request'
+        uses: actions/download-artifact@v8
+        with:
+          name: image-results
+          path: ${{ runner.temp }}/image-results-archive
+      - name: Unpack the image scan results
+        if: github.event_name != 'pull_request'
+        run: |
+          mkdir "$RUNNER_TEMP/image-results"
+          tar -xzf "$RUNNER_TEMP/image-results-archive/results.tar.gz" -C "$RUNNER_TEMP/image-results"
+      - name: Use the sample of image scan results
+        if: github.event_name == 'pull_request'
+        run: cp -R tools/imagepages/testdata/state "$RUNNER_TEMP/image-results"
+      - name: Add the image comparison pages
+        run: go run ./tools/imagepages render --state "$RUNNER_TEMP/image-results" --site site
+      - name: Check the size of the image comparison pages
+        # GitHub Pages serves a site of up to 1 GB.
+        run: |
+          size=$(du -sm --total site/images site/ja/images | tail -1 | cut -f1)
+          echo "The image comparison pages take ${size} MB."
+          if [ "$size" -gt 800 ]; then
+            echo "::error::the image comparison pages take ${size} MB, more than 800 MB"
+            exit 1
+          fi
       - name: Check GitHub App registration pages
         run: python scripts/check_github_app_pages.py
       - name: Add GitHub App registration pages

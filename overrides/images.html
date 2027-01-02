@@ -1,0 +1,44 @@
+{% extends "main.html" %}
+
+{#- Shell of the image comparison pages. tools/imagepages writes those pages:
+    it copies this page and puts its own content in place of the marker in
+    the content block. The drawer lists the sections only, as the whole page
+    tree would be repeated on every one of those pages. -#}
+
+{% block styles %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ 'assets/imagepages/imagepages.css' | url }}">
+{% endblock %}
+
+{% block site_nav %}
+  {% if nav %}
+    <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" hidden>
+      <div class="md-sidebar__scrollwrap">
+        <div class="md-sidebar__inner">
+          <nav class="md-nav md-nav--primary" aria-label="{{ lang.t('nav') }}" data-md-level="0">
+            <label class="md-nav__title" for="__drawer">{{ config.site_name }}</label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              {% for nav_item in nav.items %}
+                {% set target = (nav_item.children | first) if nav_item.children else nav_item %}
+                <li class="md-nav__item{% if nav_item.active %} md-nav__item--active{% endif %}">
+                  <a href="{{ target.url | url }}" class="md-nav__link{% if nav_item.active %} md-nav__link--active{% endif %}">
+                    <span class="md-ellipsis">{{ nav_item.title }}</span>
+                  </a>
+                </li>
+              {% endfor %}
+            </ul>
+          </nav>
+        </div>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}
+
+{% block content %}
+  <div class="kl-images"><!-- kl-images:content --></div>
+{% endblock %}
+
+{% block scripts %}
+  {{ super() }}
+  <script src="{{ 'assets/imagepages/imagepages.js' | url }}" defer></script>
+{% endblock %}

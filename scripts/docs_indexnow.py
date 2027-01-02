@@ -4,6 +4,9 @@ Every build writes a manifest of page content hashes into the site output.
 The next build fetches the manifest published by the previous deployment,
 compares the two, and submits only the added, updated, and removed URLs.
 
+The image comparison pages have sitemaps of their own. Their numbers change
+every day, so only the pages that are new are submitted.
+
 Usage:
     python scripts/docs_indexnow.py diff site \
         --previous https://kestrelynx.dev/indexnow-manifest.json \
@@ -36,6 +39,10 @@ import xml.etree.ElementTree as ET
 MANIFEST_NAME = "indexnow-manifest.json"
 MANIFEST_VERSION = 1
 SITEMAPS = ("sitemap.xml", "ja/sitemap.xml")
+# Pages of these sitemaps are submitted once, when they first appear. A site
+# built without them has none.
+LISTED_SITEMAPS = ("images/sitemap.xml", "ja/images/sitemap.xml")
+MAX_URLS = 10000
 SITEMAP_NS = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
 INDEXNOW_ENDPOINT = "https://api.indexnow.org/indexnow"
 TIMEOUT = 30
@@ -61,19 +68,28 @@ def page_hash(html):
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
 
+def sitemap_urls(path):
+    locs = ET.parse(path).findall(f".//{SITEMAP_NS}loc")
+    if not locs:
+        raise SystemExit(f"Empty sitemap: {path}")
+    return [entry.text.strip() for entry in locs]
+
+
 def build_manifest(site_dir):
+    listed = set()
+    for sitemap in LISTED_SITEMAPS:
+        if (site_dir / sitemap).is_file():
+            listed.update(sitemap_urls(site_dir / sitemap))
     pages = {}
     for sitemap in SITEMAPS:
-        locs = ET.parse(site_dir / sitemap).findall(f".//{SITEMAP_NS}loc")
-        if not locs:
-            raise SystemExit(f"Empty sitemap: {site_dir / sitemap}")
-        for entry in locs:
-            url = entry.text.strip()
+        for url in sitemap_urls(site_dir / sitemap):
+            if url in listed:
+                continue
             output = site_dir / urlsplit(url).path.lstrip("/")
             if output.is_dir():
                 output /= "index.html"
             pages[url] = page_hash(output.read_text(encoding="utf-8"))
-    return {"version": MANIFEST_VERSION, "pages": pages}
+    return {"version": MANIFEST_VERSION, "pages": pages, "listed": sorted(listed)}
 
 
 def load_previous(source):
@@ -108,16 +124,24 @@ def load_previous(source):
     if not isinstance(data, dict) or data.get("version") != MANIFEST_VERSION or not isinstance(data.get("pages"), dict):
         print("Previous manifest has an incompatible format; submitting every page.")
         return None
+    if not isinstance(data.get("listed", []), list):
+        print("Previous manifest has an incompatible format; submitting every page.")
+        return None
     return data
 
 
 def diff_manifests(previous, current):
     old_pages = previous["pages"] if previous else {}
     new_pages = current["pages"]
+    # A page that moved between the two kinds is neither new nor removed.
+    old_listed = set(previous.get("listed", [])) if previous else set()
+    new_listed = set(current.get("listed", []))
+    old_all = old_listed | set(old_pages)
+    new_all = new_listed | set(new_pages)
     return {
-        "added": sorted(url for url in new_pages if url not in old_pages),
+        "added": sorted(url for url in new_all if url not in old_all),
         "updated": sorted(url for url in new_pages if url in old_pages and old_pages[url] != new_pages[url]),
-        "removed": sorted(url for url in old_pages if url not in new_pages),
+        "removed": sorted(url for url in old_pages if url not in new_all),
     }
 
 
@@ -134,7 +158,8 @@ def command_diff(args):
         for url in changes[kind]:
             print(f"{kind}: {url}")
     total = sum(len(urls) for urls in changes.values())
-    print(f"{len(current['pages'])} pages in manifest, {total} URLs to submit.")
+    pages = len(current["pages"]) + len(current["listed"])
+    print(f"{pages} pages in manifest, {total} URLs to submit.")
 
 
 def command_submit(args):
@@ -143,9 +168,12 @@ def command_submit(args):
     if not urls:
         print("No changed URLs; skipping IndexNow submission.")
         return
-    if len(urls) > 10000:
-        raise SystemExit(f"IndexNow accepts at most 10000 URLs per request, got {len(urls)}.")
+    # IndexNow accepts at most MAX_URLS URLs per request.
+    for start in range(0, len(urls), MAX_URLS):
+        submit_batch(args, urls[start:start + MAX_URLS])
 
+
+def submit_batch(args, urls):
     payload = {
         "host": args.host,
         "key": args.key,

@@ -3,3 +3,5 @@ Allow: /
 
 Sitemap: https://kestrelynx.dev/sitemap.xml
 Sitemap: https://kestrelynx.dev/ja/sitemap.xml
+Sitemap: https://kestrelynx.dev/images/sitemap.xml
+Sitemap: https://kestrelynx.dev/ja/images/sitemap.xml

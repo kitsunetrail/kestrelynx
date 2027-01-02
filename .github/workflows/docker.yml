@@ -13,6 +13,9 @@ on:
       - "requirements-docs.txt"
       - ".github/workflows/docs.yml"
       - "README.md"
+      # Artifact Hub reads this page at the commit an image was built from, so
+      # a change to it shows with the next image.
+      - "deploy/artifacthub/**"
       # The table reaches running instances through the artifact runtimes-publish.yml publishes; the image picks it up at its next build.
       - "internal/worker/runtimes.json"
   workflow_dispatch:
@@ -73,6 +76,18 @@ jobs:
             type=sha,format=short
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+          # What Artifact Hub shows for the image: the text of its page, read
+          # from this commit, and the name, category, search keywords,
+          # license, icon and documentation link. Artifact Hub reads these
+          # from the image index and lists no image without the first.
+          annotations: |
+            io.artifacthub.package.readme-url=https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/deploy/artifacthub/README.md
+            io.artifacthub.package.category=security
+            io.artifacthub.package.keywords=vulnerability,trivy,docker,kubernetes,cve,remediation
+            io.artifacthub.package.license=AGPL-3.0
+            io.artifacthub.package.logo-url=https://kestrelynx.dev/assets/site/favicon.svg
+            org.opencontainers.image.title=KestreLynx
+            org.opencontainers.image.documentation=https://kestrelynx.dev/
         # The annotations go on the image index, where one request for a tag
         # reads them: the version (X.Y.Z on a release) and the commit.
         # Releases up to v0.14.5 look the newest release up there.

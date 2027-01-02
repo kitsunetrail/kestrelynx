@@ -1,0 +1,57 @@
+# Images the comparison pages cover. Each source is a registry repository and
+# each library is a file name under docker-library/official-images.
+past_tags: 10             # past tags per release line and variant
+new_digests_per_run: 300  # image contents fetched for the first time in one run
+cve_rows: 50              # rows of a CVE table on a tag page
+allowed_sources:          # data source ids a tag may carry
+  - alpine
+  - debian
+  - ubuntu
+  - redhat
+  - type:redhat
+  - ghsa
+  - govulndb
+  - nvd
+  - nodejs
+  - python
+images:
+  - name: nginx
+    source: public.ecr.aws/docker/library/nginx
+    library: nginx
+    stage: 10
+  - name: postgres
+    source: public.ecr.aws/docker/library/postgres
+    library: postgres
+    stage: 10
+  - name: memcached
+    source: public.ecr.aws/docker/library/memcached
+    library: memcached
+    stage: 10
+  - name: alpine
+    source: public.ecr.aws/docker/library/alpine
+    library: alpine
+    stage: 10
+  - name: redis
+    source: public.ecr.aws/docker/library/redis
+    library: redis
+    stage: 10
+  - name: ubuntu
+    source: public.ecr.aws/docker/library/ubuntu
+    library: ubuntu
+    stage: 10
+  - name: python
+    source: public.ecr.aws/docker/library/python
+    library: python
+    stage: 10
+  - name: node
+    source: public.ecr.aws/docker/library/node
+    library: node
+    stage: 10
+  - name: mongo
+    source: public.ecr.aws/docker/library/mongo
+    library: mongo
+    stage: 10
+  - name: httpd
+    source: public.ecr.aws/docker/library/httpd
+    library: httpd
+    stage: 10

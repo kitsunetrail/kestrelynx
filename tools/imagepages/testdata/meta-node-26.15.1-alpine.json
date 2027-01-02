@@ -1,0 +1,104 @@
+{
+ "Size": 182810624,
+ "OS": {
+  "Family": "alpine",
+  "Name": "3.25.1"
+ },
+ "ImageID": "sha256:6de07bee81fe36cce401b8626859b046db157c8cbb6598eb161c2f0736722a3d",
+ "DiffIDs": [
+  "sha256:192ef72f2d77ba1ab2ecf129e48326122398b53a3b67f8b5301e97c807a02eb3",
+  "sha256:d931432ffed1eed79f93209c0bd5f5558e9f2166e766ec62c6903b0dbc31cafd",
+  "sha256:35c37da18b187e42ce28bdbb82efbf1bfe812115545da5bd479b851b4ddd9bab"
+ ],
+ "RepoTags": [
+  "public.ecr.aws/docker/library/node:26.15.1-alpine"
+ ],
+ "RepoDigests": [
+  "public.ecr.aws/docker/library/node@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
+ ],
+ "Reference": "public.ecr.aws/docker/library/node:26.15.1-alpine",
+ "ImageConfig": {
+  "architecture": "amd64",
+  "created": "2026-12-17T18:21:34.717226783Z",
+  "history": [
+   {
+    "created": "2026-12-16T01:13:48.182679512Z",
+    "created_by": "ADD alpine-minirootfs-3.25.1-x86_64.tar.gz / # buildkit",
+    "comment": "buildkit.dockerfile.v0"
+   },
+   {
+    "created": "2026-12-16T01:13:48.182679512Z",
+    "created_by": "CMD [\"/bin/sh\"]",
+    "comment": "buildkit.dockerfile.v0",
+    "empty_layer": true
+   },
+   {
+    "created": "2026-12-17T18:21:34.657249518Z",
+    "created_by": "ENV NODE_VERSION=26.15.1",
+    "comment": "buildkit.dockerfile.v0",
+    "empty_layer": true
+   },
+   {
+    "created": "2026-12-17T18:21:34.657249518Z",
+    "created_by": "RUN /bin/sh -c addgroup -g 1000 node     && adduser -u 1000 -G node -s /bin/sh -D node     && apk add --no-cache         libatomic         libstdc++     && apk add --no-cache --virtual .build-deps         gnupg         curl     && ARCH= OPENSSL_ARCH='linux*' && alpineArch=\"$(apk --print-arch)\"       && case \"${alpineArch##*-}\" in         x86_64) ARCH='x64' OPENSSL_ARCH=linux-x86_64;;         aarch64) OPENSSL_ARCH=linux-aarch64;;         *) echo \"unsupported architecture\"; exit 1 ;;       esac     && export GNUPGHOME=\"$(mktemp -d)\"     && set -ex     && for key in       5BE8A3F6C8A5C01D106C0AD820B1A390B168D356       DD792F5973C6DE52C432CBDAC77ABFA00DDBF2B7       890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4       C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C       108F52B48DB57BB0CC439B2997B01419BD92F80A       655F3B5C1FB3FA8D1A0CA6BDE4A7D232B936D2FD       A363A499291CBBC940DD62E41F10027AF002F8B0     ; do         { gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys \"$key\" && gpg --batch --fingerprint \"$key\"; } ||         { gpg --batch --keyserver keyserver.ubuntu.com --recv-keys \"$key\" && gpg --batch --fingerprint \"$key\"; } ;     done   && if [ \"$ARCH\" = \"x64\" ]; then     curl -fsSLO --compressed \"https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz\"     && curl -fsSLO --compressed \"https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt.asc\"     && gpg --batch --decrypt --output SHASUMS256.txt SHASUMS256.txt.asc     && gpgconf --kill all     && rm -rf \"$GNUPGHOME\"     && grep \" node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz\\$\" SHASUMS256.txt | sha256sum -c -     && tar -xJf \"node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz\" -C /usr/local --strip-components=1 --no-same-owner     && rm \"node-v$NODE_VERSION-linux-$ARCH-musl.tar.xz\" SHASUMS256.txt.asc SHASUMS256.txt     && ln -s /usr/local/bin/node /usr/local/bin/nodejs;   else     echo \"Building from source\"     && apk add --no-cache --virtual .build-deps-full         binutils-gold         g++         gcc         libgcc         linux-headers         make         python3         py-setuptools         rust         cargo     && curl -fsSLO --compressed \"https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION.tar.xz\"     && curl -fsSLO --compressed \"https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt.asc\"     && gpg --batch --decrypt --output SHASUMS256.txt SHASUMS256.txt.asc     && gpgconf --kill all     && rm -rf \"$GNUPGHOME\"     && grep \" node-v$NODE_VERSION.tar.xz\\$\" SHASUMS256.txt | sha256sum -c -     && tar -xf \"node-v$NODE_VERSION.tar.xz\"     && cd \"node-v$NODE_VERSION\"     && ./configure     && make -j$(getconf _NPROCESSORS_ONLN) V=     && make install     && apk del .build-deps-full     && cd ..     && rm -Rf \"node-v$NODE_VERSION\"     && rm \"node-v$NODE_VERSION.tar.xz\" SHASUMS256.txt.asc SHASUMS256.txt;   fi   && find /usr/local/include/node/openssl/archs -mindepth 1 -maxdepth 1 ! -name \"$OPENSSL_ARCH\" -exec rm -rf {} \\;   && apk del .build-deps   && node --version   && npm --version   && rm -rf /tmp/* # buildkit",
+    "comment": "buildkit.dockerfile.v0"
+   },
+   {
+    "created": "2026-12-17T18:21:34.717226783Z",
+    "created_by": "COPY docker-entrypoint.sh /usr/local/bin/ # buildkit",
+    "comment": "buildkit.dockerfile.v0"
+   },
+   {
+    "created": "2026-12-17T18:21:34.717226783Z",
+    "created_by": "ENTRYPOINT [\"docker-entrypoint.sh\"]",
+    "comment": "buildkit.dockerfile.v0",
+    "empty_layer": true
+   },
+   {
+    "created": "2026-12-17T18:21:34.717226783Z",
+    "created_by": "CMD [\"node\"]",
+    "comment": "buildkit.dockerfile.v0",
+    "empty_layer": true
+   }
+  ],
+  "os": "linux",
+  "rootfs": {
+   "type": "layers",
+   "diff_ids": [
+    "sha256:192ef72f2d77ba1ab2ecf129e48326122398b53a3b67f8b5301e97c807a02eb3",
+    "sha256:d931432ffed1eed79f93209c0bd5f5558e9f2166e766ec62c6903b0dbc31cafd",
+    "sha256:35c37da18b187e42ce28bdbb82efbf1bfe812115545da5bd479b851b4ddd9bab"
+   ]
+  },
+  "config": {
+   "Cmd": [
+    "node"
+   ],
+   "Entrypoint": [
+    "docker-entrypoint.sh"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "NODE_VERSION=26.15.1"
+   ],
+   "WorkingDir": "/"
+  }
+ },
+ "Layers": [
+  {
+   "Size": 8749568,
+   "Digest": "sha256:da0a1c98e295b19bf90c5840431e659b00b7b814a34fb0f154b38040131cf2a1",
+   "DiffID": "sha256:192ef72f2d77ba1ab2ecf129e48326122398b53a3b67f8b5301e97c807a02eb3"
+  },
+  {
+   "Size": 174057472,
+   "Digest": "sha256:6552301a1cc5670f013ee7c1c3e6bdf50028b36ba3f169ab25fc9e909583855e",
+   "DiffID": "sha256:d931432ffed1eed79f93209c0bd5f5558e9f2166e766ec62c6903b0dbc31cafd"
+  },
+  {
+   "Size": 3584,
+   "Digest": "sha256:55b6383cd133ac27bc957b59c8157d5eba3e78cabc7153a759408e826898e198",
+   "DiffID": "sha256:35c37da18b187e42ce28bdbb82efbf1bfe812115545da5bd479b851b4ddd9bab"
+  }
+ ]
+}

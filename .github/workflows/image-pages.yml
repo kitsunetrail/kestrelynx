@@ -1,0 +1,138 @@
+name: Image pages
+
+# Scans the public images that the comparison pages of the site cover
+# (tools/imagepages/images.yml), once a day, and starts the Documentation
+# workflow, which builds the pages from the results.
+#   - the scan keeps its data in one directory; scripts/image_pages_state.py
+#     fetches that directory from GHCR before the scan and stores it afterwards,
+#     so each run fetches only the image contents it has not seen
+#   - a run that cannot fetch the stored data stops before it scans: a scan that
+#     started from less would store less in its turn
+#   - a scan that fails stores nothing, and the site keeps the pages of the
+#     previous run
+#   - Trivy is the version the main image is built on; the step that installs
+#     it fails when the Dockerfile names another one
+#   - only a run on main scans: the stored data is the one the site is built
+#     from
+#
+# The very first run has no stored data to fetch. A run started by hand with
+# first_run starts from nothing; it does so only when the registry answers
+# that nothing is stored.
+on:
+  schedule:
+    - cron: "17 19 * * *"
+  workflow_dispatch:
+    inputs:
+      first_run:
+        description: "Start without stored data (first run only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+  actions: write
+
+# Two runs must not store at once; a later run waits for the earlier one.
+concurrency:
+  group: image-pages
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    # The scan gives itself five hours.
+    timeout-minutes: 350
+    env:
+      REPOSITORY: ghcr.io/${{ github.repository_owner }}/kestrelynx-image-inventory
+      TRIVY_VERSION: "0.77.0"
+      TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+      ORAS_VERSION: "1.4.0"
+      ORAS_SHA256: "d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check the scripts
+        run: python3 -m unittest image_pages_state_test
+        working-directory: scripts
+
+      - name: Build the program
+        run: go build -o "$RUNNER_TEMP/imagepages" ./tools/imagepages
+
+      - name: Install Trivy
+        run: |
+          set -eu
+          pinned=$(sed -n 's/^FROM aquasec\/trivy:\([0-9.]*\)$/\1/p' Dockerfile)
+          if [ "$pinned" != "$TRIVY_VERSION" ]; then
+            echo "::error::the Dockerfile is built on Trivy ${pinned}, this workflow installs ${TRIVY_VERSION}"
+            exit 1
+          fi
+          mkdir -p "$HOME/.local/bin"
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  ${archive}" | sha256sum -c -
+          tar -xz -C "$HOME/.local/bin" -f "$archive" trivy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/trivy" --version
+
+      - name: Install oras
+        run: |
+          set -eu
+          mkdir -p "$HOME/.local/bin"
+          archive="$RUNNER_TEMP/oras.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/oras-project/oras/releases/download/v${ORAS_VERSION}/oras_${ORAS_VERSION}_linux_amd64.tar.gz"
+          echo "${ORAS_SHA256}  ${archive}" | sha256sum -c -
+          tar -xz -C "$HOME/.local/bin" -f "$archive" oras
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/oras" version
+
+      - name: Log in to ghcr.io
+        run: echo "$GITHUB_TOKEN" | oras login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+
+      - name: Fetch the stored data
+        env:
+          FIRST_RUN: ${{ inputs.first_run == true }}
+        run: |
+          first=()
+          if [ "$FIRST_RUN" = "true" ]; then first=(--first); fi
+          python3 scripts/image_pages_state.py pull \
+            --repository "$REPOSITORY" --state "$RUNNER_TEMP/state" "${first[@]}"
+
+      - name: Scan
+        run: '"$RUNNER_TEMP/imagepages" scan --state "$RUNNER_TEMP/state"'
+
+      - name: Store the data
+        run: |
+          python3 scripts/image_pages_state.py push \
+            --repository "$REPOSITORY" --state "$RUNNER_TEMP/state"
+
+      # Each run stores the state and the results anew, and the ones they
+      # replace stay in the registry without a tag. A failure here leaves
+      # them for the next run and does not stop the site from being built.
+      - name: Delete the data the run replaced
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          versions="/users/${OWNER}/packages/container/kestrelynx-image-inventory/versions"
+          gh api --paginate "$versions" \
+            --jq '.[] | select(.metadata.container.tags == []) | .id' > "$RUNNER_TEMP/replaced"
+          while read -r id; do
+            gh api -X DELETE "${versions}/${id}"
+          done < "$RUNNER_TEMP/replaced"
+          echo "Deleted $(wc -l < "$RUNNER_TEMP/replaced") versions."
+
+      - name: Start the Documentation workflow
+        run: gh workflow run docs.yml --ref main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

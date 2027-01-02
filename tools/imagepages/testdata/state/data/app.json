@@ -1,0 +1,142 @@
+{
+  "name": "app",
+  "source": "registry.example/library/app",
+  "evaluated_at": "2027-01-01T00:00:00Z",
+  "series": [
+    "2",
+    "1"
+  ],
+  "variants": [
+    ""
+  ],
+  "tags": [
+    {
+      "name": "2.1.0",
+      "version": "2.1.0",
+      "series": "2",
+      "variant": "",
+      "current": true,
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "created": "2026-12-01T00:00:00Z",
+      "os_family": "alpine",
+      "os_name": "3.25.1",
+      "os_eosl": false,
+      "sources": [
+        "alpine"
+      ],
+      "counts": {
+        "total": 1,
+        "critical": 0,
+        "high": 0,
+        "medium": 0,
+        "low": 1,
+        "unknown": 0,
+        "fixable": 0
+      },
+      "cves": [
+        {
+          "id": "CVE-2026-0003",
+          "severity": "LOW",
+          "packages": [
+            "zlib"
+          ],
+          "package_count": 1,
+          "fixed": false,
+          "kev": false
+        }
+      ]
+    },
+    {
+      "name": "2.0.0",
+      "version": "2.0.0",
+      "series": "2",
+      "variant": "",
+      "current": false,
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "created": "2026-12-01T00:00:00Z",
+      "os_family": "alpine",
+      "os_name": "3.25.1",
+      "os_eosl": false,
+      "sources": [
+        "alpine"
+      ],
+      "counts": {
+        "total": 2,
+        "critical": 0,
+        "high": 1,
+        "medium": 0,
+        "low": 1,
+        "unknown": 0,
+        "fixable": 1
+      },
+      "cves": [
+        {
+          "id": "CVE-2026-0001",
+          "severity": "HIGH",
+          "packages": [
+            "busybox"
+          ],
+          "package_count": 1,
+          "fixed": true,
+          "kev": false
+        },
+        {
+          "id": "CVE-2026-0003",
+          "severity": "LOW",
+          "packages": [
+            "zlib"
+          ],
+          "package_count": 1,
+          "fixed": false,
+          "kev": false
+        }
+      ]
+    },
+    {
+      "name": "1.4.0",
+      "version": "1.4.0",
+      "series": "1",
+      "variant": "",
+      "current": true,
+      "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "created": "2026-12-01T00:00:00Z",
+      "os_family": "alpine",
+      "os_name": "3.25.1",
+      "os_eosl": false,
+      "sources": [
+        "alpine"
+      ],
+      "counts": {
+        "total": 2,
+        "critical": 0,
+        "high": 0,
+        "medium": 1,
+        "low": 1,
+        "unknown": 0,
+        "fixable": 1
+      },
+      "cves": [
+        {
+          "id": "CVE-2026-0002",
+          "severity": "MEDIUM",
+          "packages": [
+            "openssl"
+          ],
+          "package_count": 1,
+          "fixed": true,
+          "kev": false
+        },
+        {
+          "id": "CVE-2026-0003",
+          "severity": "LOW",
+          "packages": [
+            "zlib"
+          ],
+          "package_count": 1,
+          "fixed": false,
+          "kev": false
+        }
+      ]
+    }
+  ]
+}

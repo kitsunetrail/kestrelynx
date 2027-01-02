@@ -1,0 +1,241 @@
+{{define "heading" -}}
+<div class="kl-img-heading">
+{{- if .ListHref}}
+<nav class="kl-img-crumb" aria-label="breadcrumb">
+<a href="{{.ListHref}}">{{.T.Crumb}}</a>
+{{- range .Crumbs}} <span aria-hidden="true">/</span> {{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}{{end}}
+</nav>
+{{- end}}
+<h1 class="kl-img-h1">{{.Title}}</h1>
+<p class="kl-img-lead">{{.Lead}}</p>
+{{- if .Meta}}
+<div class="kl-img-meta">
+{{- range .Meta}}
+<span>{{if .Key}}<span class="kl-img-muted">{{.Key}}</span> {{end}}<span class="kl-img-value">{{.Value}}</span></span>
+{{- end}}
+</div>
+{{- end}}
+</div>
+{{- end}}
+
+{{define "legend" -}}
+<div class="kl-img-legend">
+<span><span class="kl-img-key kl-img-resolved" aria-hidden="true"></span>{{.Resolved}}</span>
+<span><span class="kl-img-key kl-img-remaining" aria-hidden="true"></span>{{.Remaining}}</span>
+<span><span class="kl-img-key kl-img-new" aria-hidden="true"></span>{{.New}}</span>
+</div>
+{{- end}}
+
+{{define "bar"}}<div class="kl-img-bar" aria-hidden="true"><div class="kl-img-resolved" style="flex: {{.Resolved}} 0 0"></div><div class="kl-img-remaining" style="flex: {{.Remaining}} 0 0"></div><div class="kl-img-new" style="flex: {{.New}} 0 0"></div></div>{{end}}
+
+{{define "notes" -}}
+<div class="kl-img-notes">
+{{- if .ListHref}}
+<div>
+<div class="kl-img-notes-head">{{.T.NotesHead}}</div>
+<ul class="kl-img-list">{{range .T.Notes}}<li>{{.}}</li>{{end}}</ul>
+</div>
+{{- end}}
+<div>
+<div class="kl-img-notes-head">{{.T.SourcesHead}}</div>
+<div>{{.T.SourcesText}} <a class="kl-img-more-link" href="{{.SourcesHref}}">{{.T.SourcesMore}} <span aria-hidden="true">→</span></a></div>
+</div>
+</div>
+{{- end}}
+
+{{define "cta" -}}
+<section class="kl-img-cta">
+<div class="kl-img-cta-body">
+<div class="kl-img-cta-head">{{.T.CTAHead}}</div>
+<div>{{.T.CTAText}}</div>
+</div>
+<div class="kl-img-cta-links">
+<a class="kl-img-button" href="{{.SetupHref}}">{{.T.CTASetup}}</a>
+<a class="kl-img-cta-link" href="https://github.com/kitsunetrail/kestrelynx">{{.T.CTAGitHub}}</a>
+</div>
+</section>
+{{- end}}
+
+{{define "list"}}
+{{template "heading" .}}
+<div class="kl-img-block">
+<div class="kl-img-tools">
+<label class="kl-img-filter">{{.T.XFind}}<input type="search" class="kl-img-input" placeholder="nginx" data-kl-filter></label>
+<div class="kl-img-count" aria-live="polite" data-kl-count data-template="{{.Index.CountTemplate}}">{{.Index.Count}}</div>
+</div>
+<div class="kl-img-tablebox">
+<table class="kl-img-table">
+<thead>
+<tr><th>{{.T.Image}}</th><th class="kl-img-n">{{.T.IndexTags}}</th><th>{{.T.Newest}}</th></tr>
+</thead>
+<tbody>
+{{- range .Index.Rows}}
+<tr data-kl-name="{{.Name}}"><td><a class="kl-img-name" href="{{.Name}}/">{{.Name}}</a></td><td class="kl-img-n">{{.Tags}}</td><td class="kl-img-tag">{{.Newest}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+</div>
+{{template "notes" .}}
+{{template "cta" .}}
+{{end}}
+
+{{define "switch" -}}
+<div class="kl-img-switch">
+<span class="kl-img-switch-label">{{.Label}}</span>
+<div class="kl-img-segments" role="group" aria-label="{{.Label}}">
+{{- $key := .Key}}
+{{- range .Options}}
+<button type="button" class="kl-img-segment" data-kl-key="{{$key}}" data-kl-value="{{.Value}}" aria-pressed="{{if .On}}true{{else}}false{{end}}">{{.Label}}</button>
+{{- end}}
+</div>
+</div>
+{{- end}}
+
+{{define "image"}}
+{{template "heading" .}}
+{{- $t := .T}}
+<section class="kl-img-section">
+<h2 class="kl-img-h2">{{$t.Current}}</h2>
+<p class="kl-img-muted">{{$t.CurrentLead}}</p>
+<div class="kl-img-tablebox">
+<table class="kl-img-table">
+<thead><tr><th>{{$t.Line}}</th><th>{{$t.Tag}}</th><th>{{$t.OS}}</th><th class="kl-img-n">{{$t.CVE}}</th><th class="kl-img-n">{{$t.Critical}}</th><th class="kl-img-n">{{$t.High}}</th><th class="kl-img-n">{{$t.Fixable}}</th></tr></thead>
+<tbody>
+{{- range .Image.Current}}
+<tr><td class="kl-img-strong">{{.Line}}</td><td class="kl-img-tag"><a href="{{.Tag}}/">{{.Tag}}</a></td><td class="kl-img-nowrap">{{.OS}}</td><td class="kl-img-n kl-img-strong">{{.Total}}</td><td class="kl-img-n">{{.Critical}}</td><td class="kl-img-n">{{.High}}</td><td class="kl-img-n">{{.FixAvailable}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+<p class="kl-img-note">{{$t.CurrentNote}}</p>
+</section>
+{{- if .Image.Past}}
+<section class="kl-img-section" data-kl-panels>
+<h2 class="kl-img-h2">{{$t.Past}}</h2>
+<p class="kl-img-muted">{{$t.PastLead}}</p>
+<div class="kl-img-controls">
+{{template "switch" (switchOf $t.Line "series" .Image.Series)}}
+{{template "switch" (switchOf $t.Variant "variant" .Image.Variants)}}
+</div>
+{{- range .Image.Past}}
+<div class="kl-img-panel{{if .On}} kl-img-panel--on{{end}}" data-series="{{.Series}}" data-variant="{{.Variant}}">
+<h3 class="kl-img-h3">{{.Heading}}</h3>
+<p class="kl-img-note">{{.Before}}<a class="kl-img-tag" href="{{.Latest}}/">{{.Latest}}</a>{{.After}}</p>
+{{template "legend" $t}}
+<div class="kl-img-tablebox">
+<table class="kl-img-table">
+<thead><tr><th>{{$t.From}}</th><th>{{$t.Released}}</th><th class="kl-img-n">{{$t.CVE}}</th><th class="kl-img-n">{{$t.Resolved}}</th><th class="kl-img-n">{{$t.Remaining}}</th><th class="kl-img-n">{{$t.New}}</th><th>{{$t.Share}}</th></tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr><td class="kl-img-tag"><a href="{{.From}}/">{{.From}}</a></td><td class="kl-img-muted kl-img-nowrap">{{.Released}}</td><td class="kl-img-n">{{.CVEs}}</td><td class="kl-img-n kl-img-count-resolved">{{.Resolved}}</td><td class="kl-img-n">{{.Remaining}}</td><td class="kl-img-n kl-img-count-new">{{.New}}</td><td>{{template "bar" .Bar}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+</div>
+{{- end}}
+<p class="kl-img-note" data-kl-empty hidden>{{$t.NoPast}}</p>
+</section>
+{{- end}}
+{{- if .Image.Upgrades}}
+<section class="kl-img-section" data-kl-panels>
+<h2 class="kl-img-h2">{{$t.Upgrade}}</h2>
+<p class="kl-img-muted">{{$t.UpgradeLead}}</p>
+<div class="kl-img-controls">
+{{template "switch" (switchOf $t.Variant "variant" .Image.UpgradeVariants)}}
+</div>
+{{- range .Image.Upgrades}}
+<div class="kl-img-panel{{if .On}} kl-img-panel--on{{end}}" data-variant="{{.Variant}}">
+<h3 class="kl-img-h3">{{.Heading}}</h3>
+{{template "legend" $t}}
+<div class="kl-img-tablebox">
+<table class="kl-img-table">
+<thead><tr><th>{{$t.From}}</th><th>{{$t.To}}</th><th class="kl-img-n">{{$t.CVE}}</th><th class="kl-img-n">{{$t.Resolved}}</th><th class="kl-img-n">{{$t.Remaining}}</th><th class="kl-img-n">{{$t.New}}</th><th>{{$t.Share}}</th></tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr><td class="kl-img-tag"><a href="{{.From}}/">{{.From}}</a></td><td class="kl-img-tag"><a href="{{.To}}/">{{.To}}</a></td><td class="kl-img-n">{{.CVEs}}</td><td class="kl-img-n kl-img-count-resolved">{{.Resolved}}</td><td class="kl-img-n">{{.Remaining}}</td><td class="kl-img-n kl-img-count-new">{{.New}}</td><td>{{template "bar" .Bar}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+</div>
+{{- end}}
+</section>
+{{- end}}
+{{template "notes" .}}
+{{template "cta" .}}
+{{end}}
+
+{{define "tag"}}
+{{template "heading" .}}
+{{- $t := .T}}
+<div class="kl-img-stats">
+<div class="kl-img-stat"><div class="kl-img-stat-label">{{$t.CVE}}</div><div class="kl-img-stat-value">{{.Tag.Total}}</div></div>
+<div class="kl-img-stat"><div class="kl-img-stat-label">{{$t.Critical}}</div><div class="kl-img-stat-value">{{.Tag.Critical}}</div></div>
+<div class="kl-img-stat"><div class="kl-img-stat-label">{{$t.High}}</div><div class="kl-img-stat-value">{{.Tag.High}}</div></div>
+<div class="kl-img-stat"><div class="kl-img-stat-label">{{$t.Fixable}}</div><div class="kl-img-stat-value">{{.Tag.FixAvailable}}</div></div>
+<div class="kl-img-stat"><div class="kl-img-stat-label">{{$t.Released}}</div><div class="kl-img-stat-value">{{.Tag.Released}}</div></div>
+<div class="kl-img-stat"><div class="kl-img-stat-label">{{$t.OS}}</div><div class="kl-img-stat-value">{{.Tag.OS}}</div></div>
+</div>
+{{- if .Tag.Targets}}
+<section class="kl-img-section">
+<h2 class="kl-img-h2">{{$t.Targets}}</h2>
+{{template "legend" $t}}
+<div class="kl-img-tablebox">
+<table class="kl-img-table">
+<thead><tr><th>{{$t.To}}</th><th></th><th class="kl-img-n">{{$t.Resolved}}</th><th class="kl-img-n">{{$t.ResolvedSevere}}</th><th class="kl-img-n">{{$t.Remaining}}</th><th class="kl-img-n">{{$t.New}}</th><th>{{$t.Share}}</th></tr></thead>
+<tbody>
+{{- range .Tag.Targets}}
+<tr><td class="kl-img-tag"><a href="../{{.To}}/">{{.To}}</a></td><td class="kl-img-muted">{{.Kind}}</td><td class="kl-img-n kl-img-count-resolved">{{.Resolved}}</td><td class="kl-img-n">{{.Severe}}</td><td class="kl-img-n">{{.Remaining}}</td><td class="kl-img-n kl-img-count-new">{{.New}}</td><td>{{template "bar" .Bar}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+</section>
+{{- end}}
+{{- range .Tag.Tables}}
+<section class="kl-img-section">
+<h2 class="kl-img-h2">{{.Head}}</h2>
+{{- if .Lead}}
+<p class="kl-img-muted">{{.Lead}}</p>
+{{- end}}
+<div class="kl-img-tablebox">
+<table class="kl-img-table">
+<thead><tr><th>{{$t.VulnerabilityID}}</th><th>{{$t.Package}}</th><th>{{$t.Severity}}</th><th class="kl-img-n">{{$t.EPSS}}</th><th>{{$t.KEV}}</th></tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr><td class="kl-img-id">{{if .URL}}<a href="{{.URL}}">{{.ID}}</a>{{else}}{{.ID}}{{end}}</td><td class="kl-img-packages">{{.Packages}}</td><td><span class="kl-img-sev {{.Class}}">{{.Severity}}</span></td><td class="kl-img-n">{{.EPSS}}</td><td class="kl-img-muted">{{.KEV}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+{{- if .More}}
+<div class="kl-img-note">{{.More}}</div>
+{{- end}}
+</section>
+{{- end}}
+{{template "notes" .}}
+{{template "cta" .}}
+{{end}}
+
+{{define "sources"}}
+{{template "heading" .}}
+<section class="kl-img-section">
+<h2 class="kl-img-h2">{{.T.LTable}}</h2>
+<div class="kl-img-tablebox">
+<table class="kl-img-table">
+<thead><tr><th>{{.T.LSource}}</th><th>{{.T.LUse}}</th><th>{{.T.LLicense}}</th></tr></thead>
+<tbody>
+{{- range .T.LRows}}
+<tr><td><a class="kl-img-name" href="{{.URL}}">{{.Name}}</a></td><td>{{.Use}}</td><td class="kl-img-license">{{.License}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</div>
+</section>
+<section class="kl-img-section">
+<h2 class="kl-img-h2">{{.T.LHow}}</h2>
+<ul class="kl-img-list">{{range .T.LItems}}<li>{{.}}</li>{{end}}</ul>
+</section>
+{{end}}

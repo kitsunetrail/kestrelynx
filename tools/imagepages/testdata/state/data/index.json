@@ -1,0 +1,14 @@
+{
+  "generated_at": "2027-01-01T00:00:00Z",
+  "trivy_version": "0.77.0",
+  "db_updated_at": "2026-12-31T00:00:00Z",
+  "images": [
+    {
+      "name": "app",
+      "evaluated_at": "2027-01-01T00:00:00Z",
+      "ok": true,
+      "pending": 0,
+      "complete": true
+    }
+  ]
+}

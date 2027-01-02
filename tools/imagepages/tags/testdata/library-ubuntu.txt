@@ -1,0 +1,119 @@
+# see https://git.launchpad.net/cloud-images/+oci/ubuntu-base
+# see also https://wiki.ubuntu.com/Releases#Current
+
+GitRepo: https://git.launchpad.net/cloud-images/+oci/ubuntu-base
+GitCommit: fa42be9027eccb928a1f0f43d95ffd9a45d36737
+Builder: oci-import
+File: index.json
+
+# 20261214.1 (jammy)
+Tags: 22.04, jammy-20261214.1, jammy
+Architectures: amd64, arm32v7, arm64v8, ppc64le, riscv64, s390x
+Directory: oci
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-jammy-amd64-20261214.1-5c62d2c2
+amd64-GitFetch: refs/tags/dist-jammy-amd64-20261214.1-5c62d2c2
+amd64-GitCommit: 5c62d2c26f6678d7d4effb6c1e4e66cfe1a8f4c8
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-jammy-arm32v7-20261214.1-cc4bad19
+arm32v7-GitFetch: refs/tags/dist-jammy-arm32v7-20261214.1-cc4bad19
+arm32v7-GitCommit: cc4bad199af4e29eb8db7dc7aec42d1192d0f294
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-jammy-arm64v8-20261214.1-7ba08c5c
+arm64v8-GitFetch: refs/tags/dist-jammy-arm64v8-20261214.1-7ba08c5c
+arm64v8-GitCommit: 7ba08c5c8b4051b81d071dbab127fea338ffd010
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-jammy-ppc64le-20261214.1-76e09bae
+ppc64le-GitFetch: refs/tags/dist-jammy-ppc64le-20261214.1-76e09bae
+ppc64le-GitCommit: 76e09bae639001c692a0279fe2381f9126e6bd75
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-jammy-riscv64-20261214.1-b6bae294
+riscv64-GitFetch: refs/tags/dist-jammy-riscv64-20261214.1-b6bae294
+riscv64-GitCommit: b6bae29477dd2dd2e9a822e2c39604d8498c26ad
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-jammy-s390x-20261214.1-e0131c20
+s390x-GitFetch: refs/tags/dist-jammy-s390x-20261214.1-e0131c20
+s390x-GitCommit: e0131c208bcca3bfb85e166140e75f94172998fb
+
+# 20261214 (noble)
+Tags: 24.04, noble-20261214, noble
+Architectures: amd64, arm32v7, arm64v8, ppc64le, riscv64, s390x
+Directory: oci
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-noble-amd64-20261214-1e0242af
+amd64-GitFetch: refs/tags/dist-noble-amd64-20261214-1e0242af
+amd64-GitCommit: 1e0242afc8939f23ed35383e23157049e4e66280
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-noble-arm32v7-20261214-e48c1b98
+arm32v7-GitFetch: refs/tags/dist-noble-arm32v7-20261214-e48c1b98
+arm32v7-GitCommit: e48c1b981f379045cc510974811e724d710b0fc5
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-noble-arm64v8-20261214-2b0d5789
+arm64v8-GitFetch: refs/tags/dist-noble-arm64v8-20261214-2b0d5789
+arm64v8-GitCommit: 2b0d57894b406acf25f011be26cdbe66cbef3e06
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-noble-ppc64le-20261214-20e95b33
+ppc64le-GitFetch: refs/tags/dist-noble-ppc64le-20261214-20e95b33
+ppc64le-GitCommit: 20e95b339f1fc8a999bba0b7cab0b5ad19ef90e2
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-noble-riscv64-20261214-9d645705
+riscv64-GitFetch: refs/tags/dist-noble-riscv64-20261214-9d645705
+riscv64-GitCommit: 9d6457051a6e8d64a6295a34b84dd5e53cf3c414
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-noble-s390x-20261214-669b089f
+s390x-GitFetch: refs/tags/dist-noble-s390x-20261214-669b089f
+s390x-GitCommit: 669b089f25bb0928f4f3bcccace41c8cac98ce83
+
+# 20261123 (resolute)
+Tags: 26.04, resolute-20261123, resolute, latest
+Architectures: amd64, arm32v7, arm64v8, ppc64le, riscv64, s390x
+Directory: oci
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-resolute-amd64-20261123-bab010ee
+amd64-GitFetch: refs/tags/dist-resolute-amd64-20261123-bab010ee
+amd64-GitCommit: bab010eecf6392c905f5336285a328432c7f051d
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-resolute-arm32v7-20261123-a4cf6319
+arm32v7-GitFetch: refs/tags/dist-resolute-arm32v7-20261123-a4cf6319
+arm32v7-GitCommit: a4cf63193c7862152563d01edf177f9ad10cf2df
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-resolute-arm64v8-20261123-1bff242f
+arm64v8-GitFetch: refs/tags/dist-resolute-arm64v8-20261123-1bff242f
+arm64v8-GitCommit: 1bff242f670de398fbf542b1b3758d3e13da4a97
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-resolute-ppc64le-20261123-9b8aaea5
+ppc64le-GitFetch: refs/tags/dist-resolute-ppc64le-20261123-9b8aaea5
+ppc64le-GitCommit: 9b8aaea57d34c5cf908af008780d3acbc8bfff70
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-resolute-riscv64-20261123-3f463238
+riscv64-GitFetch: refs/tags/dist-resolute-riscv64-20261123-3f463238
+riscv64-GitCommit: 3f463238c6c9d6d2a77565c0ef026082fbd7d1b2
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-resolute-s390x-20261123-df768783
+s390x-GitFetch: refs/tags/dist-resolute-s390x-20261123-df768783
+s390x-GitCommit: df768783656f7992cb207897a5d1caf96232de95
+
+# 20261117.1 (stonking)
+Tags: 26.10, stonking-20261117.1, stonking, rolling
+Architectures: amd64, arm32v7, arm64v8, ppc64le, riscv64, s390x
+Directory: oci
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-stonking-amd64-20261117.1-bd7451d4
+amd64-GitFetch: refs/tags/dist-stonking-amd64-20261117.1-bd7451d4
+amd64-GitCommit: bd7451d411fcdc8f935559033216b92d7757aa97
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-stonking-arm32v7-20261117.1-a03a0bf5
+arm32v7-GitFetch: refs/tags/dist-stonking-arm32v7-20261117.1-a03a0bf5
+arm32v7-GitCommit: a03a0bf530c3d16f32ac9cbaf47ffeda568859e9
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-stonking-arm64v8-20261117.1-f7027885
+arm64v8-GitFetch: refs/tags/dist-stonking-arm64v8-20261117.1-f7027885
+arm64v8-GitCommit: f7027885b77e9fb117fb464a2dbee38cba734c29
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-stonking-ppc64le-20261117.1-8f0c5a17
+ppc64le-GitFetch: refs/tags/dist-stonking-ppc64le-20261117.1-8f0c5a17
+ppc64le-GitCommit: 8f0c5a17520fd7214424da3555a35f9a5701ca7e
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-stonking-riscv64-20261117.1-b973cd57
+riscv64-GitFetch: refs/tags/dist-stonking-riscv64-20261117.1-b973cd57
+riscv64-GitCommit: b973cd57560796e564896651a0e4733723b45756
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-stonking-s390x-20261117.1-f5155e61
+s390x-GitFetch: refs/tags/dist-stonking-s390x-20261117.1-f5155e61
+s390x-GitCommit: f5155e6150d815e67c71d85dc6259c46440da4dc
+
+# 20261214.1 (tenacious)
+Tags: 27.04, tenacious-20261214.1, tenacious, devel
+Architectures: amd64, arm32v7, arm64v8, ppc64le, s390x
+Directory: oci
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-tenacious-amd64-20261214.1-2ee34cc4
+amd64-GitFetch: refs/tags/dist-tenacious-amd64-20261214.1-2ee34cc4
+amd64-GitCommit: 2ee34cc488acadcfe3129f1b94dbb685d280e8a0
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-tenacious-arm32v7-20261214.1-69e1de49
+arm32v7-GitFetch: refs/tags/dist-tenacious-arm32v7-20261214.1-69e1de49
+arm32v7-GitCommit: 69e1de49cf28fa8e6c6b658933ca4e5eda97477e
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-tenacious-arm64v8-20261214.1-9e024e31
+arm64v8-GitFetch: refs/tags/dist-tenacious-arm64v8-20261214.1-9e024e31
+arm64v8-GitCommit: 9e024e31ec5e60c32742a54f722eee5d14f40a4f
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-tenacious-ppc64le-20261214.1-4864c66d
+ppc64le-GitFetch: refs/tags/dist-tenacious-ppc64le-20261214.1-4864c66d
+ppc64le-GitCommit: 4864c66dc062615fdddade5e904e8339db5a50dc
+# https://git.launchpad.net/cloud-images/+oci/ubuntu-base/tree/?h=dist-tenacious-s390x-20261214.1-ef4c08c7
+s390x-GitFetch: refs/tags/dist-tenacious-s390x-20261214.1-ef4c08c7
+s390x-GitCommit: ef4c08c7d8fe33c3e1ab913ab0d8e368b42dcc07
